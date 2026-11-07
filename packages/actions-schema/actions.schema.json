@@ -1,0 +1,373 @@
+{
+  "$defs": {
+    "ContainerPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+          "title": "Name",
+          "type": "string"
+        },
+        "resources": {
+          "$ref": "#/$defs/ContainerResources"
+        }
+      },
+      "required": [
+        "name",
+        "resources"
+      ],
+      "title": "ContainerPatch",
+      "type": "object"
+    },
+    "ContainerResources": {
+      "additionalProperties": false,
+      "properties": {
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantities"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "requests": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantities"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "ContainerResources",
+      "type": "object"
+    },
+    "PatchResource": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "Deployment",
+            "StatefulSet",
+            "DaemonSet"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$",
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+          "title": "Namespace",
+          "type": "string"
+        },
+        "patch": {
+          "$ref": "#/$defs/ResourcePatch"
+        },
+        "type": {
+          "const": "patch_resource",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "name",
+        "type",
+        "kind",
+        "patch"
+      ],
+      "title": "PatchResource",
+      "type": "object"
+    },
+    "PodSpecPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "containers": {
+          "items": {
+            "$ref": "#/$defs/ContainerPatch"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Containers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "containers"
+      ],
+      "title": "PodSpecPatch",
+      "type": "object"
+    },
+    "Quantities": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|Ki|Mi|Gi|Ti)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cpu"
+        },
+        "memory": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|Ki|Mi|Gi|Ti)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Memory"
+        }
+      },
+      "title": "Quantities",
+      "type": "object"
+    },
+    "ResourcePatch": {
+      "additionalProperties": false,
+      "description": "Chi cho phep vá resources.limits/requests cua container (khong cho image, command, env...).",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/SpecPatch"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "title": "ResourcePatch",
+      "type": "object"
+    },
+    "RolloutRestart": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "Deployment",
+            "StatefulSet",
+            "DaemonSet"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$",
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+          "title": "Namespace",
+          "type": "string"
+        },
+        "type": {
+          "const": "rollout_restart",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "name",
+        "type",
+        "kind"
+      ],
+      "title": "RolloutRestart",
+      "type": "object"
+    },
+    "RolloutUndo": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "Deployment",
+            "StatefulSet",
+            "DaemonSet"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$",
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+          "title": "Namespace",
+          "type": "string"
+        },
+        "to_revision": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Revision"
+        },
+        "type": {
+          "const": "rollout_undo",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "name",
+        "type",
+        "kind"
+      ],
+      "title": "RolloutUndo",
+      "type": "object"
+    },
+    "Scale": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "Deployment",
+            "StatefulSet"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$",
+          "title": "Name",
+          "type": "string"
+        },
+        "namespace": {
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+          "title": "Namespace",
+          "type": "string"
+        },
+        "replicas": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Replicas",
+          "type": "integer"
+        },
+        "type": {
+          "const": "scale",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "name",
+        "type",
+        "kind",
+        "replicas"
+      ],
+      "title": "Scale",
+      "type": "object"
+    },
+    "SpecPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "template": {
+          "$ref": "#/$defs/TemplatePatch"
+        }
+      },
+      "required": [
+        "template"
+      ],
+      "title": "SpecPatch",
+      "type": "object"
+    },
+    "TemplatePatch": {
+      "additionalProperties": false,
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/PodSpecPatch"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "title": "TemplatePatch",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Dau ra cua AI RCA Agent: giai thich (van ban tu do, KHONG duoc thuc thi) + danh sach hanh dong co cau truc.",
+  "properties": {
+    "actions": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "patch_resource": "#/$defs/PatchResource",
+            "rollout_restart": "#/$defs/RolloutRestart",
+            "rollout_undo": "#/$defs/RolloutUndo",
+            "scale": "#/$defs/Scale"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/PatchResource"
+          },
+          {
+            "$ref": "#/$defs/RolloutRestart"
+          },
+          {
+            "$ref": "#/$defs/Scale"
+          },
+          {
+            "$ref": "#/$defs/RolloutUndo"
+          }
+        ]
+      },
+      "maxItems": 5,
+      "title": "Actions",
+      "type": "array"
+    },
+    "confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "explanation": {
+      "maxLength": 4000,
+      "title": "Explanation",
+      "type": "string"
+    },
+    "root_cause": {
+      "maxLength": 2000,
+      "title": "Root Cause",
+      "type": "string"
+    }
+  },
+  "required": [
+    "root_cause",
+    "explanation",
+    "confidence"
+  ],
+  "title": "Plan",
+  "type": "object"
+}

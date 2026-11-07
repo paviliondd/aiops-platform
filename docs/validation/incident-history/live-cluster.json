@@ -1,0 +1,14 @@
+{
+  "cluster": "aiops-phase2",
+  "namespace": "aiops-lab",
+  "matching_incidents": 1,
+  "states": [
+    "observed"
+  ],
+  "timeline_counts": [
+    2
+  ],
+  "audit_ok": true,
+  "llm_calls": 0,
+  "workload_mutations": 0
+}

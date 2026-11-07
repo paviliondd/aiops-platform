@@ -1,0 +1,11 @@
+✔ anonymous navbar read preserves in-flight PKCE state (70.554625ms)
+✔ expired access token is removed without canceling new PKCE login (26.939166ms)
+✔ valid access token remains available (22.22ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 306.147166

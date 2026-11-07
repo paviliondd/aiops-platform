@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+!.env.example
+.claude
+.npm-global
+**/node_modules
+**/.next
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+**/.venv
+
+.local
+
+**/.next-*

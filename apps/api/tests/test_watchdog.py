@@ -1,0 +1,78 @@
+import copy
+import json
+import time
+from types import SimpleNamespace
+import httpx
+import pytest
+from app.watchdog import prometheus_values,recovery_verdict,verify_execution,approved_rollback
+from app.clusters import ClusterError
+from .test_execution import svc,execution_store,approve,AP,OP,ACTION,CURRENT,FakeReader
+from .test_clusters import config
+
+
+def test_metrics_good_and_bad(tmp_path):
+    cfg=config(tmp_path).model_copy(update={'prometheus_url':'https://metrics.example','error_rate_query':'error{namespace="{namespace}"}','latency_query':'latency','max_error_rate':0.05})
+    transport=httpx.MockTransport(lambda req:httpx.Response(200,json={'status':'success','data':{'result':[{'value':[time.time(),'0.01']}]}}))
+    assert prometheus_values(cfg,'shop','web',transport)['status']=='available'
+    for value in ['NaN','Infinity','-1']:
+        t=httpx.MockTransport(lambda req:httpx.Response(200,json={'status':'success','data':{'result':[{'value':[time.time(),value]}]}}))
+        assert prometheus_values(cfg,'shop','web',t)['status']=='unavailable'
+    stale=httpx.MockTransport(lambda req:httpx.Response(200,json={'status':'success','data':{'result':[{'value':[time.time()-999,'0.01']}]}}))
+    assert prometheus_values(cfg,'shop','web',stale)['status']=='unavailable'
+
+
+def test_recovery_needs_both_rollout_and_metrics(tmp_path):
+    cfg=config(tmp_path)
+    current=copy.deepcopy(CURRENT);current['metadata']['generation']=2
+    current['status']={'observedGeneration':2,'availableReplicas':1}
+    assert recovery_verdict(current,{'status':'unavailable'},cfg)=='unknown'
+    good={'status':'available','error_rate':0.01,'latency_seconds':0.1}
+    assert recovery_verdict(current,good,cfg)=='healthy'
+    assert recovery_verdict(current,{**good,'error_rate':0.5},cfg)=='degraded'
+    current['status']['availableReplicas']=0
+    assert recovery_verdict(current,good,cfg)=='degraded'
+
+
+def test_watchdog_no_implicit_rollback(svc):
+    a=approve(svc);svc.execute(a.id,a.action_hash,AP)
+    # No metrics and no availableReplicas => degraded, but only records verdict.
+    result=verify_execution(svc,a.id)
+    assert result['recovery']['verdict']=='degraded'
+    assert len(svc.sandbox_factory.calls)==1
+
+
+def test_rollback_requires_separate_approval_and_exact_inverse(svc):
+    a=approve(svc);svc.execute(a.id,a.action_hash,AP)
+    FakeReader.current['spec']['replicas']=2
+    inverse={**ACTION,'replicas':1}
+    rollback=svc.propose('local',inverse,OP)
+    with pytest.raises(Exception): approved_rollback(svc,a.id,rollback.id,AP)
+    svc.approvals.approve(rollback.id,user=AP.username,role=AP.role)
+    assert approved_rollback(svc,a.id,rollback.id,AP)['state']=='succeeded'
+    assert len(svc.sandbox_factory.calls)==2
+
+
+def test_rollback_wrong_destination_or_replica_rejected(svc):
+    a=approve(svc);svc.execute(a.id,a.action_hash,AP)
+    FakeReader.current['spec']['replicas']=2
+    wrong=approve(svc,{**ACTION,'replicas':5})
+    with pytest.raises(ClusterError): approved_rollback(svc,a.id,wrong.id,AP)
+    assert len(svc.sandbox_factory.calls)==1
+
+
+def test_watchdog_rejects_configuration_changed_after_execution(svc):
+    a=approve(svc);svc.execute(a.id,a.action_hash,AP)
+    cfg=svc.registry.get('local')
+    svc.registry.clusters['local']=cfg.model_copy(update={'max_error_rate':0.9})
+    with pytest.raises(ClusterError) as error:verify_execution(svc,a.id)
+    assert error.value.code=='watchdog_configuration_changed'
+
+
+def test_rollback_cannot_cross_registry_configuration_versions(svc):
+    a=approve(svc);svc.execute(a.id,a.action_hash,AP)
+    FakeReader.current['spec']['replicas']=2
+    cfg=svc.registry.get('local')
+    svc.registry.clusters['local']=cfg.model_copy(update={'max_error_rate':0.9})
+    rollback=approve(svc,{**ACTION,'replicas':1})
+    with pytest.raises(ClusterError):approved_rollback(svc,a.id,rollback.id,AP)
+    assert len(svc.sandbox_factory.calls)==1

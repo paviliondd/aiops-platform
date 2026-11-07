@@ -1,0 +1,12 @@
+# Nhật ký phát triển
+
+Các checkpoint dùng múi giờ Asia/Ho_Chi_Minh. Đây là log phát triển, không thay thế audit runtime. Không ghi credential, prompt hoặc log cluster thô vào đây.
+
+- **2026-11-07 14:29:05 +07** — Bắt đầu lát cắt incident history: tìm kiếm/lọc có ACL trước pagination, timeline và trạng thái quan sát tự động. Giữ evidence ban đầu bất biến; chưa có kết quả kiểm thử cho thay đổi mới.
+- **2026-11-07 14:33:07 +07** — Incident history backend đã có search/filter/count/page theo ACL hiện tại; observation và RCA timeline cập nhật dưới lock. Đã thêm regression cho scan cũ, Pod biến mất, evidence bất biến và log query không chứa giá trị tìm kiếm. Đang hoàn thiện UI và chạy kiểm tra hai backend.
+- **2026-11-07 14:35:17 +07** — 24 test incident history tập trung đạt trên hai backend; web production build và TypeScript đạt. Bắt đầu full regression và xác minh collector/history trên cluster lab; chưa đánh dấu nghiệm thu.
+- **2026-11-07 14:35:44 +07** — Full regression đạt 518 test với Postgres (14 skip) và 437 test memory (95 skip). Collector thật trên kind ghi nhận 1 incident, observation/timeline có dữ liệu, audit chain hợp lệ; không gọi LLM hoặc thay đổi workload.
+- **2026-11-07 14:37:50 +07** — Browser xác nhận SSO, history thật, tìm kiếm ra 0/1 kết quả, timeline và tab evidence. Query access log đã được redaction trực tiếp. Snapshot giao diện lưu docs/images/incident-history-live.png; đang tổng hợp report và validation artifacts.
+- **2026-11-07 14:39:58 +07** — Hoàn tất lát cắt incident history: 524 passed/14 skipped trên Postgres, 442 passed/96 skipped memory; web build/TypeScript và browser đạt. Report và validation/incident-history đã lưu. Chưa hoàn tất toàn GĐ2; tiếp theo còn restart/undo, rollback, metrics/chaos và workflow acknowledge/resolve có approval.
+- **2026-11-07 14:50:20 +07** — Chuẩn bị hướng triển khai GitHub private → VPS/minikube, theo cấu hình người dùng 10 GB RAM/12 CPU và HTTPS domain. Chưa truy cập hoặc thay đổi VPS. Thêm build arguments cho public Keycloak URL/realm/client và bỏ archive/build metadata khỏi Git; đang soạn runbook, chờ domain/OS/namespace/profile để chốt manifests.
+- **2026-11-07 14:54:11 +07** — Đã lưu docs/DEPLOY-VPS-MINIKUBE.md cho Ubuntu 24, 10 GB RAM/12 CPU, HTTPS aiops.linuxunity.com với /api và /auth. Build image Web bằng public URL đã đạt và bundle chứa đúng API/SSO URLs. Chưa deploy VPS; còn cần profile/driver, namespace và ingress/storage hiện có. DNS domain chưa resolve từ môi trường kiểm tra.

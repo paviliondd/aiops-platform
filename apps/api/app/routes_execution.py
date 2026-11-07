@@ -1,0 +1,75 @@
+from dataclasses import asdict
+from functools import lru_cache
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from temporalio.client import Client
+from temporalio.exceptions import WorkflowAlreadyStartedError
+
+from .approvals import ApprovalError
+from .auth import User, require_role
+from .clusters import ClusterError
+from .config import settings
+from .deps import get_approval_service, get_audit_service, _approval_store, _audit_store, _policy_client
+from .audit import AuditService
+from .approvals import ApprovalService
+from .execution import ExecutionService, PostgresExecutionStore
+from .routes_clusters import get_registry, checked, reader_for
+from .routes_approvals import view
+from .temporal_worker import ExecuteWorkflow
+
+router=APIRouter(prefix='/api')
+
+@lru_cache
+def get_execution_service():
+    audit=AuditService(_audit_store())
+    return ExecutionService(ApprovalService(_approval_store(),audit,_policy_client().evaluate),get_registry(),PostgresExecutionStore(settings.database_url),audit)
+
+class ProposalBody(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    action: dict[str,Any]
+
+class DispatchBody(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    rollback_approval_id: str | None = Field(default=None, max_length=100)
+    expected_hash: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+@router.post('/clusters/{cluster_id}/proposals',status_code=201)
+def propose(cluster_id: str,body: ProposalBody,user: User=Depends(require_role('operator')),service=Depends(get_execution_service)):
+    try:
+        a=service.propose(cluster_id,body.action,user)
+        return {**view(a),'binding':a.doc()['binding']}
+    except ClusterError as e: raise HTTPException(e.status,detail={'code':e.code})
+    except ApprovalError as e: raise HTTPException(e.http_status,detail={'code':e.code})
+    except ValueError: raise HTTPException(422,detail={'code':'invalid_action'}) from None
+
+@router.post('/executions/{approval_id}',status_code=202)
+async def dispatch(approval_id: str,body: DispatchBody,user: User=Depends(require_role('approver')),service=Depends(get_execution_service)):
+    try:
+        a=service.approvals.get(approval_id)
+        binding=a.doc().get('binding')
+        if not binding or a.action_hash!=body.expected_hash: raise ClusterError('bound_approval_required',409)
+        service.registry.get(binding['cluster_id'],user)
+        # Check status before queueing; worker rechecks everything including TTL/policy.
+        from datetime import datetime, timezone
+        service.approvals._require_open(a,datetime.now(timezone.utc),expect='approved')
+        service.audit.record(user.username,'execution.dispatch_requested',a.id,{'action_hash':a.action_hash})
+        client=await Client.connect(settings.temporal_address)
+        handle=await client.start_workflow(ExecuteWorkflow.run,{'approval_id':a.id,'expected_hash':body.expected_hash,'actor':asdict(user),'rollback_approval_id':body.rollback_approval_id},id='execution-'+a.id,task_queue='aiops-execution')
+        return {'workflow_id':handle.id,'approval_id':a.id,'state':'queued'}
+    except WorkflowAlreadyStartedError: raise HTTPException(409,detail={'code':'execution_already_dispatched'}) from None
+    except ClusterError as e: raise HTTPException(e.status,detail={'code':e.code}) from None
+    except ApprovalError as e: raise HTTPException(e.http_status,detail={'code':e.code}) from None
+    except Exception: raise HTTPException(503,detail={'code':'workflow_dispatch_unavailable'}) from None
+
+@router.get('/executions/{approval_id}')
+def result(approval_id: str,user: User=Depends(require_role('viewer')),service=Depends(get_execution_service)):
+    try:
+        a=service.approvals.get(approval_id)
+        binding=a.doc().get('binding')
+        if not binding: raise ClusterError('bound_approval_required',404)
+        service.registry.get(binding['cluster_id'],user)
+        return service.store.get(a.id) or {'approval_id':a.id,'state':'not_claimed'}
+    except ClusterError as e: raise HTTPException(e.status,detail={'code':e.code}) from None
+    except ApprovalError as e: raise HTTPException(e.http_status,detail={'code':e.code}) from None

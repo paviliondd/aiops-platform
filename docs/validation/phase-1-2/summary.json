@@ -1,0 +1,13 @@
+{
+  "date": "2026-11-07",
+  "scope": "dedicated local kind cluster; not production",
+  "pytest_postgres": "480 passed, 14 skipped",
+  "pytest_memory": "410 passed, 84 skipped",
+  "frontend_auth_tests": "3 passed",
+  "opa_tests": "31 passed",
+  "sandbox_selftest": "12 passed, 0 failed",
+  "npm_audit_vulnerabilities": 0,
+  "llm_live_call": false,
+  "stage_1": "local baseline verified; production hardening outstanding",
+  "stage_2": "partial MVP verified; full acceptance outstanding"
+}

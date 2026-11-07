@@ -1,0 +1,34 @@
+# Apply to an explicitly approved namespace; change namespace and binding deliberately.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiops-reader
+  namespace: aiops-lab
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiops-reader
+  namespace: aiops-lab
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiops-reader
+  namespace: aiops-lab
+subjects:
+  - kind: ServiceAccount
+    name: aiops-reader
+    namespace: aiops-lab
+roleRef:
+  kind: Role
+  name: aiops-reader
+  apiGroup: rbac.authorization.k8s.io

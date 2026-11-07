@@ -1,0 +1,24 @@
+# Moi dong = 1 ten mien. Dau cham dau dong (.example.com) = ten mien do va moi ten mien con.
+# KHONG de hai dong chong lan nhau (vd. ".amazonaws.com" va "sts.amazonaws.com") vi squid se bao loi.
+# Day la MAC DINH TOI THIEU cho terraform/AWS/Azure/GCP/infracost. Them cluster K8s cua ban vao day neu can kubectl.
+
+# Terraform provider/registry
+registry.terraform.io
+releases.hashicorp.com
+.githubusercontent.com
+github.com
+
+# AWS
+.amazonaws.com
+
+# Azure
+.azure.com
+.microsoftonline.com
+.windows.net
+
+# Google Cloud
+.googleapis.com
+accounts.google.com
+
+# Infracost (gia cloud)
+pricing.api.infracost.io

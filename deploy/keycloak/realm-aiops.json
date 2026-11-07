@@ -1,0 +1,83 @@
+{
+  "realm": "aiops",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      { "name": "viewer", "description": "Chi xem" },
+      { "name": "operator", "description": "Van hanh, tao yeu cau" },
+      { "name": "approver", "description": "Duoc Approve hanh dong ghi" },
+      { "name": "admin", "description": "Quan tri toan he thong" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "aiops-web",
+      "name": "AIOps Web",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:3000/*"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "viewer1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "viewer1@example.local",
+      "firstName": "Viewer",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "viewer123", "temporary": false }],
+      "realmRoles": ["viewer"]
+    },
+    {
+      "username": "operator1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "operator1@example.local",
+      "firstName": "Operator",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "operator123", "temporary": false }],
+      "realmRoles": ["operator"]
+    },
+    {
+      "username": "approver1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "approver1@example.local",
+      "firstName": "Approver",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "approver123", "temporary": false }],
+      "realmRoles": ["approver"]
+    },
+    {
+      "username": "approver2",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "approver2@example.local",
+      "firstName": "Approver2",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "approver123", "temporary": false }],
+      "realmRoles": ["approver"]
+    },
+    {
+      "username": "admin1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin1@example.local",
+      "firstName": "Admin",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "admin123", "temporary": false }],
+      "realmRoles": ["admin"]
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 800B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/node:22-alpine
+#2 DONE 1.8s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 82B done
+#3 DONE 0.0s
+
+#4 [build 1/6] FROM docker.io/library/node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202
+#4 resolve docker.io/library/node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 45.20kB done
+#5 DONE 0.0s
+
+#6 [build 3/6] COPY package.json package-lock.json ./
+#6 CACHED
+
+#7 [build 2/6] WORKDIR /app
+#7 CACHED
+
+#8 [build 4/6] RUN npm ci
+#8 CACHED
+
+#9 [build 5/6] COPY . .
+#9 DONE 0.0s
+
+#10 [build 6/6] RUN npm run build
+#10 0.556 
+#10 0.556 > aiops-web@0.1.0 build
+#10 0.556 > next build
+#10 0.556 
+#10 1.161 Attention: Next.js now collects completely anonymous telemetry regarding usage.
+#10 1.161 This information is used to shape Next.js' roadmap and prioritize features.
+#10 1.161 You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+#10 1.161 https://nextjs.org/telemetry
+#10 1.161 
+#10 1.262    ▲ Next.js 15.5.28
+#10 1.262 
+#10 1.305    Creating an optimized production build ...
+#10 7.740  ✓ Compiled successfully in 4.1s
+#10 7.751    Linting and checking validity of types ...
+#10 10.27    Collecting page data ...
+#10 11.27    Generating static pages (0/12) ...
+#10 11.61    Generating static pages (3/12) 
+#10 11.61    Generating static pages (6/12) 
+#10 11.71    Generating static pages (9/12) 
+#10 11.71  ✓ Generating static pages (12/12)
+#10 12.12    Finalizing page optimization ...
+#10 12.12    Collecting build traces ...
+#10 21.34 
+#10 21.35 Route (app)                                 Size  First Load JS
+#10 21.35 ┌ ƒ /                                    2.88 kB         106 kB
+#10 21.35 ├ ○ /_not-found                            991 B         104 kB
+#10 21.35 ├ ○ /approvals                           5.45 kB         108 kB
+#10 21.35 ├ ○ /audit                               4.06 kB         107 kB
+#10 21.35 ├ ○ /callback                            1.87 kB         105 kB
+#10 21.35 ├ ○ /clusters                            5.41 kB         108 kB
+#10 21.35 ├ ○ /explorer                             6.5 kB         109 kB
+#10 21.35 ├ ○ /incidents                            6.3 kB         109 kB
+#10 21.35 ├ ○ /llm                                  4.7 kB         107 kB
+#10 21.35 ├ ○ /tools                               3.96 kB         107 kB
+#10 21.35 └ ○ /workspace                            3.6 kB         106 kB
+#10 21.35 + First Load JS shared by all             103 kB
+#10 21.35   ├ chunks/255-b1e2483a7e02feee.js       46.6 kB
+#10 21.35   ├ chunks/4bd1b696-c023c6e3521b1417.js  54.2 kB
+#10 21.35   └ other shared chunks (total)           1.9 kB
+#10 21.35 
+#10 21.35 
+#10 21.35 ○  (Static)   prerendered as static content
+#10 21.35 ƒ  (Dynamic)  server-rendered on demand
+#10 21.35 
+#10 DONE 21.5s
+
+#7 [build 2/6] WORKDIR /app
+#7 CACHED
+
+#11 [stage-1 3/4] COPY --from=build /app/.next/standalone ./
+#11 DONE 0.3s
+
+#12 [stage-1 4/4] COPY --from=build /app/.next/static ./.next/static
+#12 DONE 0.0s
+
+#13 exporting to image
+#13 exporting layers
+#13 exporting layers 1.6s done
+#13 exporting manifest sha256:f7d283bd81930ec28a7ef95e9364f0d0de251bba32bb3d72b9eb005de986451f done
+#13 exporting config sha256:19f9e5cb547c9989a6cbf0dc8e14b61e2e38f22568cbb46e382354a6a8fcf53a done
+#13 exporting attestation manifest sha256:2ad501e4a04bc2f446d4480a48479b9e056fb8d063197286ed1dd97fdd658b2b done
+#13 exporting manifest list sha256:1c539bbb7ccc0dcaf81eed07ae2e9af6dd4cc0b57fed3816f2483d5916d8c75c done
+#13 naming to docker.io/library/aiops-web:https-config-check done
+#13 unpacking to docker.io/library/aiops-web:https-config-check
+#13 unpacking to docker.io/library/aiops-web:https-config-check 0.5s done
+#13 DONE 2.1s

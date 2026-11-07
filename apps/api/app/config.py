@@ -1,0 +1,36 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql://aiops:aiops_dev_only@localhost:5432/aiops"
+    redis_url: str = "redis://localhost:6379/0"
+    temporal_address: str = "localhost:7233"
+    vault_addr: str = "http://localhost:8200"
+    cors_origins: str = "http://localhost:3000"
+
+    k8s_clusters: str = "[]"
+
+    opa_url: str = "http://localhost:8181"
+
+    # LLM Gateway (muc 1.9). Danh sach provider/model dang JSON; de trong = tat gateway.
+    # Vi du: [{"provider":"anthropic","model":"<ten-model>","api_key_env":"ANTHROPIC_API_KEY",
+    #          "input_usd_per_mtok":3.0,"output_usd_per_mtok":15.0}]
+    llm_providers: str = "[]"
+    llm_daily_budget_usd: float = 5.0
+    llm_max_input_chars: int = 60000
+    llm_max_output_tokens: int = 2000
+
+    # OIDC (Keycloak). Issuer phai khop claim "iss" trong token (URL ma trinh duyet thay).
+    oidc_issuer: str = "http://localhost:8080/realms/aiops"
+    # JWKS lay tu URL noi bo (trong Docker network API goi qua ten dich vu keycloak)
+    oidc_jwks_url: str = "http://localhost:8080/realms/aiops/protocol/openid-connect/certs"
+    oidc_client_id: str = "aiops-web"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+settings = Settings()

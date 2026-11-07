@@ -1,0 +1,30 @@
+{
+  "viewer": {
+    "pkce_login": true,
+    "jwt_signature_and_role": true,
+    "code_replay_denied": true,
+    "logout": true,
+    "api_jwt_and_role_verified": true
+  },
+  "operator": {
+    "pkce_login": true,
+    "jwt_signature_and_role": true,
+    "code_replay_denied": true,
+    "logout": true,
+    "api_jwt_and_role_verified": true
+  },
+  "approver": {
+    "pkce_login": true,
+    "jwt_signature_and_role": true,
+    "code_replay_denied": true,
+    "logout": true,
+    "api_jwt_and_role_verified": true
+  },
+  "admin": {
+    "pkce_login": true,
+    "jwt_signature_and_role": true,
+    "code_replay_denied": true,
+    "logout": true,
+    "api_jwt_and_role_verified": true
+  }
+}

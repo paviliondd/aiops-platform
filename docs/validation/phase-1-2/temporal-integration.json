@@ -1,0 +1,15 @@
+{
+  "workflow_id": "execution-0d93d35f-99bf-4725-9c9f-02c7543da41c",
+  "state": "succeeded",
+  "replicas_verified": 3,
+  "recovery": {
+    "metrics": {
+      "reason": "metrics_not_configured",
+      "status": "unavailable"
+    },
+    "verdict": "unknown"
+  },
+  "durable_timer_seconds": [
+    180
+  ]
+}

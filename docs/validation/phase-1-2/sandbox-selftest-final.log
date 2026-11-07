@@ -1,0 +1,19 @@
+== 1. Cong cu chay duoc trong container ==
+  [OK]   kubectl version --client
+  [OK]   terraform version
+  [OK]   aws --version
+  [OK]   az version
+  [OK]   gcloud --version
+  [OK]   checkov --version
+  [OK]   infracost --version
+== 2. Container tu huy (khong con container gan nhan aiops.sandbox sau khi chay) ==
+  [OK]   khong con container thua
+== 3. Che do --network none: khong ra ngoai duoc ==
+  [OK]   bi chan (nhu mong doi)
+== 4. Root filesystem chi doc / khong ghi duoc ngoai tmpfs ==
+  [OK]   khong ghi duoc vao /usr
+== 5. Egress proxy (profile sandbox dang chay): chi ten mien trong allowlist ==
+  [OK]   example.com bi chan
+  [OK]   registry.terraform.io (trong allowlist) di qua duoc
+
+Ket qua: 12 dat, 0 loi

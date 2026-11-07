@@ -1,0 +1,32 @@
+# Lab only. Production: generate a target-scoped identity per approved execution.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiops-executor
+  namespace: aiops-lab
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiops-executor
+  namespace: aiops-lab
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    resourceNames: ["web"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiops-executor
+  namespace: aiops-lab
+subjects:
+  - kind: ServiceAccount
+    name: aiops-executor
+    namespace: aiops-lab
+roleRef:
+  kind: Role
+  name: aiops-executor
+  apiGroup: rbac.authorization.k8s.io

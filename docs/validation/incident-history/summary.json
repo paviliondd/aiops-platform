@@ -1,0 +1,26 @@
+{
+  "date": "2026-11-07",
+  "scope": "incident search, automatic observation history and UI; personal self-hosted",
+  "pytest_postgres": "524 passed, 14 skipped",
+  "pytest_memory": "442 passed, 96 skipped",
+  "web_build": "passed including TypeScript",
+  "browser_checks": [
+    "SSO",
+    "real incident list",
+    "search 0/1 results",
+    "timeline",
+    "original evidence tab"
+  ],
+  "live_cluster": "kind aiops-phase2 / aiops-lab",
+  "workload_mutations": 0,
+  "llm_calls": 0,
+  "runtime_audit_chain": "verified",
+  "access_log_query_values": "redacted; real HTTP request checked",
+  "limitations": [
+    "not an acknowledged/resolved workflow",
+    "observation does not prove service recovery",
+    "timeline capped at 100",
+    "no recovery transition induced on real workload",
+    "stage 2 remaining items unchanged"
+  ]
+}

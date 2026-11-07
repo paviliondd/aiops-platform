@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-07",
+  "reference_repository": "https://github.com/VersusControl/versus-incident",
+  "reference_commit": "6bcc26df908d7cddcefe25007e3ce307e3a14f4c",
+  "review_scope": "selected source and documentation; reference software not executed; not a security audit",
+  "implementation": "independent read-only Kubernetes Explorer",
+  "pytest_postgres": "494 passed, 14 skipped",
+  "pytest_memory": "424 passed, 84 skipped",
+  "web_build": "passed with TypeScript",
+  "browser_verified": [
+    "SSO login",
+    "namespace inventory",
+    "workload detail",
+    "UID ownership relationships",
+    "ReplicaSet revision",
+    "search empty result"
+  ],
+  "viewport_scope": "existing narrow in-app browser viewport; no separate full accessibility audit",
+  "live_cluster": "dedicated kind aiops-phase2 / aiops-lab",
+  "model_calls": 0,
+  "personal_commands": "make dry-run and docker compose config verified; no second stack started on occupied host ports",
+  "stage_2_acceptance": "previous incomplete items remain outstanding"
+}

@@ -1,0 +1,147 @@
+name: aiops-platform
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aiops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aiops_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-aiops}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aiops} -d ${POSTGRES_DB:-aiops}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  temporal:
+    image: temporalio/auto-setup:1.25
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-aiops}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-aiops_dev_only}
+      POSTGRES_SEEDS: postgres
+    ports:
+      - "7233:7233"
+
+  temporal-ui:
+    image: temporalio/ui:2.31.2
+    depends_on:
+      - temporal
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "8081:8080"
+
+  vault:
+    image: hashicorp/vault:1.17
+    cap_add:
+      - IPC_LOCK
+    environment:
+      # Chi dung cho DEV. Khong dung dev mode o moi truong that.
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_TOKEN:-dev-only-token}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    ports:
+      - "8200:8200"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    # Chi dung cho DEV (start-dev, HTTP, du lieu H2 trong container).
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_dev_only}
+      # Issuer luon la localhost:8080 (trinh duyet), API van goi noi bo qua keycloak:8080
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - ./deploy/keycloak/realm-aiops.json:/opt/keycloak/data/import/realm-aiops.json:ro
+    ports:
+      - "8080:8080"
+
+  # OPA: quyet dinh policy (muc 1.6). API goi qua REST; loi/khong ket noi = TU CHOI (fail closed).
+  opa:
+    image: openpolicyagent/opa:1.0.0
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--ignore=*_test.rego", "/policies"]
+    volumes:
+      - ./packages/policies:/policies:ro
+    ports:
+      - "8181:8181"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opa:
+        condition: service_started
+    environment:
+      OPA_URL: http://opa:8181
+      # LLM Gateway (muc 1.9). De trong = tat. Xem README muc "LLM Gateway".
+      K8S_CLUSTERS: ${K8S_CLUSTERS:-[]}
+      LLM_PROVIDERS: ${LLM_PROVIDERS:-[]}
+      LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:-5}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OIDC_ISSUER: http://localhost:8080/realms/aiops
+      OIDC_JWKS_URL: http://keycloak:8080/realms/aiops/protocol/openid-connect/certs
+      OIDC_CLIENT_ID: aiops-web
+      DATABASE_URL: postgresql://${POSTGRES_USER:-aiops}:${POSTGRES_PASSWORD:-aiops_dev_only}@postgres:5432/${POSTGRES_DB:-aiops}
+      REDIS_URL: redis://redis:6379/0
+      TEMPORAL_ADDRESS: temporal:7233
+      VAULT_ADDR: http://vault:8200
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+
+  web:
+    build: ./apps/web
+    depends_on:
+      - api
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+
+  # Proxy chan egress cho Sandbox (muc 1.8). Chi chay khi bat profile:  docker compose --profile sandbox up -d egress-proxy
+  egress-proxy:
+    profiles: ["sandbox"]
+    image: sameersbn/squid:3.5.27-2
+    volumes:
+      - ./workers/sandbox-runner/egress-proxy/squid.conf:/etc/squid/squid.conf:ro
+      - ./workers/sandbox-runner/egress-proxy/allowed-domains.txt:/etc/squid/allowed-domains.txt:ro
+    networks:
+      - default
+      - sandbox_net
+
+networks:
+  # Mang noi bo: container sandbox chi noi duoc toi egress-proxy, khong co duong ra internet
+  sandbox_net:
+    name: aiops_sandbox_net
+    internal: true
+
+volumes:
+  postgres_data:

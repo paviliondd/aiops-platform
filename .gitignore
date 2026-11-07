@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+**/node_modules/
+**/.next/
+**/__pycache__/
+**/.pytest_cache/
+.local/
+*.pyc
+
+**/.next-*/
+
+# Local source archive and generated build metadata
+aiops-platform.zip
+**/*.tsbuildinfo
+.DS_Store

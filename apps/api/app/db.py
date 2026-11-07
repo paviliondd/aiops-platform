@@ -1,0 +1,119 @@
+"""Ket noi Postgres va schema. Schema tao idempotent (CREATE IF NOT EXISTS) cho giai doan MVP.
+
+Ve sau nen chuyen sang cong cu migration (Alembic). Audit Log duoc bao ve boi trigger chan UPDATE/DELETE/TRUNCATE.
+"""
+
+from __future__ import annotations
+
+import threading
+
+import psycopg
+from psycopg.rows import dict_row
+
+SCHEMA_LOCK_KEY = 727_000  # khoa advisory de nhieu tien trinh khong tao schema cung luc
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS audit_log (
+    seq        BIGINT PRIMARY KEY,
+    ts         TEXT   NOT NULL,
+    actor      TEXT   NOT NULL,
+    action     TEXT   NOT NULL,
+    target     TEXT   NOT NULL DEFAULT '',
+    details    TEXT   NOT NULL DEFAULT '{}',
+    prev_hash  TEXT   NOT NULL,
+    hash       TEXT   NOT NULL UNIQUE
+);
+
+CREATE OR REPLACE FUNCTION audit_log_immutable() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'audit_log la append-only: thao tac % bi cam', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS audit_log_no_update_delete ON audit_log;
+CREATE TRIGGER audit_log_no_update_delete
+    BEFORE UPDATE OR DELETE ON audit_log
+    FOR EACH ROW EXECUTE FUNCTION audit_log_immutable();
+
+DROP TRIGGER IF EXISTS audit_log_no_truncate ON audit_log;
+CREATE TRIGGER audit_log_no_truncate
+    BEFORE TRUNCATE ON audit_log
+    FOR EACH STATEMENT EXECUTE FUNCTION audit_log_immutable();
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id                 TEXT PRIMARY KEY,
+    payload            TEXT        NOT NULL,
+    action_hash        TEXT        NOT NULL,
+    environment        TEXT        NOT NULL,
+    requested_by       TEXT        NOT NULL,
+    required_approvals INTEGER     NOT NULL CHECK (required_approvals >= 1),
+    status             TEXT        NOT NULL,
+    created_at         TIMESTAMPTZ NOT NULL,
+    expires_at         TIMESTAMPTZ NOT NULL,
+    decided_by         TEXT,
+    decided_reason     TEXT,
+    executed_at        TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS approval_votes (
+    approval_id TEXT        NOT NULL REFERENCES approvals(id),
+    approver    TEXT        NOT NULL,
+    at          TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (approval_id, approver)
+);
+
+-- Nhat ky su dung LLM (muc 1.9): token, chi phi, trang thai tung lan goi. KHONG luu noi dung prompt.
+CREATE TABLE IF NOT EXISTS executions (
+    approval_id TEXT PRIMARY KEY REFERENCES approvals(id),
+    document JSONB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS incidents (
+    id TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL UNIQUE,
+    document JSONB NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS incidents_scope_seen_idx
+ON incidents ((document->>'cluster_id'), (document->>'namespace'), (document->>'last_seen'));
+
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id            BIGSERIAL PRIMARY KEY,
+    at            TIMESTAMPTZ   NOT NULL,
+    actor         TEXT          NOT NULL,
+    purpose       TEXT          NOT NULL DEFAULT '',
+    provider      TEXT          NOT NULL,
+    model         TEXT          NOT NULL,
+    status        TEXT          NOT NULL,
+    input_tokens  INTEGER       NOT NULL DEFAULT 0,
+    output_tokens INTEGER       NOT NULL DEFAULT 0,
+    cost_usd      NUMERIC(12,6) NOT NULL DEFAULT 0,
+    error         TEXT
+);
+CREATE INDEX IF NOT EXISTS llm_usage_at_idx ON llm_usage (at);
+"""
+
+_init_lock = threading.Lock()
+_initialized_urls: set[str] = set()
+
+
+def connect(url: str) -> "psycopg.Connection":
+    # client_encoding=UTF8: du Postgres duoc cai voi bang ma khac (vd. SQL_ASCII), cot text van tra ve str
+    return psycopg.connect(url, row_factory=dict_row, connect_timeout=5, client_encoding="UTF8")
+
+
+def ensure_schema(url: str) -> None:
+    """Tao bang neu chua co (chay mot lan moi tien trinh)."""
+    with _init_lock:
+        if url in _initialized_urls:
+            return
+        with connect(url) as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK_KEY,))
+            conn.execute(SCHEMA_SQL)
+        _initialized_urls.add(url)
+
+
+def reset_initialized_cache() -> None:
+    """Chi dung trong test sau khi xoa bang."""
+    with _init_lock:
+        _initialized_urls.clear()

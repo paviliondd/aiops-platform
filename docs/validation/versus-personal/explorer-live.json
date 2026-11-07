@@ -1,0 +1,20 @@
+{
+  "cluster": "aiops-phase2",
+  "namespace": "aiops-lab",
+  "inventory_count": 1,
+  "coverage": {
+    "Deployment": "available",
+    "StatefulSet": "available",
+    "DaemonSet": "available"
+  },
+  "workload": "web",
+  "node_kinds": [
+    "Deployment",
+    "ReplicaSet",
+    "Pod",
+    "Pod"
+  ],
+  "revision_count": 1,
+  "read_only": true,
+  "llm_calls": 0
+}

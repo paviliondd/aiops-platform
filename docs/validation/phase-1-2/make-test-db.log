@@ -1,0 +1,24 @@
+.venv/bin/python -m pip install -q -r apps/api/requirements.txt
+
+[notice] A new release of pip is available: 26.2.2 -> 26.3
+[notice] To update, run: /Users/philong/Documents/AIOps/.venv/bin/python -m pip install --upgrade pip
+docker compose up -d postgres
+ Container aiops-platform-postgres-1 Running 
+docker compose exec -T postgres psql -U aiops -d postgres -c "CREATE DATABASE aiops_test"
+ERROR:  database "aiops_test" already exists
+make: [test-db] Error 1 (ignored)
+PATH="/Users/philong/Documents/AIOps/.venv/bin:/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex-path:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/opt/homebrew/bin:/Users/philong/.codex/tmp/arg0-macos/codex-arg0eHTduE:/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex-path:/Users/philong/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override:/opt/homebrew/sbin:/Users/philong/.docker/bin:/Users/philong/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback:/Applications/ChatGPT.app/Contents/Resources:/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS:/Users/philong/.docker/bin" TEST_DATABASE_URL=postgresql://aiops:aiops_dev_only@localhost:5432/aiops_test .venv/bin/pytest -q
+........................................................................ [ 14%]
+.............s.s.s.s.................................................... [ 29%]
+........................................................................ [ 43%]
+........sssssssss....................................................... [ 58%]
+........................................................................ [ 72%]
+........................................................................ [ 87%]
+........................................................s.....           [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/philong/Documents/AIOps/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+480 passed, 14 skipped, 1 warning in 6.22s

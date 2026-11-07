@@ -1,0 +1,392 @@
+"""LLM Gateway (muc 1.9): mot cong duy nhat de goi LLM.
+
+- Nhieu nha cung cap theo thu tu uu tien, tu dong fallback khi loi (P9: TEN MODEL CHI NAM TRONG CAU HINH).
+- Che bi mat / PII trong prompt TRUOC khi gui, che tiep trong cau tra loi (P7).
+- Ngan sach USD theo ngay (UTC) + gioi han do dai dau vao / token dau ra; vuot ngan sach thi TU CHOI.
+- Ghi nhat ky su dung (token, chi phi, trang thai). KHONG luu noi dung prompt hay cau tra loi.
+
+Ngan sach duoc tuan tu hoa bang khoa chia se (memory/Postgres).
+Chi phi tinh theo don gia cau hinh; gia 0 khong theo doi duoc chi phi.
+Request loi chua ro billing giu chi phi du phong; khong phai hard cap cua nha cung cap.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import threading
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Mapping, Protocol
+
+import httpx
+from aiops_scrubber import scrub, scrub_text
+
+from . import db
+
+SUPPORTED_PROVIDERS = ("anthropic", "openai")
+
+
+class LLMError(Exception):
+    def __init__(self, code: str, message: str, http_status: int, extra: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code, self.message, self.http_status, self.extra = code, message, http_status, extra or {}
+
+
+class ProviderError(Exception):
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
+
+# ---------------------------------------------------------------------------
+# Cau hinh
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    provider: str
+    model: str
+    api_key_env: str
+    input_usd_per_mtok: float = 0.0
+    output_usd_per_mtok: float = 0.0
+
+
+def parse_providers(raw: str) -> list[ProviderConfig]:
+    """Doc LLM_PROVIDERS (JSON). Sai dinh dang -> ValueError (de status hien thi loi cau hinh)."""
+    try:
+        data = json.loads(raw or "[]")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"LLM_PROVIDERS khong phai JSON hop le: {e.msg}") from e
+    if not isinstance(data, list):
+        raise ValueError("LLM_PROVIDERS phai la mang JSON")
+    out: list[ProviderConfig] = []
+    for i, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(f"LLM_PROVIDERS[{i}] phai la object")
+        provider, model, env = item.get("provider"), item.get("model"), item.get("api_key_env")
+        if provider not in SUPPORTED_PROVIDERS:
+            raise ValueError(f"LLM_PROVIDERS[{i}].provider phai thuoc {SUPPORTED_PROVIDERS}")
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError(f"LLM_PROVIDERS[{i}].model bat buoc (ten model nam trong cau hinh)")
+        if not isinstance(env, str) or not env.strip():
+            raise ValueError(f"LLM_PROVIDERS[{i}].api_key_env bat buoc (ten bien moi truong chua API key)")
+        try:
+            pin = float(item.get("input_usd_per_mtok", 0) or 0)
+            pout = float(item.get("output_usd_per_mtok", 0) or 0)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"LLM_PROVIDERS[{i}]: don gia phai la so") from e
+        if not math.isfinite(pin) or not math.isfinite(pout) or pin < 0 or pout < 0:
+            raise ValueError(f"LLM_PROVIDERS[{i}]: don gia khong duoc am")
+        out.append(ProviderConfig(provider, model.strip(), env.strip(), pin, pout))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Nha cung cap (goi HTTP truc tiep, khong dung SDK)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    input_tokens: int
+    output_tokens: int
+
+
+class Provider(Protocol):
+    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion: ...
+
+
+def _check_status(resp: httpx.Response) -> None:
+    if resp.status_code < 400:
+        return
+    # Khong dua than phan hoi vao thong bao loi (co the lap lai noi dung prompt)
+    retryable = resp.status_code in (408, 409, 425, 429) or resp.status_code >= 500
+    raise ProviderError(f"HTTP {resp.status_code}", retryable=retryable)
+
+
+class AnthropicProvider:
+    URL = "https://api.anthropic.com/v1/messages"
+
+    def __init__(self, timeout: float = 60.0, transport: httpx.BaseTransport | None = None) -> None:
+        self._client = httpx.Client(timeout=timeout, transport=transport)
+
+    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
+        body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
+        if system:
+            body["system"] = system
+        try:
+            resp = self._client.post(
+                self.URL,
+                headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                json=body,
+            )
+        except httpx.HTTPError as e:
+            raise ProviderError(f"network: {type(e).__name__}") from e
+        _check_status(resp)
+        try:
+            data = resp.json()
+            text = "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text")
+            return Completion(text, int(data["usage"]["input_tokens"]), int(data["usage"]["output_tokens"]))
+        except (KeyError, TypeError, ValueError) as e:
+            raise ProviderError("bad_response", retryable=False) from e
+
+
+class OpenAIProvider:
+    URL = "https://api.openai.com/v1/chat/completions"
+
+    def __init__(self, timeout: float = 60.0, transport: httpx.BaseTransport | None = None) -> None:
+        self._client = httpx.Client(timeout=timeout, transport=transport)
+
+    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
+        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+        try:
+            resp = self._client.post(
+                self.URL,
+                headers={"Authorization": f"Bearer {api_key}", "content-type": "application/json"},
+                json={"model": model, "messages": messages, "max_completion_tokens": max_tokens},
+            )
+        except httpx.HTTPError as e:
+            raise ProviderError(f"network: {type(e).__name__}") from e
+        _check_status(resp)
+        try:
+            data = resp.json()
+            text = data["choices"][0]["message"]["content"] or ""
+            return Completion(text, int(data["usage"]["prompt_tokens"]), int(data["usage"]["completion_tokens"]))
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            raise ProviderError("bad_response", retryable=False) from e
+
+
+# ---------------------------------------------------------------------------
+# Nhat ky su dung
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class UsageRecord:
+    at: datetime
+    actor: str
+    purpose: str
+    provider: str
+    model: str
+    status: str  # ok | error
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "at": self.at.astimezone(timezone.utc).isoformat(), "actor": self.actor, "purpose": self.purpose,
+            "provider": self.provider, "model": self.model, "status": self.status,
+            "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+            "cost_usd": round(self.cost_usd, 6), "error": self.error,
+        }
+
+
+class UsageStore(Protocol):
+    def add(self, rec: UsageRecord) -> None: ...
+    def spent_since(self, since: datetime) -> float: ...
+    def recent(self, limit: int) -> list[UsageRecord]: ...
+
+
+class InMemoryUsageStore:
+    def __init__(self) -> None:
+        self._rows: list[UsageRecord] = []
+        self._lock = threading.Lock()
+        self._budget_mutex = threading.RLock()
+
+    @contextmanager
+    def budget_lock(self):
+        with self._budget_mutex:
+            yield
+
+    def add(self, rec: UsageRecord) -> None:
+        with self._lock:
+            self._rows.append(rec)
+
+    def spent_since(self, since: datetime) -> float:
+        with self._lock:
+            return sum(r.cost_usd for r in self._rows if r.at >= since)
+
+    def recent(self, limit: int) -> list[UsageRecord]:
+        with self._lock:
+            return list(reversed(self._rows))[:limit]
+
+
+class PostgresUsageStore:
+    def __init__(self, url: str) -> None:
+        self._url = url
+
+    @contextmanager
+    def budget_lock(self):
+        # Session-level advisory lock spans separately committed usage records.
+        # It serializes billing decisions across all API/worker processes.
+        # Connection close releases the lock even after errors.
+        with db.connect(self._url) as connection:
+            connection.autocommit = True
+            connection.execute("SELECT pg_advisory_lock(727019)")
+            try:
+                yield
+            finally:
+                connection.execute("SELECT pg_advisory_unlock(727019)")
+
+    def _conn(self):
+        db.ensure_schema(self._url)
+        return db.connect(self._url)
+
+    def add(self, rec: UsageRecord) -> None:
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO llm_usage (at, actor, purpose, provider, model, status, input_tokens, output_tokens, cost_usd, error)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (rec.at, rec.actor, rec.purpose, rec.provider, rec.model, rec.status,
+                 rec.input_tokens, rec.output_tokens, rec.cost_usd, rec.error),
+            )
+
+    def spent_since(self, since: datetime) -> float:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT COALESCE(SUM(cost_usd), 0) AS s FROM llm_usage WHERE at >= %s", (since,)
+            ).fetchone()
+        return float(row["s"])
+
+    def recent(self, limit: int) -> list[UsageRecord]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM llm_usage ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
+        return [
+            UsageRecord(r["at"], r["actor"], r["purpose"], r["provider"], r["model"], r["status"],
+                        r["input_tokens"], r["output_tokens"], float(r["cost_usd"]), r["error"])
+            for r in rows
+        ]
+
+
+# ---------------------------------------------------------------------------
+# Gateway
+# ---------------------------------------------------------------------------
+
+def _start_of_utc_day(now: datetime) -> datetime:
+    return now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+@dataclass
+class LLMGateway:
+    providers: list[ProviderConfig]
+    usage: UsageStore
+    budget_usd: float = 5.0
+    max_input_chars: int = 60000
+    max_output_tokens: int = 2000
+    config_error: str | None = None
+    impls: dict[str, Provider] = field(default_factory=dict)
+    env: Mapping[str, str] = field(default_factory=lambda: os.environ)
+
+    def __post_init__(self) -> None:
+        self.impls.setdefault("anthropic", AnthropicProvider())
+        self.impls.setdefault("openai", OpenAIProvider())
+
+    @classmethod
+    def from_settings(cls, settings: Any, usage: UsageStore) -> "LLMGateway":
+        try:
+            providers, err = parse_providers(settings.llm_providers), None
+        except ValueError as e:
+            providers, err = [], str(e)
+        return cls(
+            providers=providers, usage=usage, budget_usd=settings.llm_daily_budget_usd,
+            max_input_chars=settings.llm_max_input_chars, max_output_tokens=settings.llm_max_output_tokens,
+            config_error=err,
+        )
+
+    # -- thong tin -------------------------------------------------------
+    def status(self, now: datetime | None = None) -> dict[str, Any]:
+        now = now or datetime.now(timezone.utc)
+        spent = self.usage.spent_since(_start_of_utc_day(now))
+        return {
+            "configured": bool(self.providers),
+            "config_error": self.config_error,
+            "providers": [
+                {"provider": p.provider, "model": p.model, "has_key": bool(self.env.get(p.api_key_env)),
+                 "input_usd_per_mtok": p.input_usd_per_mtok, "output_usd_per_mtok": p.output_usd_per_mtok}
+                for p in self.providers
+            ],
+            "cost_tracking": bool(self.providers) and all(p.input_usd_per_mtok > 0 and p.output_usd_per_mtok > 0 for p in self.providers),
+            "daily_budget_usd": self.budget_usd,
+            "spent_today_usd": round(spent, 6),
+            "remaining_usd": round(max(self.budget_usd - spent, 0.0), 6),
+            "max_input_chars": self.max_input_chars,
+            "max_output_tokens": self.max_output_tokens,
+        }
+
+    @staticmethod
+    def _cost(p: ProviderConfig, in_tok: int, out_tok: int) -> float:
+        return in_tok / 1e6 * p.input_usd_per_mtok + out_tok / 1e6 * p.output_usd_per_mtok
+
+    # -- goi LLM ---------------------------------------------------------
+    def complete(self, **kwargs) -> dict[str, Any]:
+        with self.usage.budget_lock():
+            return self._complete(**kwargs)
+
+    def _complete(
+        self,
+        *,
+        actor: str,
+        prompt: str,
+        system: str = "",
+        purpose: str = "",
+        max_output_tokens: int | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        now = now or datetime.now(timezone.utc)
+        if not self.providers:
+            raise LLMError("not_configured", self.config_error or "LLM Gateway chua duoc cau hinh (LLM_PROVIDERS)", 503)
+        if len(prompt) + len(system) > self.max_input_chars:
+            raise LLMError("input_too_long", f"Dau vao vuot {self.max_input_chars} ky tu", 413)
+
+        # P7: che bi mat / PII truoc khi roi khoi he thong
+        s_in, p_in = scrub(system), scrub(prompt)
+        clean_system, clean_prompt = s_in.text, p_in.text
+        redactions: dict[str, int] = {}
+        for f in (s_in.findings, p_in.findings):
+            for k, v in f.items():
+                redactions[k] = redactions.get(k, 0) + v
+
+        max_tokens = max(1, min(max_output_tokens or self.max_output_tokens, self.max_output_tokens))
+        est_in_tokens = len(clean_prompt.encode("utf-8")) + len(clean_system.encode("utf-8")) + 16  # UTF-8 byte upper bound plus chat framing
+        spent = self.usage.spent_since(_start_of_utc_day(now))
+        attempts: list[dict[str, str]] = []
+        budget_skips = 0
+
+        for idx, p in enumerate(self.providers):
+            worst_case = self._cost(p, est_in_tokens, max_tokens)
+            if spent >= self.budget_usd or spent + worst_case > self.budget_usd:
+                budget_skips += 1
+                attempts.append({"provider": p.provider, "model": p.model, "error": "budget"})
+                continue
+            key = self.env.get(p.api_key_env)
+            if not key:
+                attempts.append({"provider": p.provider, "model": p.model, "error": "missing_api_key"})
+                continue
+            try:
+                comp = self.impls[p.provider].complete(p.model, clean_system, clean_prompt, max_tokens, key)
+            except ProviderError as e:
+                self.usage.add(UsageRecord(now, actor, purpose, p.provider, p.model, "error", cost_usd=worst_case, error=str(e)[:200]))
+                spent += worst_case
+                attempts.append({"provider": p.provider, "model": p.model, "error": str(e)[:200]})
+                continue
+
+            cost = self._cost(p, comp.input_tokens, comp.output_tokens)
+            self.usage.add(UsageRecord(now, actor, purpose, p.provider, p.model, "ok",
+                                       comp.input_tokens, comp.output_tokens, cost))
+            return {
+                "text": scrub_text(comp.text),
+                "provider": p.provider, "model": p.model,
+                "input_tokens": comp.input_tokens, "output_tokens": comp.output_tokens,
+                "cost_usd": round(cost, 6),
+                "fallback_used": idx > 0,
+                "redactions": redactions,
+            }
+
+        if budget_skips == len(self.providers):
+            raise LLMError("budget_exceeded", f"Vuot ngan sach ngay ({self.budget_usd} USD)", 429,
+                           {"spent_today_usd": round(spent, 6)})
+        raise LLMError("all_providers_failed", "Moi nha cung cap deu that bai", 502, {"attempts": attempts})

@@ -1,0 +1,20 @@
+{
+  "cluster": "aiops-phase2",
+  "namespace": "aiops-lab",
+  "pods": 2,
+  "incidents": 1,
+  "signals": [
+    [
+      "CrashLoopBackOff"
+    ]
+  ],
+  "dedup": true,
+  "namespace_denied": true,
+  "server_dry_run": true,
+  "diff_returned": true,
+  "unapproved_denied": true,
+  "execution_state": "succeeded",
+  "replicas_verified": 2,
+  "replay_denied": true,
+  "audit_verified": "VerifyResult(ok=True, checked=49, head='b637dc732f08f1dd0e3611cb241d9dfdfb89d93998fa2fe446172ad30c042535', bad_seq=None, reason=None)"
+}
