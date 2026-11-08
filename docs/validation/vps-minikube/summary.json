@@ -1,0 +1,16 @@
+{
+  "date": "2026-11-07",
+  "scope": "VPS read-only deployment preparation",
+  "renderer_tests_passed": 14,
+  "kubernetes_validation": "client dry-run strict against dedicated local lab discovery; no apply",
+  "caddy_validation": "passed using caddy:2-alpine",
+  "keycloak_image_manifest": "quay.io/keycloak/keycloak:26.8.2 resolved",
+  "vps_deployed": false,
+  "live_llm_called": false,
+  "runtime_limitations": [
+    "VPS rollout and Kubernetes 1.37 admission not tested",
+    "DNS/TLS and SSO not tested on VPS",
+    "storage, backups/restore, firewall and memory load not verified",
+    "write executor excluded"
+  ]
+}

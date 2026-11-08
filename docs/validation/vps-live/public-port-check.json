@@ -1,0 +1,11 @@
+{
+  "80": true,
+  "443": true,
+  "31300": false,
+  "31800": false,
+  "31808": false,
+  "5432": false,
+  "6379": false,
+  "8181": false,
+  "8443": false
+}

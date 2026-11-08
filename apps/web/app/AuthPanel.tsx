@@ -6,24 +6,7 @@ import { apiFetch, getAccessToken, logout, startLogin } from "../lib/auth";
 type Me = { username: string; email: string | null; roles: string[]; role: string | null };
 type Result = { status: number; body: unknown } | null;
 
-const card = {
-  marginTop: 24,
-  padding: 20,
-  borderRadius: 12,
-  background: "#141b34",
-  border: "1px solid #232c4d",
-} as const;
-
-const btn = {
-  padding: "8px 14px",
-  borderRadius: 8,
-  border: "1px solid #3a4780",
-  background: "#1d2750",
-  color: "#e6e9f2",
-  cursor: "pointer",
-  marginRight: 8,
-  marginBottom: 8,
-} as const;
+import { card, btn, btnPrimary } from "../lib/ui";
 
 const TESTS: { label: string; need: string; path: string; method: "GET" | "POST" }[] = [
   { label: "Đọc dữ liệu", need: "viewer", path: "/api/secure/read", method: "GET" },
@@ -65,15 +48,15 @@ export default function AuthPanel() {
     }
   }
 
-  if (!ready) return <section style={card}>Đang tải...</section>;
+  if (!ready) return <section className="connection-card" style={card}>Đang tải...</section>;
 
   if (!me) {
     return (
-      <section style={card}>
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Đăng nhập</h2>
+      <section className="connection-card" style={card}>
+        <div className="ops-eyebrow">IDENTITY / KEYCLOAK</div><h2>Truy cập workspace</h2>
         {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
         <p style={{ opacity: 0.8 }}>Đăng nhập bằng SSO (Keycloak) để sử dụng hệ thống.</p>
-        <button style={btn} onClick={() => startLogin()}>
+        <button style={btnPrimary} onClick={() => startLogin()}>
           Đăng nhập SSO
         </button>
       </section>
@@ -82,7 +65,7 @@ export default function AuthPanel() {
 
   return (
     <>
-      <section style={card}>
+      <section className="connection-card" style={card}>
         <h2 style={{ marginTop: 0, fontSize: 18 }}>Người dùng</h2>
         <p style={{ margin: "4px 0" }}>
           <b>{me.username}</b> {me.email ? `(${me.email})` : ""}
@@ -105,8 +88,8 @@ export default function AuthPanel() {
         </button>
       </section>
 
-      <section style={card}>
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Thử phân quyền</h2>
+      <section className="connection-card" style={card}>
+        <h2 style={{ marginTop: 0, fontSize: 18 }}>Kiểm tra quyền truy cập</h2>
         <p style={{ opacity: 0.8, marginTop: 0 }}>
           Bấm từng nút để xem API cho phép (200) hay từ chối (403) theo vai trò của bạn.
         </p>

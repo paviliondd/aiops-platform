@@ -76,3 +76,32 @@ def test_rollback_cannot_cross_registry_configuration_versions(svc):
     rollback=approve(svc,{**ACTION,'replicas':1})
     with pytest.raises(ClusterError):approved_rollback(svc,a.id,rollback.id,AP)
     assert len(svc.sandbox_factory.calls)==1
+
+
+def test_resource_rollback_requires_exact_old_values(svc):
+    action={'type':'patch_resource','kind':'Deployment','namespace':'shop','name':'web',
+            'patch':{'spec':{'template':{'spec':{'containers':[{'name':'web','resources':{'limits':{'memory':'128Mi'}}}]}}}}}
+    forward=approve(svc,action);svc.execute(forward.id,forward.action_hash,AP)
+    FakeReader.current['spec']['template']['spec']['containers'][0]['resources']['limits']['memory']='128Mi'
+    wrong=copy.deepcopy(action);wrong['patch']['spec']['template']['spec']['containers'][0]['resources']['limits']['memory']='256Mi'
+    bad=approve(svc,wrong)
+    with pytest.raises(ClusterError):approved_rollback(svc,forward.id,bad.id,AP)
+    inverse=copy.deepcopy(action);inverse['patch']['spec']['template']['spec']['containers'][0]['resources']['limits']['memory']='64Mi'
+    good=approve(svc,inverse)
+    assert approved_rollback(svc,forward.id,good.id,AP)['state']=='succeeded'
+
+
+def test_resource_rollback_cannot_approximate_missing_original_field(svc):
+    action={'type':'patch_resource','kind':'Deployment','namespace':'shop','name':'web',
+            'patch':{'spec':{'template':{'spec':{'containers':[{'name':'web','resources':{'limits':{'cpu':'100m'}}}]}}}}}
+    forward=approve(svc,action);svc.execute(forward.id,forward.action_hash,AP)
+    rollback=approve(svc,action)
+    with pytest.raises(ClusterError) as error:approved_rollback(svc,forward.id,rollback.id,AP)
+    assert error.value.code=='rollback_resource_deletion_not_supported'
+
+
+def test_rollback_requires_successful_forward_execution(svc):
+    forward=approve(svc)
+    rollback=approve(svc,{**ACTION,'replicas':1})
+    with pytest.raises(ClusterError) as error:approved_rollback(svc,forward.id,rollback.id,AP)
+    assert error.value.code=='forward_execution_required'

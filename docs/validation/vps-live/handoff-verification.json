@@ -1,0 +1,9 @@
+{
+  "verification_viewer_removed": true,
+  "bootstrap_admin_removed": true,
+  "initial_password_change_required": [
+    "aiops-admin",
+    "platform-admin"
+  ],
+  "private_handoff_file_mode": "0600"
+}

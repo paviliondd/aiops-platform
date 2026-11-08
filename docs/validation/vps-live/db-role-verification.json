@@ -1,0 +1,22 @@
+[
+  {
+    "database": "aiops",
+    "runtime_role": "aiops_runtime",
+    "superuser": false,
+    "createdb": false,
+    "createrole": false,
+    "replication": false,
+    "create_role_denied": true,
+    "temporary_table_allowed": true
+  },
+  {
+    "database": "keycloak",
+    "runtime_role": "keycloak_runtime",
+    "superuser": false,
+    "createdb": false,
+    "createrole": false,
+    "replication": false,
+    "create_role_denied": true,
+    "temporary_table_allowed": true
+  }
+]

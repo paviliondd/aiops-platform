@@ -1,0 +1,9 @@
+[
+  {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "api_key_env": "GROQ_API_KEY",
+    "input_usd_per_mtok": 0,
+    "output_usd_per_mtok": 0
+  }
+]

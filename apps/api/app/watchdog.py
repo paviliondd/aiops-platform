@@ -6,7 +6,7 @@ same execution gate. It has no implicit authority to write to Kubernetes.
 import math
 import httpx
 from .clusters import ClusterError, KubeReader
-from aiops_actions import content_hash
+from aiops_actions import content_hash, parse_action
 
 
 def prometheus_values(cfg, namespace, name, transport=None):
@@ -74,12 +74,30 @@ def approved_rollback(service,forward_id,rollback_id,user):
     forward=service.approvals.get(forward_id);original=forward.doc()['actions'][0]
     rollback=service.approvals.get(rollback_id);inverse=rollback.doc()['actions'][0]
     fb=forward.doc()['binding'];rb=rollback.doc().get('binding',{})
-    # Initial automatic inverse is scale only. Arbitrary rollback or another target
-    # is never accepted, even if it has an otherwise valid approval.
-    if (original['type']!='scale' or inverse.get('type')!='scale' or
-        inverse.get('replicas')!=fb['snapshot']['replicas'] or
-        any(inverse.get(k)!=original[k] for k in ('kind','namespace','name')) or
-        rb.get('cluster_id')!=fb['cluster_id'] or rb.get('registry_hash')!=fb['registry_hash'] or rb.get('target',{}).get('uid')!=fb['target']['uid']):
+    forward_row = service.store.get(forward_id)
+    if not forward_row or forward_row.get('state') != 'succeeded':
+        raise ClusterError('forward_execution_required', 409)
+    expected = None
+    if original['type'] == 'scale':
+        expected = {**original, 'replicas': fb['snapshot']['replicas']}
+    elif original['type'] == 'patch_resource':
+        snapshot = {c['name']: c['resources'] for c in fb['snapshot']['resources']}
+        patches = []
+        for container in original['patch']['spec']['template']['spec']['containers']:
+            resources = {}
+            for category, values in container['resources'].items():
+                resources[category] = {}
+                for resource in values:
+                    old = snapshot.get(container['name'], {}).get(category, {}).get(resource)
+                    if old is None:
+                        # Current schema cannot express deletion; never approximate an inverse.
+                        raise ClusterError('rollback_resource_deletion_not_supported', 409)
+                    resources[category][resource] = old
+            patches.append({'name': container['name'], 'resources': resources})
+        expected = {**original, 'patch': {'spec': {'template': {'spec': {'containers': patches}}}}}
+    if (expected is None or content_hash(parse_action(inverse)) != content_hash(parse_action(expected)) or
+        rb.get('cluster_id') != fb['cluster_id'] or rb.get('registry_hash') != fb['registry_hash'] or
+        rb.get('target', {}).get('uid') != fb['target']['uid']):
         raise ClusterError('rollback_scope_mismatch',409)
     service.audit.record('watchdog','execution.rollback_requested',forward_id,{'rollback_approval_id':rollback_id})
     return service.execute(rollback_id,rollback.action_hash,user)

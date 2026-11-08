@@ -1,8 +1,8 @@
 # Đưa lên GitHub và triển khai VPS/minikube
 
-Ngày 07/11/2026. Thông tin đã có: **Ubuntu 24, 12 CPU, 10 GB RAM**, domain **aiops.linuxunity.com**, muốn HTTPS ngay từ đầu. Chưa có profile/driver minikube, namespace ứng dụng cần theo dõi và ingress controller hiện hữu. **Chưa truy cập hoặc deploy lên VPS.**
+Ngày 07/11/2026. Thông tin đã có: **Ubuntu 24, 12 CPU, 10 GB RAM**, domain **aiops.linuxunity.com**, muốn HTTPS ngay từ đầu. Đã xác nhận profile/context `minikube`, Docker/containerd, 3 node, IP `192.168.49.2`, chưa có Ingress và StorageClass `standard`. Namespace ứng dụng chưa được chọn; hiện chỉ có `default` ngoài namespace hệ thống. **Chưa truy cập hoặc deploy lên VPS.**
 
-Đây là runbook và cấu hình đích; repo hiện **chưa có trọn bộ manifests/Helm production** để chỉ chạy một lệnh apply. Không dùng file lab hoặc Compose localhost như một cấu hình public production. Phần Git và build image có thể thực hiện ngay; phần rollout cần chốt routing, storage, auth và namespace theo VPS thật.
+Runbook này giữ phần Git/build và thiết kế ban đầu. **Hướng dẫn rollout mới nhất và bộ render pilot đọc ở [deploy/minikube/README.md](../deploy/minikube/README.md)**: Caddy trên VPS → NodePort private, không cần Ingress. Chưa có Helm production hoặc nghiệm thu VPS. Không dùng file lab hoặc Compose localhost như cấu hình public.
 
 ## 1. Kiến trúc đích
 
@@ -196,7 +196,7 @@ Tài khoản tạo action vẫn khác người duyệt; production vẫn cần h
 - Resource requests/limits sau khi xem tải còn lại; readiness/liveness, restart policy và storage class đúng VPS.
 - Ingress và TLS cho domain hiện hữu, không phá routes của app đang chạy.
 
-Chưa có các file này đủ để `kubectl apply -f deploy/minikube` trong repo tại checkpoint này. Không copy một lệnh apply tới path chưa tồn tại. Cần profile/driver + namespace + ingress/storage hiện tại để đóng gói bộ manifests đúng môi trường thay vì phát hành cấu hình sai giả định.
+Đã có `scripts/render_minikube.py`, xuất public manifests và secrets riêng trong `.local/vps/`; không apply thẳng thư mục `deploy/minikube`. Xem [hướng dẫn cụ thể](../deploy/minikube/README.md). Bộ này cho pilot đọc, collector polling, chưa bật executor. Backup/restore, TLS và runtime vẫn cần nghiệm thu trên VPS.
 
 ## 8. Nghiệm thu sau rollout
 

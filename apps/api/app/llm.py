@@ -26,7 +26,7 @@ from aiops_scrubber import scrub, scrub_text
 
 from . import db
 
-SUPPORTED_PROVIDERS = ("anthropic", "openai")
+SUPPORTED_PROVIDERS = ("anthropic", "openai", "groq")
 
 
 class LLMError(Exception):
@@ -111,7 +111,7 @@ class AnthropicProvider:
     URL = "https://api.anthropic.com/v1/messages"
 
     def __init__(self, timeout: float = 60.0, transport: httpx.BaseTransport | None = None) -> None:
-        self._client = httpx.Client(timeout=timeout, transport=transport)
+        self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False, follow_redirects=False)
 
     def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
         body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
@@ -138,7 +138,7 @@ class OpenAIProvider:
     URL = "https://api.openai.com/v1/chat/completions"
 
     def __init__(self, timeout: float = 60.0, transport: httpx.BaseTransport | None = None) -> None:
-        self._client = httpx.Client(timeout=timeout, transport=transport)
+        self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False, follow_redirects=False)
 
     def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
@@ -157,6 +157,11 @@ class OpenAIProvider:
             return Completion(text, int(data["usage"]["prompt_tokens"]), int(data["usage"]["completion_tokens"]))
         except (KeyError, IndexError, TypeError, ValueError) as e:
             raise ProviderError("bad_response", retryable=False) from e
+
+
+class GroqProvider(OpenAIProvider):
+    """Fixed-origin compatible transport; model/plan/prices remain admin configuration."""
+    URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 # ---------------------------------------------------------------------------
@@ -284,6 +289,7 @@ class LLMGateway:
     def __post_init__(self) -> None:
         self.impls.setdefault("anthropic", AnthropicProvider())
         self.impls.setdefault("openai", OpenAIProvider())
+        self.impls.setdefault("groq", GroqProvider())
 
     @classmethod
     def from_settings(cls, settings: Any, usage: UsageStore) -> "LLMGateway":

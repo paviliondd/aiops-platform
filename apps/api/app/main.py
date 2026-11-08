@@ -18,6 +18,8 @@ from .routes_execution import router as execution_router
 from .routes_explorer import router as explorer_router
 from .routes_clusters import router as clusters_router
 from .routes_tools import router as tools_router
+from .routes_postmortem import router as postmortem_router
+from .routes_integrations import router as integrations_router
 
 
 @asynccontextmanager
@@ -30,7 +32,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="AIOps Platform API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="AIOps Platform API", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -47,6 +49,8 @@ app.include_router(llm_router)
 app.include_router(clusters_router)
 app.include_router(explorer_router)
 app.include_router(execution_router)
+app.include_router(postmortem_router)
+app.include_router(integrations_router)
 
 
 @app.get("/health")

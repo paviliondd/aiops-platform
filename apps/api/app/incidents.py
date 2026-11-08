@@ -169,7 +169,7 @@ def signals(pod, events):
 
 
 class IncidentService:
-    def __init__(self, store, audit): self.store, self.audit = store, audit
+    def __init__(self, store, audit, notifier=None): self.store, self.audit, self.notifier = store, audit, notifier
 
     def collect(self, reader: KubeReader, ns: str, actor: str):
         result = []
@@ -210,6 +210,9 @@ class IncidentService:
                    "timeline":[{"id":str(uuid.uuid4()),"at":now,"kind":"detected"}],"timeline_omitted":0}
             row, created = self.store.upsert(doc)
             self.audit.record(actor, "incident.created" if created else "incident.deduplicated", row["id"], {"cluster_id": reader.cfg.id, "signals": reasons})
+            if created and self.notifier is not None:
+                for delivery in self.notifier.send(row):
+                    self.audit.record(actor,'notification.'+delivery['status'],row['id'],{'channel':delivery['channel']})
             result.append(row)
         for transition in self.store.observe_scope(reader.cfg.id,ns,observations,scan_at):
             self.audit.record(actor,"incident.observation_changed",transition['id'],{'state':transition['state']})

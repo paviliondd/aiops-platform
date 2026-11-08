@@ -1,0 +1,75 @@
+{
+  "date": "2026-11-08",
+  "scope": "Deployment rollout_restart preview/execution",
+  "postgres": {
+    "passed": 565,
+    "skipped": 14
+  },
+  "memory": {
+    "passed": 475,
+    "skipped": 104
+  },
+  "focused_execution_tests": 51,
+  "opa": 31,
+  "web_build": "passed",
+  "lab": {
+    "cluster": "aiops-phase2",
+    "namespace": "aiops-lab",
+    "dry_run": true,
+    "diff": true,
+    "preview_no_mutation": true,
+    "unapproved_denied": true,
+    "restart_annotation_exact": true,
+    "pod_spec_preserved": true,
+    "rollout": "ready",
+    "replay_denied": true,
+    "audit": "valid"
+  },
+  "vps": {
+    "source_archive_sha256": "7d1543af0205181b0dc9c75d9867a648a5403df78c0ef6e86a9f62693aa8a9c4",
+    "api_image": "aiops-api:restart-7d1543af0205",
+    "web_image": "aiops-web:restart-7d1543af0205",
+    "deployments_ready": 8,
+    "pvcs_bound": 2,
+    "https": 200,
+    "anonymous_api": 401,
+    "readiness": {
+      "postgres": true,
+      "redis": true,
+      "opa": true
+    },
+    "reader_pods": 1,
+    "audit_valid": true,
+    "audit_entries": 30,
+    "executor_configured": false,
+    "llm_configured": false,
+    "sandbox_gate": "execution_not_configured",
+    "authenticated_browser_qa": {
+      "date": "2026-11-08",
+      "user_role": "admin",
+      "explorer": [
+        "inventory",
+        "overview",
+        "relationships",
+        "revisions"
+      ],
+      "proposal": [
+        "restart hides replicas",
+        "preview denied execution_not_configured"
+      ],
+      "incident": [
+        "timeline",
+        "evidence",
+        "rca unconfigured state"
+      ],
+      "approvals": "list opened; no approvals created",
+      "audit": {
+        "valid": true,
+        "entries": 35
+      },
+      "mobile_incident_width": 390,
+      "mobile_horizontal_overflow": false
+    }
+  },
+  "auth_tests": 3
+}

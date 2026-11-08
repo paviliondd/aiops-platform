@@ -23,3 +23,19 @@ Trạng thái mới ở [REPORT-INCIDENT-HISTORY.md](REPORT-INCIDENT-HISTORY.md)
 ## Chuẩn bị VPS
 
 Runbook [DEPLOY-VPS-MINIKUBE.md](DEPLOY-VPS-MINIKUBE.md) dành cho Ubuntu 24, 10 GB RAM/12 CPU và `https://aiops.linuxunity.com` (SSO `/auth`). Web image đã build và xác minh URL public trong bundle; bằng chứng ở `validation/vps-preparation/`. Chưa deploy VPS, chưa có trọn bộ manifests production; cần profile/driver, namespace ứng dụng và ingress/storage hiện có trước rollout. Không dùng Compose dev hoặc credentials lab làm cấu hình public.
+
+Checkpoint mới: profile `minikube`, Docker/containerd, 3 node, IP `192.168.49.2`, chưa Ingress, storage `standard`. Bộ render read-only và hướng dẫn apply ở [deploy/minikube/README.md](../deploy/minikube/README.md). 14 test mới, schema client và Caddy validate đạt; chưa rollout VPS. Giữ `.local/vps/secrets.json` khi render lại, không đổi data node/PVC tùy ý.
+
+## VPS đã triển khai — checkpoint mới nhất
+
+Đọc [REPORT-VPS-DEPLOYMENT.md](REPORT-VPS-DEPLOYMENT.md) trước thao tác VPS. Người dùng xác nhận cài cụm mới: thực tế 1 node 8 CPU/7168 MB, không phải cụm 3 node trong output cũ. HTTPS `aiops.linuxunity.com` đã chạy; AIOps namespace `aiops`, đọc `aiops-demo`. Secrets chỉ ở VPS `/opt/aiops/shared/vps`; tuyệt đối không tải/in vào report. Source tag `7019841a9ac8` là archive SHA, chưa phải Git commit. Không dùng scripts lab để quản lý VPS.
+
+
+## Restart Deployment — 08/11/2026
+
+Checkpoint: [REPORT-RESTART.md](REPORT-RESTART.md). Restart Deployment có sandbox dry-run/diff, timestamp annotation nằm trong approval binding, UID/spec/RV preconditions; test hai backend và kind thật đạt. UI proposal có Scale/Restart. Chưa hỗ trợ restart StatefulSet/DaemonSet, undo có revision, rollback resource hoặc executor VPS. Không tick toàn bộ 2.6/2.8 từ kết quả restart này. Xem report VPS cho image ứng dụng thực tế và trạng thái rollout.
+
+
+## GĐ2/GĐ3 tiếp nối — 08/11/2026
+
+Checkpoint mới: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Đã có explicit Deployment undo, restart rolling controllers ở API, safe preview projection, inverse resource có giới hạn, Post-mortem, Groq provider và Telegram/email opt-in. Còn nhiều DoD GĐ2/GĐ3 chưa nghiệm thu; xem ma trận. Cấu hình cluster mới ở [CONNECT-NEW-K8S-CLUSTER.md](CONNECT-NEW-K8S-CLUSTER.md), integrations ở [CONFIGURE-INTEGRATIONS.md](CONFIGURE-INTEGRATIONS.md). Không bật notify/LLM chỉ vì adapter đã code; key/target do chủ tài khoản cấp trong Secret runtime.

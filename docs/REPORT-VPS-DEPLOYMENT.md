@@ -1,0 +1,99 @@
+# Báo cáo triển khai VPS — 07/11/2026
+
+## Phạm vi và nguồn triển khai
+
+Người dùng cấp quyền SSH và xác nhận **cài minikube mới trên VPS 103.110.85.93**. Kiểm tra thực tế không tìm thấy binary/profile/context minikube hoặc node Docker cũ; output 3 node trước đó không khớp VPS này. Không xóa cụm hiện hữu. Thư mục Git `/home/aiops-platform` giữ nguyên; chưa push GitHub.
+
+Đã triển khai snapshot workspace, archive SHA256 prefix `7019841a9ac8`, tại `/opt/aiops/releases/7019841a9ac8`, symlink `/opt/aiops/current`. Đây là **SHA archive source, không phải Git commit**. Image API/Web mang tag này, build trực tiếp trên VPS; renderer được sửa riêng cho Redis UID và DB username từ Secret, không sửa image ứng dụng. Cần đưa toàn bộ thay đổi workspace vào Git trước chu kỳ triển khai theo commit SHA tiếp theo. Secrets/accounts/manifests hoạt động đã chuyển ra `/opt/aiops/shared/vps` (0700); `.local` của release là symlink tới shared, tránh sinh lại password khi đổi release.
+
+## Cấu hình đang chạy
+
+- Ubuntu 24.04.3 LTS, 12 CPU, RAM khoảng 9.7 GiB, disk 50 GiB.
+- Minikube 1.39.0, Kubernetes 1.37.0, Docker driver/containerd 2.3.4; tài khoản quản lý `k8s`.
+- Cụm mới **1 node** `minikube`, 8 CPU/7168 MB. Ba node trên cùng VPS không tạo HA; chọn một node để giảm overhead.
+- Namespace nền tảng `aiops`, namespace đọc/test riêng `aiops-demo`; chưa tự cấp quyền cho namespace hệ thống hoặc ứng dụng khác.
+- 8 Deployment một replica: API, collector polling, Web, Keycloak 26.8.2 production, OPA, Redis, Postgres AIOps và Postgres SSO.
+- Hai PVC 5 GiB, storage `standard` hostpath, DB pin node `minikube`.
+- Caddy 2.6.2 từ package Ubuntu trên host, HTTPS `aiops.linuxunity.com`; `/api` và `/auth` giữ prefix khi proxy vào NodePort private.
+- Certificate Let’s Encrypt, hostname được xác minh từ bên ngoài; certificate lúc kiểm tra hết hạn 05/02/2027 UTC. Gia hạn do Caddy quản lý.
+- `aiops-minikube.service`, Caddy và Docker enabled/active; systemd unit kiểm cú pháp và start đạt. **Chưa thử reboot VPS.**
+
+## Sự cố xử lý trong rollout
+
+### Cilium còn sót từ cụm trước
+
+Node mới ban đầu NotReady, Kindnet báo TLS unknown authority. CA ConfigMap khớp minikubeCA, nhưng kết nối tới Service IP `10.96.0.1` lại nhận certificate issuer `kubernetes` của endpoint cũ. Truy cập trực tiếp node API nhận minikubeCA đúng.
+
+Phát hiện 10 Cilium socket BPF link còn gắn root cgroup, trong khi host kubelet disabled/inactive, không còn containerd task/Cilium agent chạy. Đã pin chương trình để phục hồi, lưu metadata tại `/var/log/aiops/cilium-stale-cgroup.json` và `cilium-stale-links.json`, rồi detach **đúng 10 link socket**. Không flush iptables, không gỡ tc filter eth0, không tắt kiểm chứng TLS. Sau xử lý Service IP trả minikubeCA, Kindnet và node Ready. Các pin phục hồi tại `/sys/fs/bpf/aiops-cilium-recovery` là trạng thái kernel, không phải backup bền sau reboot.
+
+### Redis entrypoint không thể đổi UID
+
+Bỏ toàn capabilities khiến entrypoint Redis mới không gọi được `setpriv`. Sửa renderer chạy trực tiếp UID/GID 999, `runAsNonRoot: true`; vẫn drop ALL và không cho privilege escalation. Redis hoạt động sau rollout; 14 test renderer đạt lại.
+
+## Kết quả xác minh
+
+- Build API/Web thật trên VPS đạt; public URL API/SSO được bake đúng trong Web.
+- Kubernetes **server dry-run** trên cụm mới đạt trước apply; cả 8 Deployment Available.
+- HTTPS certificate/hostname xác minh từ máy ngoài; Web HTTP 200. Browser thấy API/Postgres/Redis/OPA ready và nút SSO chuyển tới form Keycloak đúng domain, PKCE S256.
+- Authorization Code + PKCE qua HTTPS thật đạt cho admin và viewer; không bật password grant của public client.
+- Anonymous API 401; viewer bị chặn admin và cluster không thuộc ACL; admin bị chặn namespace ngoài registry.
+- 8 RBAC can-i checks đạt: đọc Pod/log/workload namespace thử được phép; Secret, patch, exec và namespace khác bị từ chối.
+- API đọc Pod/log và Workload Explorer từ cluster thật; collector ghi một **incident kiểm thử có chủ đích**, audit hash chain hợp lệ.
+- Pod lỗi kiểm thử đã xóa; Deployment `aiops-smoke` khỏe mạnh giữ lại làm mẫu đọc logs. Pod mất không được tự coi resolved.
+- Kiểm từ bên ngoài: 80/443 kết nối được; 31300/31800/31808, 5432/6379/8181/8443 không kết nối được tại thời điểm kiểm tra. Đây là kiểm chứng các cổng cụ thể, không phải kiểm toán firewall toàn bộ.
+- `npm audit --omit=dev` tại thời điểm kiểm tra: 0 advisory được báo. Chưa scan toàn bộ image/OS/Python dependency.
+- Đã dump cả hai DB, restore vào DB kiểm thử riêng thành công: 6 bảng AIOps và 101 bảng Keycloak. DB restore kiểm thử được xóa, dữ liệu vận hành giữ nguyên. Backup mới nhất sau bàn giao dưới `/var/backups/aiops/20261107T092550Z`, chỉ tại VPS; **chưa có backup ngoài máy**.
+- Token projected đã tự rotate trên cùng Pod (hash thay đổi, iat mới hơn); PKCE/logs/workload/incidents và audit vẫn đạt sau rotation. Sau đó kiểm lại toàn luồng sau đổi DB runtime role: audit 30 entries hợp lệ.
+- DB runtime tách thành `aiops_runtime` và `keycloak_runtime`: NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOREPLICATION; SQL đọc/tạo bảng tạm được phép, tạo role bị từ chối. Giữ bootstrap DB role chỉ trong Postgres deployment để bảo trì; không cấp credential này cho API/Keycloak. Chuyển ownership đúng đối tượng schema ứng dụng, không đổi system catalog; bootstrap role PostgreSQL không thể bị demote/reassign toàn cục. Runtime còn quyền DDL/owner do schema bootstrap hiện tại; chưa tách migration role hoặc tạo audit chống giả mạo bởi DB owner.
+- Audit UPDATE thử trong transaction bị trigger append-only chặn; hash chain giữ nguyên hợp lệ.
+- Viewer kiểm thử và bootstrap admin đã xóa; hai tài khoản bàn giao bắt buộc UPDATE_PASSWORD lần đăng nhập đầu. Rollout cuối: 8/8 Pod nền tảng Ready, 0 restart trên các Pod hiện tại; Pod demo khỏe mạnh.
+
+## Bàn giao và vận hành
+
+URL dùng: `https://aiops.linuxunity.com`. Tài khoản AIOps `aiops-admin`; tài khoản quản trị Keycloak `platform-admin`. Password ban đầu ngẫu nhiên (bắt buộc đổi lần đầu) và hướng dẫn lấy qua SSH nằm trong `/root/aiops-access.txt` quyền 0600, không đưa vào report/source/chat. Keycloak bootstrap admin đã được xóa sau khi xác nhận permanent admin hoạt động. Các password do ứng dụng tạo tách biệt mật khẩu root SSH.
+
+Kubeconfig admin vẫn ở `/home/k8s/.kube/config`; API/collector chỉ nhận projected SA token 600 giây và CA, không có writer credential/Docker socket. `LLM_PROVIDERS=[]`, chưa gọi LLM thật. Tài khoản quản trị cá nhân cần đổi password ban đầu và bật OTP trong Keycloak; mật khẩu root đã được gửi qua chat nên cần đổi qua `passwd` sau bàn giao.
+
+Các lệnh vận hành không in secret:
+
+```bash
+sudo -iu k8s kubectl --context minikube -n aiops get pods,pvc,svc
+sudo -iu k8s kubectl --context minikube -n aiops logs deployment/aiops-collector --tail=50
+systemctl status aiops-minikube caddy --no-pager
+```
+
+Không xóa `.local/vps/secrets.json`, PVC hoặc namespace để update. Quy trình chi tiết ở [deploy/minikube/README.md](../deploy/minikube/README.md); giữ secrets hiện có qua các release, không render release mới rồi sinh password khác với DB cũ.
+
+## Việc tiếp theo
+
+- Đưa snapshot hiện tại và sửa renderer vào GitHub; chuẩn hóa release theo commit SHA, nối `.local` của release mới tới `/opt/aiops/shared` trước render; giữ secrets/config bền hiện có.
+- Bổ sung namespace ứng dụng thật và OIDC subjects có chủ đích; hiện chỉ theo dõi namespace demo.
+- Backup mã hóa ngoài VPS, kiểm reboot, đo tải/alerting và quét image đầy đủ.
+- Chưa bật Temporal/executor, chưa triển khai ghi workload; approval/OPA/sandbox vẫn giữ nguyên. Chưa hoàn tất toàn bộ GĐ2, GitOps/CD hoặc ChatOps IaC.
+
+Bằng chứng không chứa credential: `docs/validation/vps-live/`. Log tiến độ: [PROGRESS-LOG.md](PROGRESS-LOG.md).
+
+## Cập nhật Web — 08/11/2026
+
+SSH được người dùng cấp quyền trực tiếp. Trước và sau rollout đều có 8/8 Deployment ready, 2 PVC Bound; API/collector/SSO/DB giữ nguyên Pod. Chỉ đổi image container `aiops-web` của Deployment Web.
+
+- Source Web riêng: `/opt/aiops/ui-releases/20261108-ui/web`, archive SHA256 `a5aae881eb79f3bd99bcafa697d97683ec377e4a76090aa1eaa64dcbd85023bf`; đây không phải Git commit, `/opt/aiops/current` vẫn trỏ release gốc.
+- Image `aiops-web:ui-a5aae881eb79`, Docker ID `sha256:b9e951e0e5ee92795744011f39775d4d27a4540ad8345d911e58fbff4651067e`. Build production trên VPS và minikube image load đạt.
+- Cấu hình rollback lưu tại `web-before.yaml` cùng thư mục release UI. Quay lại image `aiops-web:7019841a9ac8` bằng `kubectl --context minikube -n aiops set image deployment/aiops-web aiops-web=aiops-web:7019841a9ac8`, rồi kiểm rollout. Không apply lại toàn bộ renderer chỉ để rollback UI.
+- Backup mới cả 2 DB ở `/var/backups/aiops/20261108-ui`, file 0600, không tải về local; backup này chưa được restore thử hoặc đưa ra ngoài VPS.
+- Xác minh HTTPS 200, UI mới có mặt; API readiness nội bộ ready với postgres/redis/opa true. Browser xác nhận SSO chuyển tới Keycloak cùng domain và PKCE S256; không đăng nhập hoặc đổi mật khẩu trong phiên này.
+- Ảnh giao diện thật: `images/connection-ui-vps.png`. Các màn hình authenticated/mobile có dữ liệu thật chưa được kiểm tra lại sau deploy.
+
+Không thay đổi API, cluster ACL, database schema hoặc execution guardrails. Chưa nghiệm thu thêm các DoD GĐ2. Host còn cảnh báo sudo không resolve hostname; chưa sửa cấu hình host vì không thuộc cập nhật Web.
+
+
+## Cập nhật API/Web restart — 08/11/2026
+
+Chi tiết [REPORT-RESTART.md](REPORT-RESTART.md). API `aiops-api:restart-7d1543af0205`, Web `aiops-web:restart-7d1543af0205`; source riêng `/opt/aiops/app-releases/20261108-restart`, archive SHA không phải commit. Collector vẫn dùng image nền `7019841a9ac8`; `/opt/aiops/current` không đổi.
+
+Build/import smoke/load/rollout đạt, 8 Deployment ready, 2 PVC Bound, HTTPS/readiness/anonymous 401/OIDC đạt. Runtime reader đọc được Pod demo, audit 30 entries hợp lệ. Write credential và LLM provider vẫn không cấu hình; sandbox fail closed. Backup DB mới ở `/var/backups/aiops/20261108-restart`, rollback YAML cùng thư mục release ngoài source, chưa restore/offsite backup này. Chưa nghiệm thu restart VPS hoặc authenticated browser QA.
+
+
+### Bổ sung QA sau đăng nhập — 08/11/2026
+
+Phiên admin do chủ dự án đăng nhập: Explorer inventory/detail/relationships/revisions, incident Timeline/Evidence/RCA, Approvals và audit verify đạt. Restart UI ẩn replicas và fail closed với `execution_not_configured` khi thử preview; không có approval/mutation mới. Audit 35 entries hợp lệ. Incidents mobile 390px không tràn ngang; chưa QA mọi màn hình/mobile/role. Ghi chú handoff tại `/root/aiops-access.txt` đã cập nhật, giữ 0600 và không ghi mật khẩu mới. Xem REPORT-RESTART.md và validation/restart/summary.json.

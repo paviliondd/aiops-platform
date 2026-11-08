@@ -24,37 +24,31 @@ export default async function Home() {
   const ready = await getReady();
 
   return (
-    <main style={{ maxWidth: 720, margin: "64px auto", padding: "0 24px" }}>
-      <h1 style={{ marginBottom: 4 }}>AIOps Platform</h1>
-      <p style={{ opacity: 0.7, marginTop: 0 }}>
-        K8s AIOps &amp; Multi-Cloud ChatOps control panel
-      </p>
-
-      <AuthPanel />
-
-      <section
-        style={{
-          marginTop: 24,
-          padding: 20,
-          borderRadius: 12,
-          background: "#141b34",
-          border: "1px solid #232c4d",
-        }}
-      >
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Trạng thái hệ thống</h2>
-        {ready === null ? (
-          <p>API không phản hồi tại {API_URL}</p>
-        ) : (
-          <ul style={{ paddingLeft: 18 }}>
-            <li>API: {ready.status}</li>
-            {Object.entries(ready.checks).map(([name, ok]) => (
-              <li key={name}>
-                {name}: {ok ? "OK" : "Lỗi"}
-              </li>
-            ))}
-          </ul>
-        )}
+    <main className="ops-workspace connection-page">
+      <header className="ops-heading">
+        <div><div className="ops-eyebrow">WORKSPACE / CONNECTION</div>
+          <h1>Vận hành từ một nơi.</h1>
+          <p>Quan sát Kubernetes, điều tra sự cố và xem xét thay đổi trong cùng workspace.</p>
+        </div>
+        <span className="ops-preview">Mọi thay đổi cần phê duyệt</span>
+      </header>
+      <div className="connection-grid">
+        <div><AuthPanel /></div>
+        <section className="ops-panel connection-health" aria-labelledby="health-title">
+          <div className="ops-eyebrow">PLATFORM / READINESS</div>
+          <h2 id="health-title">Trạng thái hệ thống</h2>
+          <p className="ops-subtle">Kiểm tra kết nối dịch vụ tại thời điểm tải trang.</p>
+          {ready === null ? <div className="ops-callout">Chưa kết nối được API. Không có dữ liệu để xác nhận trạng thái dịch vụ.</div> : <>
+            <div className="connection-service"><span>API</span><span className={ready.status === "ready" ? "coverage-ok" : "coverage-missing"}>{ready.status}</span></div>
+            {Object.entries(ready.checks).map(([name, ok]) => <div className="connection-service" key={name}><span>{name}</span><span className={ok ? "coverage-ok" : "coverage-missing"}>{ok ? "Sẵn sàng" : "Cần kiểm tra"}</span></div>)}
+          </>}
+          <a className="ops-link connection-refresh" href="/">Kiểm tra lại <span aria-hidden="true">↻</span></a>
+        </section>
+      </div>
+      <section className="connection-destinations" aria-label="Bắt đầu điều tra">
+        {[["01", "/explorer", "Khám phá workload", "Xem controller, tài nguyên và revision trong namespace được cấp quyền."], ["02", "/incidents", "Điều tra sự cố", "Tìm kiếm incident, đối chiếu evidence và theo dõi observation timeline."], ["03", "/approvals", "Xem xét thay đổi", "Kiểm tra đề xuất và trạng thái phê duyệt trước khi thực thi."]].map(([number, href, title, copy]) => <a key={href} href={href}><span className="ops-eyebrow">{number} / WORKFLOW</span><h2>{title}<span aria-hidden="true">↗</span></h2><p>{copy}</p></a>)}
       </section>
+      <footer className="ops-footer"><span>AIOps · Kubernetes operations workspace</span><span>Quyền truy cập được kiểm tra phía server</span></footer>
     </main>
   );
 }

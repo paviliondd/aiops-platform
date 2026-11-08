@@ -68,7 +68,8 @@ class ClusterConfig(BaseModel):
 
     def public(self):
         return {"id": self.id, "display_name": self.display_name, "environment": self.environment,
-                "namespaces": list(self.namespaces), "mode": "direct-api"}
+                "namespaces": list(self.namespaces), "mode": "direct-api",
+                "execution_configured": bool(self.write_token_file and self.sandbox_server)}
 
 
 class Registry:
@@ -200,9 +201,12 @@ def safe_manifest(obj: dict) -> dict:
 def gitops_owner(obj: dict) -> list[str]:
     meta = obj.get("metadata", {})
     labels, annotations = meta.get("labels", {}), meta.get("annotations", {})
+    template = obj.get("spec", {}).get("template", {}).get("metadata", {})
+    labels = {**labels, **template.get("labels", {})}
+    annotations = {**annotations, **template.get("annotations", {})}
     found = []
     if "argocd.argoproj.io/instance" in labels or "argocd.argoproj.io/tracking-id" in annotations:
         found.append("ArgoCD")
-    if any(k.startswith(("kustomize.toolkit.fluxcd.io/", "helm.toolkit.fluxcd.io/")) for k in labels):
+    if any(k.startswith(("kustomize.toolkit.fluxcd.io/", "helm.toolkit.fluxcd.io/")) for k in (*labels, *annotations)):
         found.append("Flux")
     return found

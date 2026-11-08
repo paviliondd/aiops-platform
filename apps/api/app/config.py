@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +12,11 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     k8s_clusters: str = "[]"
+    gitops_repository: str = Field(default="", pattern=r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$")
+    notifications_enabled: bool = False
+    notification_channels: str = "[]"
+
+    watcher_poll_seconds: int = Field(default=5, ge=1, le=60)
 
     opa_url: str = "http://localhost:8181"
 

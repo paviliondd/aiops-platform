@@ -15,7 +15,7 @@ from .deps import get_approval_service, get_audit_service, _approval_store, _aud
 from .audit import AuditService
 from .approvals import ApprovalService
 from .execution import ExecutionService, PostgresExecutionStore
-from .routes_clusters import get_registry, checked, reader_for
+from .routes_clusters import get_registry, checked, reader_for, incident, get_incident_store
 from .routes_approvals import view
 from .temporal_worker import ExecuteWorkflow
 
@@ -29,6 +29,7 @@ def get_execution_service():
 class ProposalBody(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     action: dict[str,Any]
+    incident_id: str | None = Field(default=None, max_length=100)
 
 class DispatchBody(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
@@ -36,9 +37,13 @@ class DispatchBody(BaseModel):
     expected_hash: str = Field(pattern=r'^[a-f0-9]{64}$')
 
 @router.post('/clusters/{cluster_id}/proposals',status_code=201)
-def propose(cluster_id: str,body: ProposalBody,user: User=Depends(require_role('operator')),service=Depends(get_execution_service)):
+def propose(cluster_id: str,body: ProposalBody,user: User=Depends(require_role('operator')),service=Depends(get_execution_service), registry=Depends(get_registry), incidents=Depends(get_incident_store)):
     try:
-        a=service.propose(cluster_id,body.action,user)
+        if body.incident_id is not None:
+            row = incident(body.incident_id, user, registry, incidents)
+            if row["cluster_id"] != cluster_id or row["namespace"] != body.action.get("namespace"):
+                raise ClusterError("incident_proposal_scope_mismatch", 409)
+        a=service.propose(cluster_id,body.action,user,incident_id=body.incident_id)
         return {**view(a),'binding':a.doc()['binding']}
     except ClusterError as e: raise HTTPException(e.status,detail={'code':e.code})
     except ApprovalError as e: raise HTTPException(e.http_status,detail={'code':e.code})

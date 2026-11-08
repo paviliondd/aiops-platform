@@ -1,0 +1,94 @@
+# LLM miễn phí, GitHub, Telegram/email và on-call
+
+Cập nhật 08/11/2026. Tích hợp chỉ hoạt động sau khi có credentials và được quản trị viên bật; mã được deploy không đồng nghĩa đã gửi cảnh báo/gọi LLM/mở PR.
+
+## Trạng thái và repo
+
+Repo source người dùng chọn: `paviliondd/aiops-platform`. Có thể đọc Git remote qua SSH trong phiên phát triển. Runtime GitOps PR chưa bật: còn cần path manifest/Helm values được allowlist, base branch, GitHub App/PAT tối thiểu và approval gắn hash trước mọi thao tác ghi repo. Không dùng SSH root hoặc push thẳng main làm runtime GitOps adapter.
+
+Admin xem trạng thái không chứa secrets qua `GET /api/integrations/status`; endpoint này không đổi cấu hình, gửi test alert hoặc gọi model. `pr_execution_enabled=false`, `voice_enabled=false`, `escalation_enabled=false` là trạng thái thực tế hiện tại.
+
+## 1. Groq Free Plan để thử RCA
+
+Tài liệu chính thức: [quota](https://console.groq.com/docs/rate-limits), [models](https://console.groq.com/docs/models), [OpenAI-compatible API](https://console.groq.com/docs/openai). Tại ngày kiểm tra, `openai/gpt-oss-120b` và `openai/gpt-oss-20b` xuất hiện trong bảng Free Plan; quota thực tế xem trên tài khoản. Không bảo đảm free tier cố định hoặc đủ tải production. Quota API và tốc độ đọc context khác chất lượng RCA.
+
+Preset nằm ở `deploy/integrations/llm-providers.groq.json`. Model chỉ trong cấu hình. Giá 0 trong preset dành cho tài khoản free và không phải cơ chế chứng minh nhà cung cấp không tính phí; gateway báo cost tracking không có giá dương. Giữ tài khoản đúng free plan; không bật paid fallback hoặc auto-billing để vượt quota nếu chưa chủ đích.
+
+1. Chủ tài khoản tạo API key qua console Groq và kiểm free quota; không gửi key qua chat/Git.
+2. Lưu key trực tiếp trên VPS trong file riêng quyền 0600 ở `/opt/aiops/shared/vps/integrations.env`; chỉ dòng `GROQ_API_KEY=...` có giá trị thật. Dùng editor/password manager; không đặt key vào shell command/history.
+3. Quản trị viên tạo/update Secret riêng từ file trên VPS, ví dụ sau khi review (đây là thao tác ghi):
+
+```bash
+kubectl --context minikube -n aiops create secret generic aiops-integrations \
+  --from-env-file=/opt/aiops/shared/vps/integrations.env \
+  --dry-run=client -o yaml | kubectl --context minikube -n aiops apply -f -
+```
+
+Lệnh pipeline không in Secret vào terminal nhưng truyền giữa hai kubectl; không thêm `tee`, debug trace hoặc gửi output đi nơi khác. Dùng công cụ Secret Manager của bạn thay thế khi triển khai dài hạn. Không xóa/thay Secret DB/SSO hiện có.
+
+4. API Deployment thêm `envFrom.secretRef.name: aiops-integrations` (merge vào template hiện có). Collector không cần LLM key vì chỉ API chạy analyze.
+5. Đặt `LLM_PROVIDERS` của API bằng JSON preset; `LLM_MAX_INPUT_CHARS=12000`, `LLM_MAX_OUTPUT_TOKENS=1200` là điểm bắt đầu thử nghiệm nhỏ, không bảo đảm mọi context vừa quota. Giữ ngân sách gateway hữu hạn. Rate limit trả lỗi, không gọi lặp vô hạn.
+6. Rollout API, kiểm `/api/llm/status` hoặc trang AI gateway: provider groq, has_key true; chạy một incident lab đã scrubbed, xem Plan JSON/schema/namespace và usage/audit. Không bật model thật với logs production trước khi review dữ liệu ra ngoài.
+
+Chưa có key: giữ `LLM_PROVIDERS=[]`; không bấm Analyze chỉ để thử kết nối vì RCA claim thất bại không tự reset. Chưa có reset/retry RCA có approval trong UI. Không gắn một key rỗng rồi tuyên bố RCA hoạt động.
+
+### Đổi provider về sau
+
+- Claude API: `provider=anthropic`, model được chọn trong cấu hình, `api_key_env=ANTHROPIC_API_KEY`, đơn giá hiện hành; thêm API key vào Secret runtime.
+- OpenAI API: `provider=openai`, model/API key/đơn giá trong cấu hình; transport hiện dùng Chat Completions. Chọn model hỗ trợ endpoint này hoặc thêm adapter Responses riêng; không giả định mọi Codex model dùng cùng endpoint.
+- Groq: `provider=groq`, fixed origin `api.groq.com`, key riêng. Không có arbitrary base URL do user gửi từ browser.
+- Phần approval/OPA/sandbox không đổi khi đổi provider. Chạy lại eval JSON, injection, cross-namespace và budget trước rollout.
+
+Claude Code/Codex login và API key là hai kiểu tích hợp. Với dịch vụ RCA tự host, ưu tiên API key/service account chính thức, không copy cookie/OAuth session token từ coding tool. Anthropic hướng dẫn ứng dụng bên thứ ba dùng API key hoặc cloud provider: [authentication and credential use](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use). OpenAI có [API credits cho subscription đủ điều kiện](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) và [Codex app-server sign-in integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server); quyền lợi phụ thuộc tài khoản, cần kiểm tra kích hoạt, không mặc định gói Codex hiện có là key RCA. Code hiện tại chưa có app-server/OAuth adapter.
+
+## 2. Telegram
+
+Tạo bot qua BotFather, thêm bot vào chat do bạn quản lý, lấy numeric chat ID và cấp đúng quyền gửi. Dùng [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage). Token chỉ trong Secret env `TELEGRAM_BOT_TOKEN`, chat ID trong env `TELEGRAM_CHAT_ID`; token nằm trong URL API nên không dùng curl verbose hoặc HTTP proxy/access log ghi URL.
+
+Cấu hình:
+
+```dotenv
+NOTIFICATIONS_ENABLED=false
+NOTIFICATION_CHANNELS=[{"type":"telegram"},{"type":"email"}]
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+```
+
+Giữ false khi nhập/kiểm Secret. Mount env Secret vào collector và API nếu cho phép thu thập thủ công gửi alert. Bật true sau review đích nhận, nội dung và thử trong namespace lab riêng. Người dùng đã chọn Telegram/email nhưng chưa cung cấp đích nhận: không tự chọn chat hoặc gửi test message.
+
+Adapter chỉ gửi id/cluster/namespace/Pod/severity/signals, scrubbed, không gửi logs/manifest/RCA. Plain text, không parse HTML/Markdown, tắt link preview. Chỉ gửi khi tạo incident mới (dedup DB), không gửi mỗi poll. Bị lỗi ghi audit `notification.failed` không chứa token/URL/recipient; không retry ngầm.
+
+**Giới hạn:** best-effort first detection, chưa durable outbox/retry; crash sau ghi incident có thể mất alert. Không dùng đây làm kênh paging duy nhất. Dữ liệu metadata vẫn có thể nhạy cảm; quản trị viên chịu trách nhiệm chọn chat phù hợp.
+
+## 3. Email SMTP
+
+Adapter dùng SMTP implicit TLS, mặc định port 465, kiểm chứng chứng thư/hostname và login. Chưa hỗ trợ STARTTLS 587. Không dùng SMTP plaintext để workaround.
+
+```dotenv
+SMTP_HOST=smtp.example.com
+SMTP_PORT=465
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM=aiops@example.com
+ALERT_EMAIL_TO=oncall@example.com
+```
+
+Cấu hình một địa chỉ nhận, không display name/CRLF. SMTP password/app password trong Secret env. Sender/recipient phải được SMTP provider cho phép. Bật `NOTIFICATIONS_ENABLED=true` sau review và thử trên namespace lab; audit chỉ trạng thái/channel, không raw transport errors. Không có email inbound/approval qua email.
+
+## 4. On-call và điện thoại
+
+Chưa bật gọi điện/SMS; không tự phát sinh phí hoặc gọi số cá nhân. Lộ trình cần thêm:
+
+1. Durable alert outbox + dedup, retry có giới hạn và delivery receipts.
+2. Lịch trực/timezone, người nhận, quiet hours và fallback chain rõ ràng.
+3. Acknowledge/escalate có xác thực, audit; acknowledgement không cấp quyền mutate Kubernetes.
+4. Voice/SMS provider và budget; số điện thoại có consent, chỉ gọi sau cấu hình và test có chủ đích.
+5. SSO/approval vẫn bắt buộc cho hot-fix; không approve chỉ từ một nút Telegram/email/voice không xác minh actor.
+
+Có thể tích hợp hệ thống on-call hiện có qua adapter/webhook có chữ ký sau khi chọn dịch vụ. Các cờ voice/escalation hiện trả false; chưa có vòng lặp gọi hoặc lịch trực.
+
+## 5. GitHub GitOps và tài khoản cá nhân
+
+Runtime repo đích: `paviliondd/aiops-platform` (cấu hình `GITOPS_REPOSITORY`, không hardcode token). Repo source và repo manifests có thể tách sau. Cần chọn base branch/path ứng dụng cụ thể trước khi viết YAML/Helm values; không chỉnh file tùy ý theo output AI. GitHub plugin được đề xuất cho review/push/PR trong môi trường phát triển nhưng chưa xác nhận đã kết nối; không coi đó là credential runtime trên VPS.
+
+Dùng GitHub App installation token giới hạn repo, Contents + Pull requests đúng nhu cầu; không dùng PAT toàn tài khoản. Luồng đích: dry-run patch repo → bind base commit/path/content hash/incident → người khác approve → nhánh `codex/...` → commit đúng hash → PR có RCA/link incident → chờ reviewer. Không force-push/main trực tiếp. Chưa có adapter runtime hoàn chỉnh cho luồng này; giữ `pr_execution_enabled=false`.

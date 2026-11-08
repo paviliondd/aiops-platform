@@ -123,7 +123,10 @@ Tiến độ chi tiết phiên 07/11:
 - [x] RCA JSON validation, untrusted evidence wrapper, cross-namespace/shell rejection bằng test mô phỏng.
 - [ ] RCA provider thật và eval semantic prompt injection (2.5; chủ dự án chọn chưa gọi LLM thật).
 - [x] Dry-run/diff + cluster/UID/spec/config binding cho scale/resources patch.
-- [ ] Preview/execution restart và undo (2.6/2.8).
+- [x] Preview/execution restart cho Deployment đang chạy; timestamp/hash/UID/resourceVersion binding, sandbox và test hai backend + kind thật (08/11, xem REPORT-RESTART.md).
+- [x] Undo Deployment bind revision/ReplicaSet UID/template hash; sandbox thật trên kind đạt (08/11, REPORT-PHASE2-3.md).
+- [x] Restart RollingUpdate StatefulSet/DaemonSet ở API, test dương/âm; chưa nghiệm thu runtime hai controller này.
+- [ ] Undo StatefulSet/DaemonSet và encrypted snapshot/restore manifest đầy đủ (2.6/2.8).
 - [x] `/clusters` live: login, Pod/log/incidents/evidence, analyze, scale proposal; Approvals có binding/result.
 - [ ] GitOps PR UX/integration, timeline/recovery UI và mobile QA (2.7).
 - [x] Scale thật qua Docker sandbox, OPA/Postgres/approval; chống replay và unknown outcome; Temporal thật.
@@ -142,7 +145,7 @@ Tiến độ chi tiết phiên 07/11:
   - Lần sau: hiển thị phương án cũ như **gợi ý**, kèm số lần dùng thành công/thất bại và khác biệt so với ca cũ; vẫn phải Approve.
   - Không lưu phương án bị Reject/rollback; có hạn dùng; Admin sửa/tắt/xóa được.
   - DoD: test ca lặp lại dùng bộ nhớ; test ca giống bề ngoài nhưng sai ngữ cảnh thì AI phân tích lại từ đầu.
-- [ ] **3.3 Post-Mortem Generator.** Xuất Markdown: timeline, RCA, hành động đã chạy, MTTR, đề xuất phòng ngừa.
+- [x] **3.3 Post-Mortem Generator.** Markdown draft: timeline, RCA, action/execution được liên kết, MTTR ghi chưa xác định khi thiếu resolved workflow; checklist phòng ngừa. Viewer/namespace ACL và audit có test. Giới hạn 200 approval; chưa phải post-mortem tự xác nhận RCA/MTTR.
 - [ ] **3.4 Thông báo & duyệt qua Slack/Teams** (webhook Alertmanager làm nguồn cảnh báo thứ hai).
 
 ### Giai đoạn 4 — Phân hệ ChatOps IaC (MVP 2)
@@ -293,3 +296,67 @@ Runbook: [DEPLOY-VPS-MINIKUBE.md](DEPLOY-VPS-MINIKUBE.md).
 - [ ] Executor production và kiểm chứng ghi trên namespace thử nghiệm qua approval/sandbox.
 
 Đây là chuẩn bị triển khai; chưa xác nhận VPS hoạt động hoặc hoàn tất GĐ2.
+
+### Cập nhật theo output VPS
+
+- [x] Xác nhận profile/context minikube, Docker/containerd, 3 node, IP và storage standard; chưa Ingress.
+- [x] Bộ render pilot đọc: 8 Deployment, PVC DB pin node, SA projected 600s, Role theo namespace, realm không demo user, secrets tách riêng.
+- [x] Caddy host → private NodePort cho một domain HTTPS; hướng dẫn DNS/firewall, image load, SSO, ACL và nghiệm thu.
+- [x] 14 test renderer, Kubernetes client schema dry-run và Caddy config validate đạt. Image manifest Keycloak 26.8.2 truy vấn registry được.
+- [ ] Chọn namespace ứng dụng thật; triển khai trên VPS, kiểm chứng TLS/SSO/collector/token rotation, backup restore và tài nguyên.
+
+Chi tiết: [deploy/minikube/README.md](../deploy/minikube/README.md). Các kết quả này không phải nghiệm thu runtime VPS hoặc hoàn tất GĐ2.
+
+## VPS chạy thật — 07/11/2026
+
+Report: [REPORT-VPS-DEPLOYMENT.md](REPORT-VPS-DEPLOYMENT.md); evidence `validation/vps-live/`.
+
+- [x] Người dùng xác nhận tạo cụm mới; minikube 1.39/Kubernetes 1.37, 1 node, Docker/containerd.
+- [x] Build/load/apply thật; 8 Deployment sẵn sàng, PVC Bound; Caddy HTTPS và Keycloak production.
+- [x] Sửa Cilium socket LB cũ gây CA mismatch, giữ recovery pin; Redis chạy non-root với drop ALL.
+- [x] Public PKCE admin/viewer, authz/namespace/RBAC dương âm; logs/workload/incident kiểm thử và audit thật.
+- [x] Projected token tự rotate; đọc cluster tiếp tục hoạt động.
+- [x] DB runtime không superuser/createdb/createrole/replication; audit UPDATE bị chặn và hash chain hợp lệ.
+- [x] Backup và restore thử hai DB riêng; secrets bền ngoài release, handoff 0600, buộc đổi mật khẩu, xóa tài khoản/Pod lỗi kiểm thử.
+- [x] Systemd start/enable minikube/Caddy/Docker; kiểm các cổng private đã chọn từ Internet.
+- [ ] Reboot nghiệm thu, backup ngoài VPS và image/Python scan toàn diện.
+- [ ] Push snapshot mới lên GitHub, CI/CD/GitOps; theo dõi namespace ứng dụng thật.
+- [ ] LLM thật và executor production/GĐ2 đầy đủ: chưa bật/nghiệm thu.
+
+## Giao diện dùng chung — 08/11/2026
+
+- [x] Phân nhóm navigation, thể hiện session loading/error riêng, active route và skip link bàn phím.
+- [x] Trang Connection: SSO, readiness API thật và lối vào Explorer/Incidents/Approvals; đồng bộ shared card/button/input palette.
+- [x] Browser local: trang Connection 1280px/390px không tràn ngang; điều hướng Incidents và skip link focus đúng. Ảnh `images/connection-ui-desktop.png`, `images/connection-ui-mobile.png`.
+- [x] Production build/TypeScript và 3 auth regression tests đạt.
+- [ ] Kiểm tra toàn bộ màn hình đã đăng nhập, trạng thái lỗi và mobile với dữ liệu thật; chưa thay tick accessibility preview trước đó.
+- [x] Triển khai UI mới lên VPS bằng SSH được người dùng cấp quyền: image `aiops-web:ui-a5aae881eb79`, rollout đạt; 8/8 Deployment ready, HTTPS 200, readiness và redirect SSO PKCE S256 đạt. Figma chưa xác nhận cài/kết nối.
+
+Phạm vi này không thay nghiệm thu GĐ2. Không có thay đổi API, quyền cluster hoặc execution guardrails; không chạy lại pytest/Postgres/OPA vì chỉ sửa UI.
+
+
+## Restart Deployment — 08/11/2026
+
+Report: [REPORT-RESTART.md](REPORT-RESTART.md), artifacts `validation/restart/`.
+
+- [x] Timestamp-bound restart preview, server dry-run/diff, spec/UID/RV guard, approval/OPA/claim và không replay khi unknown.
+- [x] Tests hai backend + kind/sandbox thật; 565 Postgres/475 memory, 31 OPA, 3 auth tests, Web build/TypeScript đạt.
+- [x] Proposal UI Scale/Restart và API/Web mới lên VPS; readiness/reader/audit/anonymous-denial đạt.
+- [x] Authenticated browser QA trên VPS: Explorer/relationships/revisions, incident Timeline/Evidence/RCA, proposal Restart fail closed, Approvals và audit chain; Incidents mobile 390px không tràn ngang.
+- [ ] Temporal restart end-to-end (chưa chạy lại trong lát cắt restart).
+- [ ] Restart StatefulSet/DaemonSet, undo revision cụ thể, resource rollback và executor VPS. Không coi code được deploy là đã bật ghi trên VPS.
+
+
+## GĐ2/GĐ3 tiếp nối — 08/11/2026
+
+Report: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Không nghiệm thu toàn bộ phase từ các tick tính năng này.
+
+- [x] Undo Deployment revision cụ thể, secret-safe patch file và preview projection; dry-run timeout không tạo approval.
+- [x] Exact inverse CPU/memory đã tồn tại có approval riêng; chặn forward chưa succeeded và inverse cần xóa field. Unit tests hai backend; chưa patch rollback thật với metrics.
+- [x] Read-only capability UX, watcher 5s có bounds và nhận GitOps template/Flux annotation markers.
+- [x] Incident-proposal correlation + post-mortem export, namespace ACL/audit/secret exclusion tests và UI download.
+- [x] Groq provider/preset + Telegram/email opt-in + admin integration status; tests giả lập, chưa có credentials hoặc live delivery/RCA.
+- [x] Generator onboarding RBAC reader mặc định/executor opt-in theo một Deployment; server dry-run và test input/scope đạt.
+- [x] Hướng dẫn cluster mới và LLM/GitHub/Telegram/email/on-call: CONNECT-NEW-K8S-CLUSTER.md, CONFIGURE-INTEGRATIONS.md.
+- [ ] GĐ2 còn: metrics/chaos/LLM eval/Temporal undo/Argo-Flux thật, full snapshot/resource rollback và executor VPS.
+- [ ] GĐ3 còn: GitOps PR runtime + path/content approval, pgvector Runbook Memory, notification outbox/retry/ack và voice escalation.

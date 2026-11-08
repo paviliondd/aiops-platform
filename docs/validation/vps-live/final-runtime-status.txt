@@ -1,0 +1,15 @@
+NAME                                      READY   STATUS    RESTARTS   AGE
+pod/aiops-api-58f794c754-dvm67            1/1     Running   0          2m13s
+pod/aiops-collector-5b9598c6c6-mssq4      1/1     Running   0          2m13s
+pod/aiops-keycloak-6f465cfdb8-66jhz       1/1     Running   0          2m13s
+pod/aiops-opa-5b67df7584-7dxr8            1/1     Running   0          12m
+pod/aiops-postgres-9548f6bb9-4rmxz        1/1     Running   0          12m
+pod/aiops-redis-6b785f74cc-8vb4p          1/1     Running   0          11m
+pod/aiops-sso-postgres-76c7889764-dg8v6   1/1     Running   0          12m
+pod/aiops-web-7949d74959-zttrt            1/1     Running   0          12m
+
+NAME                                       STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/aiops-postgres       Bound    pvc-945533ec-9dd0-429a-ace5-1808eaa214d5   5Gi        RWO            standard       <unset>                 12m
+persistentvolumeclaim/aiops-sso-postgres   Bound    pvc-892c746e-f76d-4872-8e44-52cf52ccf4e2   5Gi        RWO            standard       <unset>                 12m
+NAME                           READY   STATUS    RESTARTS   AGE
+aiops-smoke-69bb5459f9-kxksw   1/1     Running   0          10m

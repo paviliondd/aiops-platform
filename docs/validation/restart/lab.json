@@ -1,0 +1,1 @@
+{"cluster": "aiops-phase2", "namespace": "aiops-lab", "dry_run": true, "diff": true, "preview_no_mutation": true, "unapproved_denied": true, "restart_annotation_exact": true, "pod_spec_preserved": true, "rollout": "ready", "replay_denied": true, "audit": "valid"}

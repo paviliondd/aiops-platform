@@ -5,6 +5,7 @@ from .clusters import ClusterError, KubeReader, Registry, safe_manifest
 from .config import settings
 from .deps import get_audit_service, get_llm_gateway
 from .incidents import IncidentService, PostgresIncidentStore
+from .notifications import get_notifier
 from .incident_history import IncidentQuery,history_view
 
 router = APIRouter(prefix="/api")
@@ -47,7 +48,7 @@ def logs(cluster_id: str, namespace: str, pod: str, container: str, previous: bo
 @router.post("/clusters/{cluster_id}/collect")
 def collect(cluster_id: str, namespace: str, user: User = Depends(require_role("operator")), registry=Depends(get_registry), store=Depends(get_incident_store), audit=Depends(get_audit_service)):
     reader = reader_for(cluster_id,user,registry)
-    return {"items": checked(lambda: IncidentService(store,audit).collect(reader,namespace,user.username))}
+    return {"items": checked(lambda: IncidentService(store,audit,get_notifier()).collect(reader,namespace,user.username))}
 
 @router.get("/incidents")
 def incidents(query: IncidentQuery = Query(),

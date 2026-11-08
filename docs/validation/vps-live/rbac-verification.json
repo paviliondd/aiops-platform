@@ -1,0 +1,66 @@
+[
+  {
+    "verb": "get",
+    "resource": "pods",
+    "namespace": "aiops-demo",
+    "expected": true,
+    "allowed": true,
+    "passed": true
+  },
+  {
+    "verb": "get",
+    "resource": "pods/log",
+    "namespace": "aiops-demo",
+    "expected": true,
+    "allowed": true,
+    "passed": true
+  },
+  {
+    "verb": "get",
+    "resource": "deployments.apps",
+    "namespace": "aiops-demo",
+    "expected": true,
+    "allowed": true,
+    "passed": true
+  },
+  {
+    "verb": "get",
+    "resource": "secrets",
+    "namespace": "aiops-demo",
+    "expected": false,
+    "allowed": false,
+    "passed": true
+  },
+  {
+    "verb": "patch",
+    "resource": "deployments.apps",
+    "namespace": "aiops-demo",
+    "expected": false,
+    "allowed": false,
+    "passed": true
+  },
+  {
+    "verb": "create",
+    "resource": "pods/exec",
+    "namespace": "aiops-demo",
+    "expected": false,
+    "allowed": false,
+    "passed": true
+  },
+  {
+    "verb": "get",
+    "resource": "pods",
+    "namespace": "kube-system",
+    "expected": false,
+    "allowed": false,
+    "passed": true
+  },
+  {
+    "verb": "get",
+    "resource": "pods",
+    "namespace": "aiops",
+    "expected": false,
+    "allowed": false,
+    "passed": true
+  }
+]
