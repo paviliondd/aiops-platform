@@ -1,14 +1,14 @@
 {
   "date": "2026-11-08",
   "postgres": {
-    "passed": 730,
+    "passed": 757,
     "skipped": 14,
     "pgvector": "0.8.7",
     "postgres_major": 16
   },
   "memory": {
-    "passed": 586,
-    "skipped": 158
+    "passed": 602,
+    "skipped": 169
   },
   "opa": 31,
   "auth": 3,
@@ -30,9 +30,9 @@
   "external_notifications_sent": true,
   "live_llm_called": false,
   "vps_rollout": {
-    "api": "aiops-api:0d0cb9b",
-    "web": "aiops-web:0d0cb9b",
-    "collector": "aiops-api:0d0cb9b",
+    "api": "aiops-api:34992f3",
+    "web": "aiops-web:34992f3",
+    "collector": "aiops-api:34992f3",
     "ready_deployments": 8,
     "pvcs_bound": 2,
     "https": 200,
@@ -45,10 +45,10 @@
     "telegram_test": "sent",
     "email_enabled": false,
     "audit_valid": true,
-    "audit_entries": 53,
+    "audit_entries": 54,
     "old_ready_new_rollout_verdict": "degraded",
-    "source_commit": "0d0cb9b",
-    "runbooks_enabled": false,
+    "source_commit": "34992f3",
+    "runbooks_enabled": true,
     "gitops_targets": 0,
     "anonymous_gitops": 401,
     "anonymous_runbooks": 401,
@@ -56,7 +56,9 @@
       "aiops": "passed, 6 public tables",
       "keycloak": "passed, 101 public tables",
       "isolated_databases_removed": true
-    }
+    },
+    "pgvector": "0.8.7",
+    "runbook_records": 0
   },
   "phase2_acceptance": "incomplete",
   "phase3_acceptance": "incomplete",
@@ -149,12 +151,21 @@
   },
   "runbook_memory": {
     "memory_and_real_pgvector_tests": "passed",
-    "vps_enabled": false,
+    "vps_enabled": true,
     "vector_method": "local lexical feature hashing, 64 dimensions",
     "automatic_reuse": false,
     "feedback_from_reuse": true,
     "admin_replace_verified_source": true,
     "immutable_image_digest_required": true
   },
-  "new_ui_authenticated_qa": "pending SSO login"
+  "new_ui_authenticated_qa": "pending SSO login",
+  "notification_outbox": {
+    "atomic_admission": true,
+    "exclusive_claim": true,
+    "bounded_throttle_retry": true,
+    "unknown_replay": false,
+    "target_revision_guard": true,
+    "tests": "memory and postgres passed",
+    "vps_enabled": false
+  }
 }

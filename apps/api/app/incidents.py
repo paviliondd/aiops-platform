@@ -15,6 +15,7 @@ from .clusters import ClusterError, KubeReader, gitops_owner, safe_manifest
 from .watchdog import prometheus_values
 from .ownership import pod_owner
 from .incident_history import history_view, event, observe, pod_observation, search_memory
+from .outbox import MemoryOutbox,PostgresOutbox,drain
 
 SIGNALS = {"CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Evicted", "CreateContainerConfigError", "FailedScheduling"}
 
@@ -22,8 +23,10 @@ SIGNALS = {"CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Evicted", "Crea
 class MemoryIncidentStore:
     def __init__(self):
         self.rows, self.lock = {}, threading.RLock()
+        self.outbox=MemoryOutbox(self.lock)
 
-    def upsert(self, doc):
+    def upsert(self, doc, notifications=None):
+        if any(n['incident_id']!=doc['id'] for n in notifications or []):raise ValueError('notification_incident_mismatch')
         with self.lock:
             for row in self.rows.values():
                 if row["fingerprint"] == doc["fingerprint"]:
@@ -31,6 +34,7 @@ class MemoryIncidentStore:
                     row["last_seen"] = max(row["last_seen"],doc["last_seen"])
                     row["occurrences"] += 1
                     return copy.deepcopy(row), False
+            self.outbox.insert(notifications or [])
             self.rows[doc["id"]] = copy.deepcopy(doc)
             return copy.deepcopy(doc), True
 
@@ -75,18 +79,20 @@ class MemoryIncidentStore:
 
 
 class PostgresIncidentStore:
-    def __init__(self, url): self.url = url
+    def __init__(self, url): self.url = url;self.outbox=PostgresOutbox(url)
 
     def conn(self):
         db.ensure_schema(self.url)
         return db.connect(self.url)
 
-    def upsert(self, doc):
+    def upsert(self, doc, notifications=None):
+        if any(n['incident_id']!=doc['id'] for n in notifications or []):raise ValueError('notification_incident_mismatch')
         with self.conn() as c:
             inserted = c.execute("INSERT INTO incidents (id, fingerprint, document) VALUES (%s,%s,%s::jsonb) ON CONFLICT (fingerprint) DO NOTHING RETURNING id",
                                  (doc["id"], doc["fingerprint"], json.dumps(doc))).fetchone()
             if not inserted:
                 c.execute("UPDATE incidents SET document = jsonb_set(jsonb_set(document, '{last_seen}', to_jsonb(GREATEST(document->>'last_seen',%s::text))), '{occurrences}', to_jsonb((document->>'occurrences')::int + 1)) WHERE fingerprint=%s", (doc["last_seen"], doc["fingerprint"]))
+            else:self.outbox.insert(notifications or [],conn=c)
             row = c.execute("SELECT document FROM incidents WHERE fingerprint=%s", (doc["fingerprint"],)).fetchone()
             return row["document"], bool(inserted)
 
@@ -211,14 +217,16 @@ class IncidentService:
                    "evidence_hash": content_hash(evidence), "analysis_status": "not_started", "plan": None,
                    "observation":{"state":"observed","checked_at":scan_at,"changed_at":scan_at},
                    "timeline":[{"id":str(uuid.uuid4()),"at":now,"kind":"detected"}],"timeline_omitted":0}
-            row, created = self.store.upsert(doc)
+            durable=self.notifier is not None and getattr(self.notifier,'outbox_enabled',False)
+            row, created = self.store.upsert(doc,notifications=self.notifier.plan(doc)) if durable else self.store.upsert(doc)
             self.audit.record(actor, "incident.created" if created else "incident.deduplicated", row["id"], {"cluster_id": reader.cfg.id, "signals": reasons})
-            if created and self.notifier is not None:
+            if created and self.notifier is not None and not durable:
                 for delivery in self.notifier.send(row):
                     self.audit.record(actor,'notification.'+delivery['status'],row['id'],{'channel':delivery['channel']})
             result.append(row)
         for transition in self.store.observe_scope(reader.cfg.id,ns,observations,scan_at):
             self.audit.record(actor,"incident.observation_changed",transition['id'],{'state':transition['state']})
+        if self.notifier is not None and getattr(self.notifier,'outbox_enabled',False):drain(self.store,self.notifier,self.audit,actor)
         return [history_view(self.store.get(r['id'])) for r in result]
 
     def analyze(self, key, gateway, actor):

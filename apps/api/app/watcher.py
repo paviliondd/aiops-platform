@@ -11,6 +11,7 @@ from .notifications import get_notifier
 from .routes_clusters import get_registry,get_incident_store
 from .incidents import IncidentService
 from .deps import get_audit_service
+from .outbox import drain
 
 def main():
     stop=threading.Event()
@@ -23,6 +24,8 @@ def main():
                 try: service.collect(KubeReader(cfg),ns,'event-watcher')
                 except Exception:
                     audit.record('event-watcher','collector.failed',cfg.id,{'namespace':ns})
+        try:drain(service.store,service.notifier,audit)
+        except Exception:audit.record('notification-worker','notification.worker_failed','',{})
         stop.wait(settings.watcher_poll_seconds)
 
 if __name__=='__main__': main()

@@ -45,3 +45,7 @@ Các checkpoint dùng múi giờ Asia/Ho_Chi_Minh. Đây là log phát triển, 
 ### Hoàn thiện vòng tái sử dụng Memory
 
 Bổ sung reuse endpoint/UI tạo preview và approval mới, origin runbook/revision gắn vào execution; số lần success/failure/unknown suy ra từ kết quả thật bằng SQL aggregate, không chấp nhận feedback tự khai. Admin replace chỉ từ source healthy cùng context, read record/tắt/xóa/gia hạn có approval và revision CAS. Guard mới yêu cầu workload UID + immutable image digest, không dùng mutable tag làm bằng chứng phiên bản. Test dương/âm gồm context mismatch, source rollback, replay, stale update và thống kê không tăng khi đọc.
+
+### Durable alert delivery
+
+Thêm outbox admission atomic với incident mới, metadata scrubbed, không backfill ca cũ. Worker claim độc quyền, lease 240s, tối đa 3 lần retry chỉ với provider 429 xác định; timeout/5xx/crash-after-claim giữ unknown không tự gửi lặp. Config revision giúp hủy pending khi đổi recipient, late completion không ghi đè unknown. Admin API/UI chỉ counts/channel readiness và ghi rõ sent chưa phải ack, voice/escalation chưa bật. Không gửi test Telegram mới trong quá trình phát triển; tests dùng mock transport/hai backend.

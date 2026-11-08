@@ -20,3 +20,13 @@ def status(user: User=Depends(require_role('admin')),audit=Depends(get_audit_ser
     return {'llm':gateway.status(), 'notifications':get_notifier().status(),
             'gitops':{'repository':settings.gitops_repository or None,'pr_execution_enabled':ready,'live_verified':False},
             'on_call':{'voice_enabled':False,'escalation_enabled':False}}
+
+@router.get('/notifications/outbox')
+def outbox_status(user:User=Depends(require_role('admin')),audit=Depends(get_audit_service)):
+    from .routes_clusters import get_incident_store
+    from fastapi import HTTPException
+    audit.record(user.username,'notification.outbox_status_read','',{})
+    try:
+        return {'enabled':settings.notification_outbox_enabled,'counts':get_incident_store().outbox.counts(),
+                'max_attempts':3,'ambiguous_delivery':'unknown_no_retry','acknowledgement_enabled':False,'voice_enabled':False}
+    except Exception:raise HTTPException(503,detail={'code':'notification_outbox_unavailable'}) from None

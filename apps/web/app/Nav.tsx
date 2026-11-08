@@ -4,7 +4,7 @@ import { useMe } from "../lib/useMe";
 
 const groups = [
   { label: "Quan sát", links: [["/explorer", "Explorer"], ["/incidents", "Incidents"], ["/clusters", "Clusters & logs"]] },
-  { label: "Kiểm soát", links: [["/approvals", "Approvals"], ["/gitops", "GitOps PR"], ["/runbooks", "Runbooks"], ["/audit", "Audit"], ["/tools", "Secret scrubber"], ["/llm", "AI gateway"]] },
+  { label: "Kiểm soát", links: [["/approvals", "Approvals"], ["/gitops", "GitOps PR"], ["/runbooks", "Runbooks"], ["/alerts", "Alerts & on-call"], ["/audit", "Audit"], ["/tools", "Secret scrubber"], ["/llm", "AI gateway"]] },
 ];
 
 export default function Nav() {

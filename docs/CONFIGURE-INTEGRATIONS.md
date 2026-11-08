@@ -141,3 +141,22 @@ Tái sử dụng bằng nút “Tạo preview và approval mới” hoặc `POST
 Admin chỉnh phương án bằng operation `replace`: cung cấp source execution mới đã healthy, cùng context, giữ runbook ID và tăng revision; action không được sửa tự do. Gia hạn chỉ TTL, disable chặn proposal tái sử dụng mới, delete xóa nội dung action và giữ tombstone. `GET /api/runbooks/{id}` dành Admin giúp tìm record đã tắt. Proposal hot-fix đã preview/duyệt là quyền riêng, không tự mất hiệu lực chỉ vì runbook về sau bị tắt; vẫn qua TTL/OPA/UID/spec khi thực thi.
 
 VPS ở release 0d0cb9b vẫn chưa bật extension/flag; xem checkpoint rollout mới nhất trước khi cấu hình. Bật chỉ sau backup/restore thử; không thay DB/PVC để cài extension.
+
+## Durable notification outbox — checkpoint tiếp nối
+
+Đã có outbox PostgreSQL lưu **cùng transaction** với incident mới; dedup không tạo thêm delivery. Không backfill incident cũ để tránh gửi lại cảnh báo đã gửi trước rollout. Worker/API collect drain tối đa 5 mục/lượt, claim `FOR UPDATE SKIP LOCKED`, lease 240s và trạng thái pending/sending/sent/failed/unknown/canceled. Metadata được scrub, không lưu bot token/chat ID/email recipient/log/RCA trong queue.
+
+```dotenv
+NOTIFICATIONS_ENABLED=true
+NOTIFICATION_OUTBOX_ENABLED=true
+NOTIFICATION_CONFIG_REVISION=telegram-reviewed-20261108
+NOTIFICATION_CHANNELS=[{"type":"telegram"}]
+```
+
+Thêm ConfigMap env cho API/collector rồi restart để nhận cấu hình. Không bỏ Secret Telegram hiện có. Khi **đổi người nhận/channel**, đổi NOTIFICATION_CONFIG_REVISION sang giá trị mới (chữ/số/_/- tối đa 64 ký tự): các mục cũ còn chờ sẽ bị canceled thay vì chuyển sang đích mới. Rotate token cùng một đích không nhất thiết đổi revision. Tắt NOTIFICATIONS_ENABLED để pause; không xóa queue hoặc audit. Đổi flag outbox false là quay về chế độ best-effort cho ca mới, không xử lý backlog; chỉ dùng trong rollback có đối chiếu queue.
+
+Retry chỉ khi Telegram xác nhận HTTP/API 429, tuân theo retry_after (tối thiểu 5s, tối đa chấp nhận 24h), tối đa 3 lần. 4xx xác định là failed; mất phản hồi/5xx/malformed response/SMTP lỗi chưa xác định là unknown, không tự gửi lại. Worker chết sau claim: lease hết hạn thành unknown, không retry mù. Late completion không được ghi đè unknown. Không khẳng định exactly-once hoặc mọi cảnh báo chắc chắn đến người trực.
+
+Admin xem UI `/alerts`, hoặc `GET /api/notifications/outbox` (chỉ counts tổng hợp), rồi đối chiếu audit `notification.delivery_started`, sent/failed/unknown/pending/canceled. Sent nghĩa là provider chấp nhận, **không phải acknowledge của người trực**. Không gửi test message liên tiếp để “kiểm tra” một ca unknown; đối chiếu kênh/nhà cung cấp trước. Chưa có requeue/ack bằng người dùng, lịch trực/escalation/voice; không dùng làm kênh paging duy nhất.
+
+Phần giới hạn best-effort ở checkpoint cũ chỉ còn áp dụng khi NOTIFICATION_OUTBOX_ENABLED=false. Adapter Slack/Teams và Alertmanager inbound có xác thực chưa triển khai; lựa chọn đang dùng là Telegram, email chờ cấu hình, gọi điện chờ provider/đích nhận và consent.

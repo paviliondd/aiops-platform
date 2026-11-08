@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     gitops_token_env: str = Field(default="GITHUB_APP_TOKEN",pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
     gitops_repository: str = Field(default="", pattern=r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$")
     notifications_enabled: bool = False
+    notification_outbox_enabled: bool = False
+    notification_config_revision: str = Field(default='initial',pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$')
     notification_channels: str = "[]"
 
     watcher_poll_seconds: int = Field(default=5, ge=1, le=60)

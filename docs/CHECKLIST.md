@@ -386,3 +386,10 @@ Report: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Không nghiệm thu toàn bộ
 - [x] Thay phương án bằng source execution mới đã healthy, cùng context; CAS chặn cập nhật stale. Disable/delete/Admin read được kiểm thử.
 - [x] Khóa thêm workload UID và immutable image digest: mutable tag thiếu digest không được gợi ý; Pod recreation cùng owner có thể match, workload recreated phải RCA lại.
 - [ ] Nghiệm thu Memory trên VPS sau extension/flag và SSO; không dùng image pgvector có sẵn thay bằng chứng feature đã bật.
+
+### Durable alerts
+
+- [x] Incident + alert outbox atomic trên memory/Postgres; dedup, concurrent claim SKIP LOCKED, bounded throttle retry, unknown không replay, expired lease và stale completion guards.
+- [x] Delivery revision chặn pending chuyển sang đích mới; aggregate admin status và màn hình Alerts & on-call, không expose credentials/recipient/evidence.
+- [ ] Nghiệm thu rollout outbox trên VPS; chưa gửi thêm test Telegram hoặc replay incident cũ.
+- [ ] Ack/requeue có xác thực/phê duyệt, lịch trực/escalation/voice và Alertmanager inbound; không tick toàn bộ 3.4.
