@@ -415,5 +415,5 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 
 - [x] Parser normalized CSV có bounds/strict dates/decimal/quoted fields; integer millionths, negative credits, overflow guard.
 - [x] Filters month/compare/currency/account/region/team, totals/delta/waterfall reconcile/service breakdown và export aggregate JSON; missing period/undefined percentage không bị đổi thành 0.
-- [x] 20 frontend tests (17 FinOps + 3 auth) và Web build đạt. Forecast/savings/cloud connector chưa triển khai, không dùng số mẫu mặc định.
+- [x] 21 frontend tests (18 FinOps + 3 auth) và Web build đạt. Forecast/savings/cloud connector chưa triển khai, không dùng số mẫu mặc định.
 - [ ] Live browser file picker/filter/export với fixture QA rõ ràng; không coi fixture là bill AWS thật.

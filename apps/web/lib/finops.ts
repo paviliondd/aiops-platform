@@ -23,7 +23,8 @@ export function analyzeCosts(rows:CostRow[],scope:Scope){if(scope.month===scope.
  let total=0,previous=0;for(const [items,side] of [[current,'current'],[before,'before']] as const){for(const row of items){const group=services.get(row.service)??{service:row.service,current:0,before:0};group[side]=add(group[side],row.units);services.set(row.service,group);if(side==='current')total=add(total,row.units);else previous=add(previous,row.units);}}
  const delta=safe(total-previous);const drivers=[...services.values()].map(r=>({...r,delta:safe(r.current-r.before)})).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta)||a.service.localeCompare(b.service));
  if(drivers.reduce((sum,r)=>add(sum,r.delta),0)!==delta)throw new Error('Không đối soát được delta.');
+ const breakdown=(key:'account'|'team')=>{const groups=new Map<string,number>();for(const row of current)groups.set(row[key],add(groups.get(row[key])??0,row.units));return [...groups].map(([name,units])=>({name,units})).sort((a,b)=>b.units-a.units||a.name.localeCompare(b.name));};
  const comparable=current.length>0&&before.length>0;
- return {total:current.length?total:null,previous:before.length?previous:null,delta:comparable?delta:null,change_percent:comparable&&previous>0?delta/previous*100:null,current_rows:current.length,previous_rows:before.length,drivers:drivers.map(r=>({...r,delta:comparable?r.delta:null}))};
+ return {total:current.length?total:null,previous:before.length?previous:null,delta:comparable?delta:null,change_percent:comparable&&previous>0?delta/previous*100:null,current_rows:current.length,previous_rows:before.length,accounts:breakdown('account'),teams:breakdown('team'),drivers:drivers.map(r=>({...r,delta:comparable?r.delta:null}))};
 }
 export function displayCost(units:number,currency:string){return new Intl.NumberFormat('vi-VN',{style:'currency',currency,maximumFractionDigits:6}).format(units/SCALE);}
