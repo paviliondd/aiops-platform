@@ -49,3 +49,11 @@ Bổ sung reuse endpoint/UI tạo preview và approval mới, origin runbook/rev
 ### Durable alert delivery
 
 Thêm outbox admission atomic với incident mới, metadata scrubbed, không backfill ca cũ. Worker claim độc quyền, lease 240s, tối đa 3 lần retry chỉ với provider 429 xác định; timeout/5xx/crash-after-claim giữ unknown không tự gửi lặp. Config revision giúp hủy pending khi đổi recipient, late completion không ghi đè unknown. Admin API/UI chỉ counts/channel readiness và ghi rõ sent chưa phải ack, voice/escalation chưa bật. Không gửi test Telegram mới trong quá trình phát triển; tests dùng mock transport/hai backend.
+
+### Chốt release 5036269, SSO và browser QA
+
+API/collector/Web build/load/rollout đạt; 8 ready/2 PVC Bound, internal readiness/reader/anonymous-denial đạt. Memory/pgvector bật thật với role aiops_runtime và bảng trống; outbox/Telegram bật, queue rỗng, không replay/backfill/test send mới. 757 Postgres/602 memory/31 OPA/Web 15 routes đạt. Audit 61 entries valid; backup 5036269 restore vector/runbooks và Keycloak thành công vào DB tạm, cleanup đạt.
+
+Theo yêu cầu chủ tài khoản, reset riêng aiops-admin và cập nhật /root/aiops-access.txt 0600; login thật bằng mật khẩu mới đạt. Credential admin cũ không hợp lệ nên dùng bootstrap-admin service recovery chính thức, dừng SSO ngắn hạn và khởi động lại; đã xóa client/service user/Job/Secret/file credential tạm. Không đổi platform-admin. Tài liệu RECOVER-ACCESS.md bổ sung, không có bí mật trong artifacts.
+
+Browser authenticated kiểm GitOps disabled khi thiếu target, Memory admin/storage error-state, Alerts channel/outbox/counts thật; 3 trang 390px không tràn ngang, ảnh đã lưu. Chưa tick toàn bộ phase; checkpoint cuối REPORT-PHASE2-3.md liệt kê các phần còn thiếu và phụ thuộc cấu hình người dùng cung cấp sau.

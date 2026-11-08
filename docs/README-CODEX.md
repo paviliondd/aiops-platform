@@ -43,3 +43,7 @@ Checkpoint mới: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Đã có explicit De
 ## Temporal/GitOps/Runbook — checkpoint tiếp nối
 
 Source `0d0cb9b` trên nhánh `codex/phase2-3-20261108`: rollback approval gắn sau forward, Temporal 180s + TLS Prometheus thật trong lab; owner UID correlation cho RCA/metrics; GitOps PR runtime JSON allowlist và Runbook Memory pgvector optional có approval Admin riêng. Xem checkpoint mới nhất cuối REPORT-PHASE2-3.md và CONFIGURE-INTEGRATIONS.md; các đoạn trước là lịch sử. Không coi GitOps live/LLM/executor VPS đã bật. Runbook vector là lexical hashing, feedback tái sử dụng/chỉnh action chưa có; chưa tick toàn bộ GĐ2/GĐ3.
+
+## Checkpoint cuối: 5036269
+
+Đọc phần cuối REPORT-PHASE2-3.md/REPORT-VPS-DEPLOYMENT.md. Runbook đã có reuse/feedback/replace/UID+digest guards và được bật storage VPS; durable notification outbox + Alerts UI đã rollout, Telegram bật/queue trống. 757 Postgres, 602 memory, 31 OPA, Web build 15 routes. Owner-requested password reset đã xong, SSO/browser QA 3 màn hình + mobile đạt, recovery transient đã dọn; RECOVER-ACCESS.md chỉ dẫn vận hành không chứa credentials. API/collector/Web 5036269, audit 61 valid. Không coi phase đã hoàn tất hoặc có live LLM/GitOps/executor/outbox provider send. Các số/giới hạn ở checkpoint trước là lịch sử.

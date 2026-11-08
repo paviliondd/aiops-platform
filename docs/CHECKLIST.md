@@ -385,11 +385,17 @@ Report: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Không nghiệm thu toàn bộ
 - [x] Tái sử dụng qua fresh server preview + approval mới; binding origin và thống kê success/failure/unknown từ execution thật, không tự khai feedback.
 - [x] Thay phương án bằng source execution mới đã healthy, cùng context; CAS chặn cập nhật stale. Disable/delete/Admin read được kiểm thử.
 - [x] Khóa thêm workload UID và immutable image digest: mutable tag thiếu digest không được gợi ý; Pod recreation cùng owner có thể match, workload recreated phải RCA lại.
-- [ ] Nghiệm thu Memory trên VPS sau extension/flag và SSO; không dùng image pgvector có sẵn thay bằng chứng feature đã bật.
+- [x] Memory storage trên VPS: extension 0.8.7, role aiops_runtime, flag bật, bảng trống và query/SSO/UI dương âm đạt; chưa có source hot-fix healthy trên VPS vì executor vẫn tắt.
 
 ### Durable alerts
 
 - [x] Incident + alert outbox atomic trên memory/Postgres; dedup, concurrent claim SKIP LOCKED, bounded throttle retry, unknown không replay, expired lease và stale completion guards.
 - [x] Delivery revision chặn pending chuyển sang đích mới; aggregate admin status và màn hình Alerts & on-call, không expose credentials/recipient/evidence.
-- [ ] Nghiệm thu rollout outbox trên VPS; chưa gửi thêm test Telegram hoặc replay incident cũ.
+- [x] Rollout outbox trên VPS, flag/schema/role/admin UI đạt; queue trống, không backfill hoặc gửi thêm test Telegram. Provider delivery qua outbox chưa nghiệm thu live.
 - [ ] Ack/requeue có xác thực/phê duyệt, lịch trực/escalation/voice và Alertmanager inbound; không tick toàn bộ 3.4.
+
+### Cấu hình tài khoản theo yêu cầu chủ VPS
+
+- [x] Reset riêng aiops-admin, cập nhật /root/aiops-access.txt 0600 và đăng nhập SSO PKCE thật; không đưa password vào artifacts.
+- [x] Recovery chính thức Keycloak bằng service client tạm khi credential admin cũ không hợp lệ; cleanup client/service user/Job/Secret và credential tạm; tài khoản platform-admin giữ nguyên.
+- [x] Authenticated GitOps/Runbooks/Alerts desktop và 390px, không horizontal overflow, screenshot và báo cáo cập nhật.

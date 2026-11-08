@@ -107,3 +107,13 @@ Cấu hình bổ sung PUBLIC_URL, GITOPS_TARGETS=[], RUNBOOKS_ENABLED=false. Kh�
 Backup hai database `/var/backups/aiops/0d0cb9b/{aiops,keycloak}.dump` mode 0600. Đã restore thật vào hai database tạm tên riêng, kiểm 6/101 public tables và audit_log hiện hữu, rồi xóa đúng DB tạm; DB gốc giữ nguyên. Chưa offsite/encrypted backup hoặc reboot nghiệm thu. Audit release/restore được append actor deployment-admin, 53 entries valid.
 
 Rollback: cấu hình trước ở `/opt/aiops/releases/0d0cb9b/deployments-before.yaml` và `api-config-before.yaml`. Quay image API/collector về `82c3094`, Web về `fec34b1` bằng set image, kiểm rollout/readiness rồi đổi current symlink; không apply toàn bộ dump chứa spec/status cũ hoặc xóa PVC. UI authenticated QA bản mới đang chờ chủ tài khoản đăng nhập lại; SSO cũ đã hết phiên, không reset mật khẩu để kiểm thử.
+
+## Trạng thái mới nhất — 5036269
+
+API/collector/Web `5036269`, `/opt/aiops/current` → `/opt/aiops/releases/5036269`; source archive SHA256 `3417dbbae5c52fd3b0ec215c5385b3ed51b804dc711b5083e640f4e7ab1a7d50`. 8 Deployment ready/2 PVC Bound; nội bộ ready, reader/SSO/HTTPS và anonymous new endpoint 401 đạt. Runbooks bật, pgvector extension 0.8.7, role aiops_runtime; Telegram + durable outbox bật, queue trống. LLM/executor vẫn tắt, GitOps targets rỗng. Không thay DB image/PVC hoặc thêm quyền Kubernetes.
+
+Backup pre-rollout `/var/backups/aiops/5036269` 0600 được restore thật vào DB tạm với vector extension/runbooks, 7/101 public tables; dọn DB tạm. Rollback Deployment/config trước release ở release directory; source rollback API/collector/Web `34992f3` (runbook bật, notifier best effort); đối chiếu pending queue trước rollback, không xóa bảng/audit/PVC. Audit cuối 61 entries valid. Không gửi lại incident cũ hoặc test Telegram mới.
+
+Mật khẩu aiops-admin đã reset theo yêu cầu trực tiếp, cập nhật `/root/aiops-access.txt` 0600 và SSO login đạt. Keycloak recovery tạm đã cleanup hoàn toàn, tài khoản platform-admin giữ nguyên; mật khẩu quản trị từng ghi trước đó không đăng nhập được nên file handoff đã đánh dấu lịch sử. Backup trước recovery ở `/var/backups/aiops/password-reset-20261108`. Hướng dẫn RECOVER-ACCESS.md. Không còn file credential tạm trên máy làm việc/VPS; không in password vào report.
+
+Authenticated QA GitOps/Memory/Alerts và mobile 390px đạt; ảnh và checkpoint đầy đủ trong REPORT-PHASE2-3.md. Không coi queue trống là live delivery hoặc hệ thống paging đã nghiệm thu.

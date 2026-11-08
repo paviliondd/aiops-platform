@@ -30,9 +30,9 @@
   "external_notifications_sent": true,
   "live_llm_called": false,
   "vps_rollout": {
-    "api": "aiops-api:34992f3",
-    "web": "aiops-web:34992f3",
-    "collector": "aiops-api:34992f3",
+    "api": "aiops-api:5036269",
+    "web": "aiops-web:5036269",
+    "collector": "aiops-api:5036269",
     "ready_deployments": 8,
     "pvcs_bound": 2,
     "https": 200,
@@ -45,20 +45,24 @@
     "telegram_test": "sent",
     "email_enabled": false,
     "audit_valid": true,
-    "audit_entries": 54,
+    "audit_entries": 61,
     "old_ready_new_rollout_verdict": "degraded",
-    "source_commit": "34992f3",
+    "source_commit": "5036269",
     "runbooks_enabled": true,
     "gitops_targets": 0,
     "anonymous_gitops": 401,
     "anonymous_runbooks": 401,
     "backup_restore": {
-      "aiops": "passed, 6 public tables",
-      "keycloak": "passed, 101 public tables",
+      "aiops": "passed, 7 public tables including pgvector runbooks",
+      "keycloak": "passed, 101 public tables after authorized account reset",
       "isolated_databases_removed": true
     },
     "pgvector": "0.8.7",
-    "runbook_records": 0
+    "runbook_records": 0,
+    "outbox_enabled": true,
+    "notification_delivery": "durable_outbox_bounded_retry",
+    "outbox_counts": {},
+    "anonymous_outbox": 401
   },
   "phase2_acceptance": "incomplete",
   "phase3_acceptance": "incomplete",
@@ -158,7 +162,20 @@
     "admin_replace_verified_source": true,
     "immutable_image_digest_required": true
   },
-  "new_ui_authenticated_qa": "pending SSO login",
+  "new_ui_authenticated_qa": {
+    "gitops": "no target configured, proposal disabled",
+    "runbooks": "admin controls and storage-backed not-found response",
+    "alerts": "telegram/outbox enabled, all queue counts zero",
+    "mobile_390px": "all three pages no horizontal overflow",
+    "screenshots": [
+      "docs/images/alerts-vps.png",
+      "docs/images/alerts-vps-mobile.png",
+      "docs/images/runbooks-vps.png",
+      "docs/images/runbooks-vps-mobile.png",
+      "docs/images/gitops-vps.png",
+      "docs/images/gitops-vps-mobile.png"
+    ]
+  },
   "notification_outbox": {
     "atomic_admission": true,
     "exclusive_claim": true,
@@ -166,6 +183,19 @@
     "unknown_replay": false,
     "target_revision_guard": true,
     "tests": "memory and postgres passed",
-    "vps_enabled": false
+    "vps_enabled": true,
+    "live_provider_send_through_outbox": false
+  },
+  "access_recovery": {
+    "owner_requested": true,
+    "app_user": "aiops-admin",
+    "password_file": "/root/aiops-access.txt",
+    "mode": "0600",
+    "sso_login": "passed",
+    "temporary_admin_client_removed": true,
+    "temporary_service_user_removed": true,
+    "temporary_job_secret_removed": true,
+    "temporary_local_credential_removed": true,
+    "existing_keycloak_admin_account": "unchanged; old recorded password failed verification"
   }
 }
