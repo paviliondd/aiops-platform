@@ -63,3 +63,7 @@ Browser authenticated kiểm GitOps disabled khi thiếu target, Memory admin/st
 Chủ dự án cung cấp ảnh FinOps và yêu cầu chức năng tương tự, không cần cùng giao diện. Thêm PRODUCT-CAPABILITIES.md: ma trận toàn bộ menu, phạm vi thấy/suy ra, yêu cầu nguồn dữ liệu/ACL/approval và thứ tự Now → AWS read-only/FinOps → ownership/changes/savings → chat/learning. Đây là mở rộng scope mới, không tick thay các DoD GĐ2/GĐ3 còn thiếu.
 
 Lát cắt R1: `/now` dùng inventory và incident APIs thật, scope chọn rõ ràng, counts observed là trạng thái collector đã lưu, không đồng nghĩa open/resolved/SLO. Hiển thị partial/error/unknown thay 0, top incidents/workloads có link điều tra, export chỉ projection metadata. Không backend mutation, cloud calls hoặc LLM calls. Chống request đến muộn trả vào scope mới. Build/browser validation ghi checkpoint tiếp theo.
+
+### Bổ sung FinOps dùng ngay bằng CSV cục bộ
+
+Ngoài kế hoạch connector, đã code `/finops`: file xử lý tại browser, không POST/LLM/DB/localStorage; totals/compare/account-region-team-currency filters, waterfall reconcile theo service, breakdown và aggregate JSON export. Strict normalized CSV 2 MB/10k rows, integer millionths, credits/overflow guards; thiếu kỳ thì unknown, baseline <=0 không tính tỷ lệ giả. Không forecast/savings từ dữ liệu chưa đủ bằng chứng. 17 FinOps tests +3 auth regression đạt, Web build/TypeScript đạt. Dùng QA-* fixture để nghiệm thu tương tác, không có default demo costs trên sản phẩm.

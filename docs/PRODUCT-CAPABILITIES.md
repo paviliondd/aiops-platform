@@ -60,3 +60,13 @@ Read-only chat dùng evidence refs và tool/call/token budgets; Decisions/Analys
 On-call acknowledgement/escalation và voice theo provider/đích nhận/consent được chọn, coverage/SLO, retention/backup, access review và optional team/account administration. Không biến một kênh Telegram sent thành chứng cứ paging/ack đã đạt.
 
 Các nhánh này không được che các thiếu sót GĐ2/GĐ3 hiện ghi trong REPORT-PHASE2-3.md. Không tuyên bố đã có AWS/FinOps/chat chỉ vì sidebar hoặc mockup xuất hiện.
+
+## 5. Cầu nối FinOps chưa cần cloud credentials
+
+`/finops` có chế độ CSV **cục bộ**: file do người dùng chủ động chọn được đọc trong browser memory, không POST file lên API/LLM, không lưu DB/localStorage. Header cố định `date,account,region,service,team,amount,currency`, UTF-8, một record mỗi dòng; tối đa 2 MB và 10.000 record. Chấp nhận quoted comma/escaped quotes, không hỗ trợ multiline fields; cần normalize trước nếu export nguồn có schema khác. Không tự nhận đây là AWS connector.
+
+Chức năng có thật: chọn tháng/kỳ so sánh/currency/account/region/team; totals/delta/percentage, waterfall theo service (10 driver + phần còn lại, cộng khớp delta), service spend và export aggregate JSON. Amount dùng integer millionths, có credits/refunds âm và kiểm safe-integer overflow; không cộng bằng floating point money. Currency/basis không được gộp; basis/completeness và dòng trùng vẫn cần người cung cấp file xác minh. Kỳ thiếu record → unknown, baseline bằng 0/âm → percentage không xác định, không giả tăng chi phí từ 0.
+
+Forecast/savings hiển thị chưa đủ dữ liệu, không bịa estimate/risk. Export chỉ aggregate được chọn, không đính kèm raw CSV. Các nhu cầu account ACL phía server/role ngắn hạn/usage/change evidence vẫn thuộc connector AWS ở R2–R3. Không có mutate resource, lưu budget hoặc tự approve từ module CSV.
+
+Validation dùng fixture ghi rõ QA-* (không phải hóa đơn AWS). Fixture không auto-load trong sản phẩm; kiểm thử qua file picker, các filter và JSON download. Test monetary arithmetic/reconciliation, malformed input/bounds, currency isolation, missing data và auth regression; browser/live bằng chứng ghi riêng sau rollout.

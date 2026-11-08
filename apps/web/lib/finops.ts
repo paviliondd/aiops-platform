@@ -1,0 +1,29 @@
+/** Local CSV analysis only. Amounts are integer millionths, never binary float sums. */
+export type CostRow={date:string;account:string;region:string;service:string;team:string;currency:string;units:number};
+export type Scope={month:string;compare:string;currency:string;account:string;region:string;team:string};
+const SCALE=1_000_000;
+function safe(value:number){if(!Number.isSafeInteger(value))throw new Error('Tổng chi phí vượt giới hạn xử lý an toàn.');return value;}
+function add(a:number,b:number){return safe(a+b);}
+function fields(line:string):string[]{const out:string[]=[];let value='',quoted=false,closed=false;
+ for(let i=0;i<line.length;i++){const c=line[i];if(quoted){if(c==='"'){if(line[i+1]==='"'){value+='"';i++;}else{quoted=false;closed=true;}}else value+=c;}else if(c===','){out.push(value);value='';closed=false;}else if(c==='"'){if(value||closed)throw new Error('CSV có dấu ngoặc kép không hợp lệ.');quoted=true;}else{if(closed)throw new Error('Có ký tự sau dấu đóng ngoặc kép.');value+=c;}}
+ if(quoted)throw new Error('CSV chưa đóng ngoặc kép; mỗi record phải nằm trên một dòng.');out.push(value);return out;
+}
+export function parseCosts(raw:string):CostRow[]{if(raw.length>2_000_000)throw new Error('CSV tối đa 2 MB ký tự.');const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim());if(lines.length<2||lines.length>10001)throw new Error('CSV cần 1–10.000 record.');
+ const header=fields(lines[0]);if(header.join(',')!=='date,account,region,service,team,amount,currency')throw new Error('Header phải là date,account,region,service,team,amount,currency.');
+ return lines.slice(1).map((line,index)=>{const values=fields(line);if(values.length!==7||values.some(v=>v.length>200||/[\x00-\x1f\x7f]/.test(v)))throw new Error(`Record ${index+1}: số cột/ký tự không hợp lệ.`);
+  const [date,account,region,service,team,amount,currency]=values.map(v=>v.trim());if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)throw new Error(`Record ${index+1}: ngày không hợp lệ.`);
+  if(!account||!region||!service||!team||! /^[A-Z]{3}$/.test(currency)||! /^-?\d{1,10}(\.\d{1,6})?$/.test(amount))throw new Error(`Record ${index+1}: metadata, currency hoặc amount không hợp lệ.`);
+  const sign=amount.startsWith('-')?-1:1;const [whole,fraction='']=amount.replace(/^-/,'').split('.');const units=safe(sign*(Number(whole)*SCALE+Number(fraction.padEnd(6,'0'))));
+  return {date,account,region,service,team,currency,units};
+ });
+}
+export function analyzeCosts(rows:CostRow[],scope:Scope){if(scope.month===scope.compare)throw new Error('Chọn hai tháng khác nhau.');
+ const selected=rows.filter(r=>r.currency===scope.currency&&(!scope.account||r.account===scope.account)&&(!scope.region||r.region===scope.region)&&(!scope.team||r.team===scope.team));
+ const current=selected.filter(r=>r.date.startsWith(scope.month+'-'));const before=selected.filter(r=>r.date.startsWith(scope.compare+'-'));const services=new Map<string,{service:string;current:number;before:number}>();
+ let total=0,previous=0;for(const [items,side] of [[current,'current'],[before,'before']] as const){for(const row of items){const group=services.get(row.service)??{service:row.service,current:0,before:0};group[side]=add(group[side],row.units);services.set(row.service,group);if(side==='current')total=add(total,row.units);else previous=add(previous,row.units);}}
+ const delta=safe(total-previous);const drivers=[...services.values()].map(r=>({...r,delta:safe(r.current-r.before)})).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta)||a.service.localeCompare(b.service));
+ if(drivers.reduce((sum,r)=>add(sum,r.delta),0)!==delta)throw new Error('Không đối soát được delta.');
+ const comparable=current.length>0&&before.length>0;
+ return {total:current.length?total:null,previous:before.length?previous:null,delta:comparable?delta:null,change_percent:comparable&&previous>0?delta/previous*100:null,current_rows:current.length,previous_rows:before.length,drivers:drivers.map(r=>({...r,delta:comparable?r.delta:null}))};
+}
+export function displayCost(units:number,currency:string){return new Intl.NumberFormat('vi-VN',{style:'currency',currency,maximumFractionDigits:6}).format(units/SCALE);}
