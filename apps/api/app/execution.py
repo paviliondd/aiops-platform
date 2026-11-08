@@ -85,6 +85,12 @@ class MemoryExecutionStore:
         with self.lock: self.rows[key] = copy.deepcopy(document)
     def get(self, key):
         with self.lock: return copy.deepcopy(self.rows.get(key))
+    def runbook_counts(self, key, revision):
+        with self.lock:
+            rows=[r for r in self.rows.values() if r.get('runbook_origin',{}).get('id')==key and r['runbook_origin'].get('revision')==revision]
+            success=sum(r.get('state')=='succeeded' and r.get('recovery',{}).get('verdict')=='healthy' and not r.get('rollback') for r in rows)
+            failure=sum(r.get('state')=='failed' or r.get('recovery',{}).get('verdict')=='degraded' or bool(r.get('rollback')) for r in rows)
+            return {'success':success,'failure':failure,'total':len(rows)}
 
 
 class PostgresExecutionStore:
@@ -102,6 +108,15 @@ class PostgresExecutionStore:
         with self.conn() as c:
             row=c.execute("SELECT document FROM executions WHERE approval_id=%s",(key,)).fetchone()
             return row["document"] if row else None
+    def runbook_counts(self, key, revision):
+        with self.conn() as c:
+            return c.execute("""SELECT count(*) AS total,
+                count(*) FILTER (WHERE state='succeeded' AND verdict='healthy' AND NOT rolled_back) AS success,
+                count(*) FILTER (WHERE state='failed' OR verdict='degraded' OR rolled_back) AS failure
+                FROM (SELECT document->>'state' AS state,document->'recovery'->>'verdict' AS verdict,
+                    COALESCE(document->'rollback','null'::jsonb) NOT IN ('null'::jsonb,'{}'::jsonb,'false'::jsonb) AS rolled_back
+                    FROM executions WHERE document->'runbook_origin'->>'id'=%s
+                    AND document->'runbook_origin'->>'revision'=%s) AS outcomes""",(key,str(revision))).fetchone()
 
 
 class SandboxKube:
@@ -209,7 +224,7 @@ class ExecutionService:
         self.approvals,self.registry,self.store,self.audit=approvals,registry,store,audit
         self.sandbox_factory,self.reader_factory=sandbox_factory,reader_factory
 
-    def propose(self, cluster_id, action, user, incident_id=None):
+    def propose(self, cluster_id, action, user, incident_id=None, runbook_origin=None):
         cfg=self.registry.get(cluster_id,user)
         parsed=parse_action(action)
         reader=self.reader_factory(cfg);reader.namespace(parsed.namespace)
@@ -228,6 +243,7 @@ class ExecutionService:
                              'replicas':current['spec'].get('replicas'),
                              'resources':[{"name":c['name'],"resources":c.get('resources',{})} for c in current['spec']['template']['spec']['containers']]}}
         if incident_id is not None: binding['incident_id'] = incident_id
+        if runbook_origin is not None: binding['runbook_origin'] = runbook_origin
         if revision is not None: binding['revision'] = revision
         # No raw manifest/env values in approval storage.
         a=self.approvals.create(requested_by=user.username,role=user.role,environment=cfg.environment,actions=[action],binding=binding)
@@ -256,6 +272,7 @@ class ExecutionService:
                 raise ClusterError('revision_changed', 409)
         doc={'approval_id':a.id,'cluster_id':cfg.id,'state':'claimed','snapshot':binding['snapshot'],
              'claimed_at':datetime.now(timezone.utc).isoformat(),'result':None}
+        if binding.get('runbook_origin'):doc['runbook_origin']=binding['runbook_origin']
         if not self.store.claim(a.id,doc): raise ClusterError('execution_already_claimed',409)
         try:
             # Rechecks hash, approval TTL, votes and OPA and consumes once before any write.

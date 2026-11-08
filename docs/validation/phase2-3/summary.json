@@ -1,14 +1,14 @@
 {
   "date": "2026-11-08",
   "postgres": {
-    "passed": 720,
+    "passed": 730,
     "skipped": 14,
     "pgvector": "0.8.7",
     "postgres_major": 16
   },
   "memory": {
-    "passed": 581,
-    "skipped": 153
+    "passed": 586,
+    "skipped": 158
   },
   "opa": 31,
   "auth": 3,
@@ -30,9 +30,9 @@
   "external_notifications_sent": true,
   "live_llm_called": false,
   "vps_rollout": {
-    "api": "aiops-api:82c3094",
-    "web": "aiops-web:fec34b1",
-    "collector": "aiops-api:82c3094",
+    "api": "aiops-api:0d0cb9b",
+    "web": "aiops-web:0d0cb9b",
+    "collector": "aiops-api:0d0cb9b",
     "ready_deployments": 8,
     "pvcs_bound": 2,
     "https": 200,
@@ -45,8 +45,18 @@
     "telegram_test": "sent",
     "email_enabled": false,
     "audit_valid": true,
-    "audit_entries": 51,
-    "old_ready_new_rollout_verdict": "degraded"
+    "audit_entries": 53,
+    "old_ready_new_rollout_verdict": "degraded",
+    "source_commit": "0d0cb9b",
+    "runbooks_enabled": false,
+    "gitops_targets": 0,
+    "anonymous_gitops": 401,
+    "anonymous_runbooks": 401,
+    "backup_restore": {
+      "aiops": "passed, 6 public tables",
+      "keycloak": "passed, 101 public tables",
+      "isolated_databases_removed": true
+    }
   },
   "phase2_acceptance": "incomplete",
   "phase3_acceptance": "incomplete",
@@ -142,6 +152,9 @@
     "vps_enabled": false,
     "vector_method": "local lexical feature hashing, 64 dimensions",
     "automatic_reuse": false,
-    "feedback_from_reuse": false
-  }
+    "feedback_from_reuse": true,
+    "admin_replace_verified_source": true,
+    "immutable_image_digest_required": true
+  },
+  "new_ui_authenticated_qa": "pending SSO login"
 }

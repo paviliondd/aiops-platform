@@ -37,3 +37,11 @@ Các checkpoint dùng múi giờ Asia/Ho_Chi_Minh. Đây là log phát triển, 
 ### Regression trước release tiếp theo
 
 720 Postgres/pgvector passed, 14 skipped; 581 memory passed, 153 skipped; OPA 31/31, Web production build/TypeScript đạt. pgvector chạy container lab riêng port 5434, chỉ database aiops_test, không fixture vào DB vận hành. API runtime mặc định Runbook disabled; GitOps không target/key thì fail closed.
+
+### Rollout 0d0cb9b và restore backup
+
+Đã build/load/rollout API/collector/Web 0d0cb9b; 8/8 Deployment Ready, 2 PVC Bound, nội bộ ready postgres/redis/opa, HTTPS 200 và anonymous endpoints mới 401; reader 1 Pod. Shared Secret/SSO/DB image/PVC giữ nguyên. Telegram bật; Runbooks/LLM/executor tắt, GitOps targets chưa có. Backup hai DB mode 0600 được restore vào DB tạm riêng, kiểm bảng/audit tồn tại, dọn đúng DB tạm; audit vận hành 53 entries valid. Browser SSO hết phiên nên đã để trang đăng nhập cho chủ tài khoản; chưa đánh dấu authenticated QA đạt.
+
+### Hoàn thiện vòng tái sử dụng Memory
+
+Bổ sung reuse endpoint/UI tạo preview và approval mới, origin runbook/revision gắn vào execution; số lần success/failure/unknown suy ra từ kết quả thật bằng SQL aggregate, không chấp nhận feedback tự khai. Admin replace chỉ từ source healthy cùng context, read record/tắt/xóa/gia hạn có approval và revision CAS. Guard mới yêu cầu workload UID + immutable image digest, không dùng mutable tag làm bằng chứng phiên bản. Test dương/âm gồm context mismatch, source rollback, replay, stale update và thống kê không tăng khi đọc.

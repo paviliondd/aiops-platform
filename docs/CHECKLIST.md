@@ -379,3 +379,10 @@ Report: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Không nghiệm thu toàn bộ
 - [x] Runbook pgvector optional + lexical fingerprint/vector, Admin consent qua approval riêng, source healthy/no rollback, TTL/CAS/disable/delete, context-strict suggestions không auto-run; test memory/Postgres vector thật.
 - [ ] Runbook feedback từ lần tái sử dụng, chỉnh sửa action có kiểm chứng và bật extension trên VPS sau backup/restore phù hợp. Chưa tick toàn bộ 3.2.
 - [ ] LLM thật và semantic injection eval vẫn cần provider key; executor VPS vẫn tắt. Không tick toàn bộ GĐ2.
+
+### Runbook tái sử dụng và quản trị revision
+
+- [x] Tái sử dụng qua fresh server preview + approval mới; binding origin và thống kê success/failure/unknown từ execution thật, không tự khai feedback.
+- [x] Thay phương án bằng source execution mới đã healthy, cùng context; CAS chặn cập nhật stale. Disable/delete/Admin read được kiểm thử.
+- [x] Khóa thêm workload UID và immutable image digest: mutable tag thiếu digest không được gợi ý; Pod recreation cùng owner có thể match, workload recreated phải RCA lại.
+- [ ] Nghiệm thu Memory trên VPS sau extension/flag và SSO; không dùng image pgvector có sẵn thay bằng chứng feature đã bật.

@@ -4,6 +4,7 @@ from datetime import datetime,timedelta,timezone
 from types import SimpleNamespace
 import pytest
 from app.runbooks import RunbookService,MemoryRunbooks,PostgresRunbooks,signature
+from aiops_actions import content_hash
 from app.clusters import ClusterError
 from app import db
 from .test_execution import svc,execution_store,ACTION,OP,AP,FakeSandbox
@@ -13,7 +14,7 @@ from .conftest import TEST_DB_URL
 ADMIN=SimpleNamespace(username='owner',role='admin',sub='op-sub')
 ROW={'id':'incident','fingerprint':'runbook-test','cluster_id':'local','namespace':'shop','signals':['OOMKilled'],'evidence':{
     'owner':{'status':'available','workload':{'kind':'Deployment','name':'web','uid':'uid-web'}},
-    'pod':{'spec':{'containers':[{'name':'web','image':'nginx:1.27'}]}},'logs':{'web':'allocation failed error 137'}}}
+    'pod':{'spec':{'containers':[{'name':'web','image':'nginx:1.27'}]},'status':{'containerStatuses':[{'name':'web','imageID':'docker-pullable://nginx@sha256:'+'a'*64}]}},'logs':{'web':'allocation failed error 137'}}}
 
 @pytest.fixture
 def runbooks(svc,incident_store,backend):
@@ -110,3 +111,58 @@ def test_runbook_api_requires_admin_and_disabled_is_explicit():
     assert client.post('/api/runbooks/proposals',json=body).status_code==401
     assert client.post('/api/runbooks/proposals',json=body,headers=bearer(make_token(['operator']))).status_code==403
     assert client.post('/api/runbooks/proposals',json=body,headers=bearer(make_token(['admin']))).status_code==503
+
+
+def test_reuse_has_fresh_preview_approval_and_feedback_comes_from_execution(runbooks):
+    service,source=runbooks;row,a=save(runbooks)
+    reuse=service.reuse(row['id'],ROW,OP)
+    assert reuse.status=='pending' and reuse.id!=source
+    assert reuse.doc()['binding']['runbook_origin']=={'id':row['id'],'revision':1,'context_hash':content_hash(row['context'])}
+    with pytest.raises(Exception):service.execution.execute(reuse.id,reuse.action_hash,AP)
+    service.execution.approvals.approve(reuse.id,user=AP.username,role=AP.role)
+    outcome=service.execution.execute(reuse.id,reuse.action_hash,AP)
+    assert service.suggestions(ROW,OP)[0]['unknown_count']==1
+    outcome['recovery']={'verdict':'healthy'};service.execution.store.save(reuse.id,outcome)
+    assert service.suggestions(ROW,OP)[0]['success_count']==2
+    outcome['rollback']={'state':'succeeded'};service.execution.store.save(reuse.id,outcome)
+    found=service.suggestions(ROW,OP)[0]
+    assert found['success_count']==1 and found['failure_count']==1 and found['unknown_count']==0
+    assert service.suggestions(ROW,OP)[0]['failure_count']==1  # Reads never increment counters.
+
+
+def test_admin_can_replace_action_only_with_new_verified_success_same_context(runbooks):
+    service,source=runbooks;row,a=save(runbooks)
+    action={**ACTION,'replicas':3}
+    verified=service.execution.propose('local',action,OP,incident_id='incident');service.execution.approvals.approve(verified.id,user=AP.username,role=AP.role)
+    result=service.execution.execute(verified.id,verified.action_hash,AP);result['recovery']={'verdict':'healthy'};service.execution.store.save(verified.id,result)
+    replacement=service.propose(verified.id,ADMIN,'replace',row['id'])
+    service.execution.approvals.approve(replacement.id,user=AP.username,role=AP.role)
+    replaced=service.execute(replacement.id,replacement.action_hash,ADMIN)
+    assert replaced['actions'][0]['replicas']==3 and replaced['revision']==2
+    assert service.get(row['id'],ADMIN)['source_execution']==verified.id
+
+
+def test_mutable_image_tag_without_digest_is_not_reused(runbooks):
+    service,source=runbooks;save(runbooks);row=copy.deepcopy(ROW)
+    row['evidence']['pod']['status']={}
+    with pytest.raises(ClusterError) as error:service.suggestions(row,OP)
+    assert error.value.code=='runbook_image_digest_required'
+    row=copy.deepcopy(ROW);row['evidence']['pod']['status']['containerStatuses'][0]['imageID']='docker-pullable://nginx@sha256:'+'b'*64
+    assert service.suggestions(row,OP)==[]
+
+
+def test_recreated_workload_and_disabled_runbook_cannot_create_reuse_proposal(runbooks):
+    service,source=runbooks;row,a=save(runbooks)
+    changed=copy.deepcopy(ROW);changed['evidence']['owner']['workload']['uid']='different-workload'
+    with pytest.raises(ClusterError):service.reuse(row['id'],changed,OP)
+    disabled=service.propose(source,ADMIN,'disable',row['id']);service.execution.approvals.approve(disabled.id,user=AP.username,role=AP.role);service.execute(disabled.id,disabled.action_hash,ADMIN)
+    with pytest.raises(ClusterError):service.reuse(row['id'],ROW,OP)
+
+
+def test_management_compare_and_swap_rejects_stale_approved_update(runbooks):
+    service,source=runbooks;row,a=save(runbooks)
+    first=service.propose(source,ADMIN,'renew',row['id'],7);second=service.propose(source,ADMIN,'renew',row['id'],14)
+    for proposal in (first,second):service.execution.approvals.approve(proposal.id,user=AP.username,role=AP.role)
+    service.execute(first.id,first.action_hash,ADMIN)
+    with pytest.raises(ClusterError):service.execute(second.id,second.action_hash,ADMIN)
+    assert service.get(row['id'],ADMIN)['revision']==2

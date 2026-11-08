@@ -97,3 +97,13 @@ Build/import smoke/load/rollout đạt, 8 Deployment ready, 2 PVC Bound, HTTPS/r
 ### Bổ sung QA sau đăng nhập — 08/11/2026
 
 Phiên admin do chủ dự án đăng nhập: Explorer inventory/detail/relationships/revisions, incident Timeline/Evidence/RCA, Approvals và audit verify đạt. Restart UI ẩn replicas và fail closed với `execution_not_configured` khi thử preview; không có approval/mutation mới. Audit 35 entries hợp lệ. Incidents mobile 390px không tràn ngang; chưa QA mọi màn hình/mobile/role. Ghi chú handoff tại `/root/aiops-access.txt` đã cập nhật, giữ 0600 và không ghi mật khẩu mới. Xem REPORT-RESTART.md và validation/restart/summary.json.
+
+## Release 0d0cb9b — Temporal/GitOps/Runbook
+
+API, collector và Web đều image `0d0cb9b` (Git commit trên branch `codex/phase2-3-20261108`), `/opt/aiops/current` → `/opt/aiops/releases/0d0cb9b`; source archive SHA256 `4d15b20d793db18830f270c227b9e32df7c7c6c5f9b733014a4b5db1502d87da`. Build, import smoke, image load và rollout đạt; 8/8 Deployment Ready/2 PVC Bound. Readiness nội bộ kiểm postgres/redis/opa true; HTTPS Runbooks 200; anonymous GitOps/Runbooks 401; reader 1 Pod. Telegram vẫn bật, LLM/executor chưa cấu hình, GitOps targets rỗng và Runbooks flag false.
+
+Cấu hình bổ sung PUBLIC_URL, GITOPS_TARGETS=[], RUNBOOKS_ENABLED=false. Không đổi Secret người dùng, mật khẩu SSO, DB image/PVC hoặc RBAC. PostgreSQL hiện có image pgvector nhưng database chưa cài vector extension; không suy ra đã bật Memory từ image.
+
+Backup hai database `/var/backups/aiops/0d0cb9b/{aiops,keycloak}.dump` mode 0600. Đã restore thật vào hai database tạm tên riêng, kiểm 6/101 public tables và audit_log hiện hữu, rồi xóa đúng DB tạm; DB gốc giữ nguyên. Chưa offsite/encrypted backup hoặc reboot nghiệm thu. Audit release/restore được append actor deployment-admin, 53 entries valid.
+
+Rollback: cấu hình trước ở `/opt/aiops/releases/0d0cb9b/deployments-before.yaml` và `api-config-before.yaml`. Quay image API/collector về `82c3094`, Web về `fec34b1` bằng set image, kiểm rollout/readiness rồi đổi current symlink; không apply toàn bộ dump chứa spec/status cũ hoặc xóa PVC. UI authenticated QA bản mới đang chờ chủ tài khoản đăng nhập lại; SSO cũ đã hết phiên, không reset mật khẩu để kiểm thử.

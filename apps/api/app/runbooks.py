@@ -25,13 +25,20 @@ def signature(incident):
     evidence=incident['evidence'];owner=evidence.get('owner',{})
     if owner.get('status')!='available':raise ClusterError('runbook_owner_required',409)
     workload=owner['workload']
+    if not workload.get('uid'):raise ClusterError('runbook_owner_required',409)
     images=sorted(c.get('image','') for c in evidence.get('pod',{}).get('spec',{}).get('containers',[]))
     if not images or not all(images):raise ClusterError('runbook_images_required',409)
+    statuses={c.get('name'):c.get('imageID') for c in evidence.get('pod',{}).get('status',{}).get('containerStatuses',[])}
+    versions=[]
+    for container in evidence['pod']['spec']['containers']:
+        image=container['image'];version=image if '@sha256:' in image else statuses.get(container['name'])
+        if not isinstance(version,str) or not re.search(r'sha256:[0-9a-f]{64}$',version):raise ClusterError('runbook_image_digest_required',409)
+        versions.append(container['name']+':'+version)
     logs=scrub_text(json.dumps(evidence.get('logs',{}),sort_keys=True))[:20000].lower()
     # Normalize transient numbers/UUIDs, while exact image/scope guards remain separate.
     normalized=re.sub(r'\b[0-9a-f]{8}-[0-9a-f-]{27,}\b','<id>',logs)
-    context={'cluster_id':incident['cluster_id'],'namespace':incident['namespace'],'kind':workload['kind'],'name':workload['name'],
-             'signals':sorted(incident['signals']),'images':images,'pattern_hash':content_hash(normalized)}
+    context={'cluster_id':incident['cluster_id'],'namespace':incident['namespace'],'kind':workload['kind'],'name':workload['name'],'workload_uid':workload['uid'],
+             'signals':sorted(incident['signals']),'images':images,'image_versions':sorted(versions),'pattern_hash':content_hash(normalized)}
     vector=[0.0]*64
     for token in re.findall(r'[a-z_]{2,40}',normalized+' '+str(context['signals'])):
         digest=hashlib.sha256(token.encode()).digest();vector[int.from_bytes(digest[:2],'big')%64]+=1 if digest[2]&1 else -1
@@ -94,15 +101,17 @@ class RunbookService:
         return a,cfg,context,vector,row
     def propose(self,source_id,user,operation='save',runbook_id=None,ttl_days=30):
         if user.role!='admin':raise ClusterError('role_forbidden',403)
-        if operation not in ('save','renew','disable','delete') or type(ttl_days) is not int or not 1<=ttl_days<=90:raise ClusterError('invalid_runbook_operation',422)
+        if operation not in ('save','replace','renew','disable','delete') or type(ttl_days) is not int or not 1<=ttl_days<=90:raise ClusterError('invalid_runbook_operation',422)
         source,cfg,context,vector,row=self.source(source_id,user,operation not in ('disable','delete'))
         key=runbook_id or source_id
         try:
             if str(uuid.UUID(key))!=key:raise ValueError()
         except (ValueError,TypeError,AttributeError):raise ClusterError('invalid_runbook_id',422) from None
         old=self.store.get(key)
-        if (operation=='save' and old) or (operation!='save' and (not old or old.get('deleted') or old['source_execution']!=source_id)):raise ClusterError('runbook_revision_conflict',409)
+        if (operation=='save' and old) or (operation!='save' and (not old or old.get('deleted') or (operation!='replace' and old['source_execution']!=source_id))):raise ClusterError('runbook_revision_conflict',409)
+        if old and old['context']!=context:raise ClusterError('runbook_context_mismatch',409)
         document={'id':key,'revision':(old or {}).get('revision',0)+1,'context':context,'source_execution':source_id,
+                  'source_incident':source.doc()['binding']['incident_id'],
                   'actions':source.doc()['actions'],'expires_at':(now()+timedelta(days=ttl_days)).isoformat(),
                   'enabled':operation not in ('disable','delete'),'deleted':operation=='delete','success_count':1,'failure_count':0}
         if operation=='delete':document['actions']=[]
@@ -133,6 +142,27 @@ class RunbookService:
                 # Source may have been rolled back after storage. Never suggest stale success.
                 try:self.source(row['source_execution'],user)
                 except Exception:continue
-                result.append({**row,'requires_new_proposal_and_approval':True,'differences':[], 'matching':'exact context and normalized log pattern; lexical vector ranking'})
+                counts=self.execution.store.runbook_counts(row['id'],row['revision'])
+                result.append({**row,'success_count':1+counts['success'],'failure_count':counts['failure'],'unknown_count':counts['total']-counts['success']-counts['failure'],
+                    'requires_new_proposal_and_approval':True,'differences':([] if incident['id']==row['source_incident'] else [{'field':'incident_id','before':row['source_incident'],'after':incident['id']}]), 'matching':'exact context and normalized log pattern; lexical vector ranking'})
         self.execution.audit.record(user.username,'runbook.suggestions_read',incident['id'],{'count':len(result)})
         return result
+
+    def reuse(self,key,incident,user):
+        if user.role not in ('operator','approver','admin'):raise ClusterError('role_forbidden',403)
+        candidates=[r for r in self.suggestions(incident,user) if r['id']==key]
+        if len(candidates)!=1:raise ClusterError('runbook_not_applicable',409)
+        row=candidates[0]
+        if len(row['actions'])!=1:raise ClusterError('runbook_single_action_required',409)
+        # A fresh Kubernetes preview binds live UID/spec/config; no execution here.
+        return self.execution.propose(incident['cluster_id'],row['actions'][0],user,incident_id=incident['id'],
+            runbook_origin={'id':key,'revision':row['revision'],'context_hash':content_hash(row['context'])})
+
+    def get(self,key,user):
+        if user.role!='admin':raise ClusterError('role_forbidden',403)
+        row=self.store.get(key)
+        if not row:raise ClusterError('runbook_not_found',404)
+        cfg=self.execution.registry.get(row['context']['cluster_id'],user)
+        if row['context']['namespace'] not in cfg.namespaces:raise ClusterError('namespace_forbidden',403)
+        self.execution.audit.record(user.username,'runbook.read',key,{'revision':row['revision']})
+        return row

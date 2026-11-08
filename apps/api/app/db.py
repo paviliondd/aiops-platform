@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS executions (
     approval_id TEXT PRIMARY KEY REFERENCES approvals(id),
     document JSONB NOT NULL
 );
+CREATE INDEX IF NOT EXISTS executions_runbook_origin_idx
+ON executions ((document->'runbook_origin'->>'id'), (document->'runbook_origin'->>'revision'));
 
 CREATE TABLE IF NOT EXISTS incidents (
     id TEXT PRIMARY KEY,

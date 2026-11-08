@@ -39,3 +39,7 @@ Checkpoint: [REPORT-RESTART.md](REPORT-RESTART.md). Restart Deployment có sandb
 ## GĐ2/GĐ3 tiếp nối — 08/11/2026
 
 Checkpoint mới: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Đã có explicit Deployment undo, restart rolling controllers ở API, safe preview projection, inverse resource có giới hạn, Post-mortem, Groq provider và Telegram/email opt-in. Còn nhiều DoD GĐ2/GĐ3 chưa nghiệm thu; xem ma trận. Cấu hình cluster mới ở [CONNECT-NEW-K8S-CLUSTER.md](CONNECT-NEW-K8S-CLUSTER.md), integrations ở [CONFIGURE-INTEGRATIONS.md](CONFIGURE-INTEGRATIONS.md). Không bật notify/LLM chỉ vì adapter đã code; key/target do chủ tài khoản cấp trong Secret runtime.
+
+## Temporal/GitOps/Runbook — checkpoint tiếp nối
+
+Source `0d0cb9b` trên nhánh `codex/phase2-3-20261108`: rollback approval gắn sau forward, Temporal 180s + TLS Prometheus thật trong lab; owner UID correlation cho RCA/metrics; GitOps PR runtime JSON allowlist và Runbook Memory pgvector optional có approval Admin riêng. Xem checkpoint mới nhất cuối REPORT-PHASE2-3.md và CONFIGURE-INTEGRATIONS.md; các đoạn trước là lịch sử. Không coi GitOps live/LLM/executor VPS đã bật. Runbook vector là lexical hashing, feedback tái sử dụng/chỉnh action chưa có; chưa tick toàn bộ GĐ2/GĐ3.
