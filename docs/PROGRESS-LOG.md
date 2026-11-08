@@ -57,3 +57,9 @@ API/collector/Web build/load/rollout đạt; 8 ready/2 PVC Bound, internal readi
 Theo yêu cầu chủ tài khoản, reset riêng aiops-admin và cập nhật /root/aiops-access.txt 0600; login thật bằng mật khẩu mới đạt. Credential admin cũ không hợp lệ nên dùng bootstrap-admin service recovery chính thức, dừng SSO ngắn hạn và khởi động lại; đã xóa client/service user/Job/Secret/file credential tạm. Không đổi platform-admin. Tài liệu RECOVER-ACCESS.md bổ sung, không có bí mật trong artifacts.
 
 Browser authenticated kiểm GitOps disabled khi thiếu target, Memory admin/storage error-state, Alerts channel/outbox/counts thật; 3 trang 390px không tràn ngang, ảnh đã lưu. Chưa tick toàn bộ phase; checkpoint cuối REPORT-PHASE2-3.md liệt kê các phần còn thiếu và phụ thuộc cấu hình người dùng cung cấp sau.
+
+## 08/11/2026 — Mở rộng chức năng theo dashboard tham chiếu
+
+Chủ dự án cung cấp ảnh FinOps và yêu cầu chức năng tương tự, không cần cùng giao diện. Thêm PRODUCT-CAPABILITIES.md: ma trận toàn bộ menu, phạm vi thấy/suy ra, yêu cầu nguồn dữ liệu/ACL/approval và thứ tự Now → AWS read-only/FinOps → ownership/changes/savings → chat/learning. Đây là mở rộng scope mới, không tick thay các DoD GĐ2/GĐ3 còn thiếu.
+
+Lát cắt R1: `/now` dùng inventory và incident APIs thật, scope chọn rõ ràng, counts observed là trạng thái collector đã lưu, không đồng nghĩa open/resolved/SLO. Hiển thị partial/error/unknown thay 0, top incidents/workloads có link điều tra, export chỉ projection metadata. Không backend mutation, cloud calls hoặc LLM calls. Chống request đến muộn trả vào scope mới. Build/browser validation ghi checkpoint tiếp theo.

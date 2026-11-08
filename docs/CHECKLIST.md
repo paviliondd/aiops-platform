@@ -399,3 +399,14 @@ Report: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Không nghiệm thu toàn bộ
 - [x] Reset riêng aiops-admin, cập nhật /root/aiops-access.txt 0600 và đăng nhập SSO PKCE thật; không đưa password vào artifacts.
 - [x] Recovery chính thức Keycloak bằng service client tạm khi credential admin cũ không hợp lệ; cleanup client/service user/Job/Secret và credential tạm; tài khoản platform-admin giữ nguyên.
 - [x] Authenticated GitOps/Runbooks/Alerts desktop và 390px, không horizontal overflow, screenshot và báo cáo cập nhật.
+
+## Mở rộng theo dashboard tham chiếu — 08/11/2026
+
+Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao chép giao diện. Thiết kế/nguồn dữ liệu/gates: PRODUCT-CAPABILITIES.md.
+
+- [x] Đối chiếu các nhóm Respond/Kubernetes/AWS/FinOps/Learning/AI/Enterprise với nền hiện tại; phân biệt tính năng thấy trong ảnh và backend chưa thể biết.
+- [x] Code trang Now tổng hợp API thật theo cluster/namespace; partial/unknown, không data mẫu, bounded recent incidents, export metadata và chống response cũ lẫn scope.
+- [ ] Browser/live rollout Now; không dùng Web build thay kiểm chứng tương tác thật.
+- [ ] Cloud account registry/ACL + AWS read-only inventory/cost source; cần identity/account hợp lệ, không lấy root VPS làm cloud credential.
+- [ ] FinOps totals/delta/details/export, waterfall reconcile, forecast/budget và savings evidence.
+- [ ] Read-only investigation chat, Decisions/Analyses và learning shadow/detect sau eval.

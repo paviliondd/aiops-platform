@@ -47,3 +47,7 @@ Source `0d0cb9b` trên nhánh `codex/phase2-3-20261108`: rollback approval gắn
 ## Checkpoint cuối: 5036269
 
 Đọc phần cuối REPORT-PHASE2-3.md/REPORT-VPS-DEPLOYMENT.md. Runbook đã có reuse/feedback/replace/UID+digest guards và được bật storage VPS; durable notification outbox + Alerts UI đã rollout, Telegram bật/queue trống. 757 Postgres, 602 memory, 31 OPA, Web build 15 routes. Owner-requested password reset đã xong, SSO/browser QA 3 màn hình + mobile đạt, recovery transient đã dọn; RECOVER-ACCESS.md chỉ dẫn vận hành không chứa credentials. API/collector/Web 5036269, audit 61 valid. Không coi phase đã hoàn tất hoặc có live LLM/GitOps/executor/outbox provider send. Các số/giới hạn ở checkpoint trước là lịch sử.
+
+## Mở rộng theo ảnh dashboard mới
+
+Yêu cầu mới 08/11: phát triển tính năng tương tự Respond/Kubernetes/AWS/FinOps/Learning/AI; xem PRODUCT-CAPABILITIES.md trước khi thêm connector hoặc sidebar. `/now` là lát cắt tổng quan API thật, không thay Explorer/incident workflows. AWS/chi phí/chat chưa có nguồn/runtime nên không được dùng dữ liệu mẫu để tuyên bố chức năng đã chạy. Hướng cá nhân trước đây được mở rộng opt-in cloud theo yêu cầu mới, không tự thêm billing/multi-tenant.

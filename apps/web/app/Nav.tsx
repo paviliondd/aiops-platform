@@ -3,7 +3,7 @@ import { usePathname } from "next/navigation";
 import { useMe } from "../lib/useMe";
 
 const groups = [
-  { label: "Quan sát", links: [["/explorer", "Explorer"], ["/incidents", "Incidents"], ["/clusters", "Clusters & logs"]] },
+  { label: "Quan sát", links: [["/now", "Now"], ["/explorer", "Explorer"], ["/incidents", "Incidents"], ["/clusters", "Clusters & logs"]] },
   { label: "Kiểm soát", links: [["/approvals", "Approvals"], ["/gitops", "GitOps PR"], ["/runbooks", "Runbooks"], ["/alerts", "Alerts & on-call"], ["/audit", "Audit"], ["/tools", "Secret scrubber"], ["/llm", "AI gateway"]] },
 ];
 

@@ -9,3 +9,14 @@
 @media(max-width:1100px){.ops-nav{gap:10px 24px}.ops-nav-caption{display:none}.ops-nav-links a{padding:14px 9px}}
 @media(max-width:700px){.ops-masthead{padding:20px}.ops-nav{padding:0 12px 8px;gap:0}.ops-nav-group{width:100%}.ops-nav-links{width:100%;gap:0}.ops-nav-links a{flex-grow:1;justify-content:center;font-size:11px;padding:12px 8px}.ops-connection{margin:0 8px;min-height:40px;padding:10px 0;border:0}.ops-identity{max-width:55%}.ops-workspace{padding:28px 20px}.connection-grid{grid-template-columns:1fr;gap:0}.connection-destinations{grid-template-columns:1fr;gap:12px;margin-top:24px}.connection-health{padding:20px}.ops-preview{white-space:normal;line-height:1.6}.ops-panel{padding:20px}.ops-queue,.explorer-list{padding:0}.ops-stats section{padding:18px}.ops-heading h1{font-size:30px;line-height:1.25}.ops-eyebrow{line-height:1.7}.ops-filters>*{max-width:100%}.ops-tabs{column-gap:16px}.ops-tabs button{min-height:44px}}
 @media(prefers-reduced-motion:no-preference){.ops-nav-links a,.ops-connection,.connection-destinations>a,.ops-button{transition:background-color .15s,border-color .15s,color .15s}}
+
+/* Live operations overview: bounded projections, responsive at narrow widths. */
+.now-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:24px}
+.now-metric{padding:20px;border:1px solid var(--ops-border,#29333e);border-radius:10px;background:#141e23;min-width:0}
+.now-metric strong{display:block;font-size:36px;margin:12px 0;font-variant-numeric:tabular-nums}
+.now-metric small{color:#9eafb5}
+.now-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.now-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid #29333e;overflow-wrap:anywhere}
+.now-row p{font-size:13px;color:#9eafb5;margin:8px 0}.now-row a{flex-shrink:0;font-size:13px}
+@media(max-width:850px){.now-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.now-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:460px){.now-metrics{grid-template-columns:minmax(0,1fr)}.now-row{align-items:flex-start;flex-direction:column}}
