@@ -1,0 +1,36 @@
+{
+  "cluster": "aiops-phase2",
+  "namespace": "aiops-lab",
+  "signals": {
+    "FailedScheduling": {
+      "incident_created": true,
+      "from_observed_seconds": 0.0
+    },
+    "CreateContainerConfigError": {
+      "incident_created": true,
+      "from_observed_seconds": 0.001
+    },
+    "CrashLoopBackOff": {
+      "incident_created": true,
+      "from_observed_seconds": 0
+    },
+    "OOMKilled": {
+      "incident_created": true,
+      "from_observed_seconds": 0
+    },
+    "ImagePullBackOff": {
+      "incident_created": true,
+      "from_observed_seconds": 0
+    },
+    "Evicted": {
+      "incident_created": true,
+      "from_observed_seconds": 0
+    }
+  },
+  "elapsed_seconds": 64.1,
+  "secret_fixture_absent": true,
+  "audit_valid": true,
+  "collector": "independent watcher process, 5s poll",
+  "latency_note": "Delta from first harness observation, sampled every 5s; zero means watcher detected before the harness. Not an exact SLO.",
+  "scope": "dedicated bounded lab Pods; no real application traffic"
+}

@@ -24,7 +24,7 @@ def test_metrics_good_and_bad(tmp_path):
 def test_recovery_needs_both_rollout_and_metrics(tmp_path):
     cfg=config(tmp_path)
     current=copy.deepcopy(CURRENT);current['metadata']['generation']=2
-    current['status']={'observedGeneration':2,'availableReplicas':1}
+    current['status']={'observedGeneration':2,'availableReplicas':1,'readyReplicas':1,'updatedReplicas':1,'replicas':1}
     assert recovery_verdict(current,{'status':'unavailable'},cfg)=='unknown'
     good={'status':'available','error_rate':0.01,'latency_seconds':0.1}
     assert recovery_verdict(current,good,cfg)=='healthy'
@@ -35,9 +35,9 @@ def test_recovery_needs_both_rollout_and_metrics(tmp_path):
 
 def test_watchdog_no_implicit_rollback(svc):
     a=approve(svc);svc.execute(a.id,a.action_hash,AP)
-    # No metrics and no availableReplicas => degraded, but only records verdict.
+    # Missing generation/metrics is unknown; it never grants rollback authority.
     result=verify_execution(svc,a.id)
-    assert result['recovery']['verdict']=='degraded'
+    assert result['recovery']['verdict']=='unknown'
     assert len(svc.sandbox_factory.calls)==1
 
 
@@ -105,3 +105,14 @@ def test_rollback_requires_successful_forward_execution(svc):
     rollback=approve(svc,{**ACTION,'replicas':1})
     with pytest.raises(ClusterError) as error:approved_rollback(svc,forward.id,rollback.id,AP)
     assert error.value.code=='forward_execution_required'
+
+
+@pytest.mark.parametrize('change',[{'replicas':2},{'updatedReplicas':0},{'readyReplicas':0},{'observedGeneration':1}, {'conditions':[{'type':'Progressing','status':'False'}]}])
+def test_old_available_pods_cannot_mask_failed_new_rollout(tmp_path,change):
+    cfg=config(tmp_path);current=copy.deepcopy(CURRENT);current['metadata']['generation']=2
+    current['status']={'observedGeneration':2,'availableReplicas':1,'readyReplicas':1,'updatedReplicas':1,'replicas':1,**change}
+    assert recovery_verdict(current,{'status':'available','error_rate':0.01,'latency_seconds':0.1},cfg)=='degraded'
+
+
+def test_missing_generation_never_healthy(tmp_path):
+    assert recovery_verdict(copy.deepcopy(CURRENT),{'status':'available','error_rate':0.01,'latency_seconds':0.1},config(tmp_path))=='unknown'

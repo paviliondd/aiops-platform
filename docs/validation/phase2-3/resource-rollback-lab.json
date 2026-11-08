@@ -1,0 +1,1 @@
+{"cluster": "aiops-phase2", "namespace": "aiops-lab", "forward_resource_patch": "succeeded", "approved_inverse": "succeeded", "old_values_exact": true, "replay_denied": true, "baseline_template_restored": true, "rollout_ready": true, "audit_valid": true, "scope": "direct approved rollback integration; not automatic Temporal/Prometheus acceptance"}

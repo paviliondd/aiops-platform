@@ -1,11 +1,11 @@
 {
   "date": "2026-11-08",
   "postgres": {
-    "passed": 639,
+    "passed": 650,
     "skipped": 14
   },
   "memory": {
-    "passed": 529,
+    "passed": 540,
     "skipped": 124
   },
   "opa": 31,
@@ -25,9 +25,74 @@
     "audit": "valid"
   },
   "onboarding_server_dry_run": "passed no mutations",
-  "external_notifications_sent": false,
+  "external_notifications_sent": true,
   "live_llm_called": false,
-  "vps_rollout": "pending",
+  "vps_rollout": {
+    "api": "aiops-api:fec34b1",
+    "web": "aiops-web:fec34b1",
+    "collector": "aiops-api:fec34b1",
+    "ready_deployments": 8,
+    "pvcs_bound": 2,
+    "https": 200,
+    "anonymous_integrations": 401,
+    "postmortem_download": true,
+    "read_only_ui": true,
+    "execution_enabled": false,
+    "llm_enabled": false,
+    "telegram_enabled": true,
+    "telegram_test": "sent",
+    "email_enabled": false,
+    "audit_valid": true,
+    "audit_entries": 50
+  },
   "phase2_acceptance": "incomplete",
-  "phase3_acceptance": "incomplete"
+  "phase3_acceptance": "incomplete",
+  "chaos_lab": {
+    "cluster": "aiops-phase2",
+    "namespace": "aiops-lab",
+    "signals": {
+      "FailedScheduling": {
+        "incident_created": true,
+        "from_observed_seconds": 0.0
+      },
+      "CreateContainerConfigError": {
+        "incident_created": true,
+        "from_observed_seconds": 0.001
+      },
+      "CrashLoopBackOff": {
+        "incident_created": true,
+        "from_observed_seconds": 0
+      },
+      "OOMKilled": {
+        "incident_created": true,
+        "from_observed_seconds": 0
+      },
+      "ImagePullBackOff": {
+        "incident_created": true,
+        "from_observed_seconds": 0
+      },
+      "Evicted": {
+        "incident_created": true,
+        "from_observed_seconds": 0
+      }
+    },
+    "elapsed_seconds": 64.1,
+    "secret_fixture_absent": true,
+    "audit_valid": true,
+    "collector": "independent watcher process, 5s poll",
+    "latency_note": "Delta from first harness observation, sampled every 5s; zero means watcher detected before the harness. Not an exact SLO.",
+    "scope": "dedicated bounded lab Pods; no real application traffic"
+  },
+  "resource_rollback_lab": {
+    "cluster": "aiops-phase2",
+    "namespace": "aiops-lab",
+    "forward_resource_patch": "succeeded",
+    "approved_inverse": "succeeded",
+    "old_values_exact": true,
+    "replay_denied": true,
+    "baseline_template_restored": true,
+    "rollout_ready": true,
+    "audit_valid": true,
+    "scope": "direct approved rollback integration; not automatic Temporal/Prometheus acceptance"
+  }
 }

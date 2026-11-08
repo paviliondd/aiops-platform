@@ -97,8 +97,8 @@ Quy ước: mỗi mục = một lần vibe code. Làm xong chạy test, tick `[x
 
 - [x] **2.1 RBAC K8s tối thiểu** (`deploy/k8s-rbac`): ServiceAccount theo namespace được chỉ định; cấm xóa Namespace/PV, cấm đọc Secret.
   - DoD: test bằng `kubectl auth can-i` cho từng quyền.
-- [ ] **2.2 Event Watcher.** Theo dõi `CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, `Evicted`, `CreateContainerConfigError`, `FailedScheduling`.
-  - DoD: tạo Pod lỗi thử nghiệm thì sinh incident trong DB trong vòng vài giây.
+- [x] **2.2 Event Watcher.** Theo dõi `CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, `Evicted`, `CreateContainerConfigError`, `FailedScheduling`.
+  - DoD lab 08/11: sáu loại lỗi thật tạo incident qua watcher process độc lập polling 5s, evidence scrubbed và cleanup đạt. Latency lấy mẫu 5s; chưa là SLO production. Xem validation/phase2-3/chaos-lab.json.
 - [ ] **2.3 Gom ngữ cảnh.** Logs + Events + manifest YAML + metrics Prometheus, tất cả qua scrubber.
   - DoD: gói ngữ cảnh không chứa bí mật; có giới hạn kích thước.
 - [x] **2.4 Dedup & chấm điểm sự cố.** Gộp cảnh báo trùng, xếp mức độ; không gọi LLM lặp lại cho cùng một sự cố.
@@ -360,3 +360,12 @@ Report: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Không nghiệm thu toàn bộ
 - [x] Hướng dẫn cluster mới và LLM/GitHub/Telegram/email/on-call: CONNECT-NEW-K8S-CLUSTER.md, CONFIGURE-INTEGRATIONS.md.
 - [ ] GĐ2 còn: metrics/chaos/LLM eval/Temporal undo/Argo-Flux thật, full snapshot/resource rollback và executor VPS.
 - [ ] GĐ3 còn: GitOps PR runtime + path/content approval, pgvector Runbook Memory, notification outbox/retry/ack và voice escalation.
+
+
+### Bổ sung sau rollout fec34b1
+
+- [x] Watcher độc lập nhận đủ 6 lỗi thật trên kind; không có sentinel env secret trong evidence; cleanup đạt.
+- [x] Resource patch/inverse có approval riêng chạy thật qua sandbox, replay bị chặn, restore baseline bằng revision đạt.
+- [x] Browser tải post-mortem Markdown trên VPS; Undo/read-only disabled preview đạt.
+- [x] Telegram nhận đúng chat bằng setup challenge; test gửi thành công, enable riêng kênh này, audit hợp lệ. Email/Groq chưa có credentials; voice/GitOps PR vẫn tắt.
+- [x] Watchdog test từ chối false healthy khi Pod cũ còn ready nhưng rollout mới chưa xong; chưa nghiệm thu full automatic Temporal/Prometheus.

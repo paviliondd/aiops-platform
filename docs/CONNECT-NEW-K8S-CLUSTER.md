@@ -159,3 +159,10 @@ Incident có thể xuất post-mortem Markdown (bản nháp). Liên kết propos
 - Giữ log tiến độ và audit runtime riêng. Ghi rõ image tag/digest, source SHA, ngày, test đã chạy và phạm vi chưa kiểm.
 - Muốn thu hồi: bỏ entry/subject trong registry, rollout API/collector/worker, thu hồi RoleBinding/token issuer của đúng cluster. Giữ incident/audit lịch sử theo chính sách, không DELETE audit.
 - Không tự xóa namespace, PVC hoặc user khi chỉ muốn ngắt connector.
+
+
+## Script nghiệm thu lab riêng
+
+`verify_chaos_lab.py` dùng context `kind-aiops-phase2`, namespace duy nhất `aiops-lab`, server localhost và environment dev; từ chối remote/production/scope rộng. Preload image chính thức `python:3.12-alpine` vào node trước chạy. Script tạo sáu Pod nonce có CPU/memory/ephemeral-storage giới hạn, chạy watcher process độc lập với notifications/LLM tắt, ghi incident vào DB lab và cleanup. Không chỉnh script để nhắm production; với cluster mới cần lab/namespace/harness được review riêng.
+
+Eviction dùng giới hạn ephemeral storage của riêng Pod (không node pressure). Kết quả đo lấy mẫu 5s, không phải benchmark MTTR hoặc SLO. Script resource rollback dùng `verify_resource_rollback_lab.py`: các mutation đều qua proposal/approve/sandbox, cuối cùng restore baseline bằng approved revision; không retry mutation unknown.

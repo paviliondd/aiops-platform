@@ -41,10 +41,31 @@ def prometheus_values(cfg, namespace, name, transport=None):
 
 def recovery_verdict(workload,metrics,cfg):
     status=workload.get('status',{});spec=workload['spec'];meta=workload['metadata']
-    desired=spec.get('replicas',status.get('desiredNumberScheduled',1))
-    available=status.get('availableReplicas',status.get('numberAvailable',0))
-    observed=status.get('observedGeneration',0)>=meta.get('generation',0)
-    if not observed or available<desired:
+    generation, observed = meta.get('generation'), status.get('observedGeneration')
+    if type(generation) is not int or type(observed) is not int:
+        return 'unknown'
+    if observed < generation:
+        return 'degraded'
+    if workload.get('kind') == 'DaemonSet':
+        desired= status.get('desiredNumberScheduled')
+        counters=(status.get('numberAvailable',0),status.get('numberReady',0),status.get('updatedNumberScheduled',0))
+    else:
+        desired=spec.get('replicas',1)
+        counters=(status.get('availableReplicas',0),status.get('readyReplicas',0),status.get('updatedReplicas',0))
+        if status.get('replicas',0) != desired:
+            return 'degraded'
+        if workload.get('kind') == 'StatefulSet':
+            if not status.get('currentRevision') or not status.get('updateRevision'):
+                return 'unknown'
+            if status['currentRevision'] != status['updateRevision']:
+                return 'degraded'
+        if status.get('unavailableReplicas',0) != 0:
+            return 'degraded'
+    if type(desired) is not int or desired <= 0:
+        return 'unknown'
+    if any(type(value) is not int or value < desired for value in counters):
+        return 'degraded'
+    if any(c.get('type') == 'Progressing' and c.get('status') == 'False' for c in status.get('conditions',[])):
         return 'degraded'
     if metrics['status']!='available': return 'unknown'
     if metrics['error_rate']>cfg.max_error_rate or metrics['latency_seconds']>cfg.max_latency_seconds:

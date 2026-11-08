@@ -92,3 +92,10 @@ Có thể tích hợp hệ thống on-call hiện có qua adapter/webhook có ch
 Runtime repo đích: `paviliondd/aiops-platform` (cấu hình `GITOPS_REPOSITORY`, không hardcode token). Repo source và repo manifests có thể tách sau. Cần chọn base branch/path ứng dụng cụ thể trước khi viết YAML/Helm values; không chỉnh file tùy ý theo output AI. GitHub plugin được đề xuất cho review/push/PR trong môi trường phát triển nhưng chưa xác nhận đã kết nối; không coi đó là credential runtime trên VPS.
 
 Dùng GitHub App installation token giới hạn repo, Contents + Pull requests đúng nhu cầu; không dùng PAT toàn tài khoản. Luồng đích: dry-run patch repo → bind base commit/path/content hash/incident → người khác approve → nhánh `codex/...` → commit đúng hash → PR có RCA/link incident → chờ reviewer. Không force-push/main trực tiếp. Chưa có adapter runtime hoàn chỉnh cho luồng này; giữ `pr_execution_enabled=false`.
+
+
+## Checkpoint Telegram đã bật — 08/11/2026
+
+VPS đã dùng riêng Secret `aiops-telegram`, chỉ chứa token/chat ID, mount API/collector và bật riêng channel telegram. Numeric chat ID được xác minh bằng lệnh `/start` có challenge của chủ dự án. Không dùng bot username/ID làm người nhận; bot không tự gửi cảnh báo cho chính nó. Test vào private chat đã được Telegram trả sent. Email/Groq chưa bật, on-call voice/escalation chưa triển khai.
+
+Khi thay giá trị Secret/ConfigMap đang dùng bằng env/envFrom, phải rollout restart API/collector liên quan; cập nhật object không tự đổi env của Pod đang chạy. Không đưa raw token vào lệnh, Git hoặc request log. Muốn tắt, đặt NOTIFICATIONS_ENABLED=false rồi restart; giữ credentials/DB/history nếu không chủ đích thu hồi.

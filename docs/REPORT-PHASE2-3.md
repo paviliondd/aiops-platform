@@ -11,7 +11,7 @@
 | Preview | Chạy dry-run/diff thật; chỉ persist projection image/resources/replicas/hashes và typed action | `kubectl diff` apply semantics không diễn tả đủ JSON Patch deletion; template review đầy đủ qua kênh quản trị |
 | Recovery | Inverse resource CPU/memory về giá trị cũ đã tồn tại, approval riêng; forward phải succeeded | Chưa hỗ trợ xóa field, arbitrary restore, kiểm Prometheus/patch rollback thật |
 | Read-only UX | Public execution_configured; báo read-only, khóa preview khi thiếu tham chiếu; flag không phải readiness | Remote preview adapter/worker production, Temporal/executor VPS |
-| Watcher | Poll mặc định 5s, config 1–60s | Sáu ca chaos thật + latency dưới tải chưa đo |
+| Watcher | Poll mặc định 5s, config 1–60s | Sáu ca lab với watcher độc lập đã đạt; latency lấy mẫu 5s, chưa đo SLO dưới tải |
 | GitOps detection | Marker ở Pod template, Flux annotations | Argo/Flux thật và owner chain đầy đủ |
 | GĐ3.3 | Post-mortem Markdown draft, authenticated namespace ACL, audit; timeline/RCA/hash/action correlation | MTTR/resolved workflow chưa có nên xuất unknown; giới hạn 200 approval gần nhất |
 | GĐ3.4 | Telegram/email opt-in, first detection dedup, TLS, minimal payload, no raw errors | Credentials/đích nhận, live delivery, durable outbox/retry, inbound/approval, phone/on-call |
@@ -32,8 +32,8 @@
 
 ## Kiểm chứng
 
-- Full Postgres suite: **639 passed / 14 skipped**, database fixture riêng `aiops_test`, không chạy reset fixture vào DB vận hành.
-- Web build/TypeScript đạt. OPA **31/31**. Memory **529 passed / 124 skipped**; auth **3/3**.
+- Full Postgres suite: **650 passed / 14 skipped**, database fixture riêng `aiops_test`, không chạy reset fixture vào DB vận hành.
+- Web build/TypeScript đạt. OPA **31/31**. Memory **540 passed / 124 skipped**; auth **3/3**.
 - Kind `aiops-phase2`, namespace `aiops-lab`: script tạo restart fixture bằng approval riêng, rồi undo revision được giữ lại; server dry-run/diff/sandbox thật, chưa approve bị chặn, template khôi phục đúng, replicas giữ nguyên, rollout ready, replay bị chặn, audit hợp lệ. `validation/phase2-3/undo-lab.json`.
 - Generator onboarding **10 test** dương/âm; reader RBAC server dry-run trên kind đạt, không apply quyền mới. `scripts/render_cluster_onboarding.py` không kết nối cluster hoặc tạo credentials.
 - Groq/Telegram/SMTP tests dùng transport giả. Không tính đây là gọi model hoặc gửi alert thật.
@@ -46,3 +46,15 @@
 - VPS đã có file `/opt/aiops/shared/vps/integrations.env` quyền 0600, giữ nguyên nếu đã có; chưa đọc/in giá trị. Chủ tài khoản cần điền credentials trực tiếp rồi mới bật/tự kiểm thử.
 
 Các checkpoint cũ là lịch sử. Xem phần rollout bổ sung ở cuối báo cáo để biết bản nào thực sự chạy trên VPS.
+
+
+## Bổ sung nghiệm thu và rollout thật
+
+- Source ứng dụng `fec34b1` đã push nhánh `codex/phase2-3-20261108`. API/Web/collector build/load/rollout trên VPS đạt, 8/8 Deployment Ready và 2 PVC Bound. Source deployment lấy từ commit, bỏ ảnh QA khỏi archive build; archive SHA256 `e4946994e9c8eabf3eb455f349ebb98dbd15f26f7504364d9a6a34889559a6b0`. Shared secrets giữ nguyên, DB backup tại `/var/backups/aiops/fec34b1`, rollback deployment/config tại release này; chưa restore/offsite backup mới.
+- Browser SSO hiện có được tái xác thực bình thường, không đọc mật khẩu. Post-mortem tải thật thành Markdown 1897 bytes, không raw evidence và MTTR chưa xác định; ảnh `images/postmortem-vps.png`. UI Undo hiện revision đích, read-only notice và nút preview disabled khi executor chưa cấu hình.
+- Telegram: cấu hình ban đầu dùng username của chính bot làm đích. getChat phân giải ra ID bot và test gửi thất bại; không coi là delivery đạt. Đã tắt tạm, đối chiếu duy nhất tin `/start` có mã setup do chủ dự án gửi trong private chat, cập nhật đúng numeric chat ID mà không in đích nhận. Secret riêng chỉ token/chat được mount API/collector; enable riêng Telegram rồi rollout restart để nhận Secret/ConfigMap mới. Test tối thiểu được Telegram trả sent, audit hợp lệ. Groq/email/phone/GitOps PR vẫn chưa bật. Không ghi bot token/chat ID vào Git/artifacts.
+- Audit runtime đã ghi release/configuration và hai kết quả test notification (failed/sent) bằng actor bảo trì `deployment-admin`; sau cấu hình có 50 entries hợp lệ. Reader đọc được Pod demo; HTTP public 200, anonymous integrations 401. VPS không có write credential Kubernetes và không gọi LLM thật.
+- Sáu Pod lỗi thật: CrashLoopBackOff, OOMKilled, ImagePullBackOff, CreateContainerConfigError, FailedScheduling, Evicted bằng giới hạn ephemeral storage của riêng Pod. Watcher chạy process độc lập polling 5s, harness không tự collect; 6/6 incident được lưu, fake env secret không có trong evidence, audit valid. Tổng fixture 64.1s, latency lấy mẫu 5s (0 nghĩa là worker thấy trước harness, không phải độ trễ bằng 0). Đã dừng worker thử và dọn đúng Pod nonce; không gây node-wide memory/disk pressure. Artifact `validation/phase2-3/chaos-lab.json`.
+- Resource patch + inverse approved thật trong sandbox đạt, giữ giá trị cũ chính xác và chặn replay; cuối cùng khôi phục baseline Pod template bằng exact approved revision và rollout Ready. Artifact `validation/phase2-3/resource-rollback-lab.json`. Đây là direct approved rollback integration, chưa automatic timer/Prometheus.
+- Watchdog được bổ sung guard: thiếu generation => unknown; rollout còn surge/old replicas, thiếu updated/ready hoặc Progressing=False không được coi healthy dù metric tốt. Test dương/âm đạt. Phần source API bổ sung này được rollout theo commit kế tiếp; không suy ra đã chạy từ tag fec34b1.
+- Hạn chế kỹ thuật còn lại: RCA orchestration hiện direct gateway, chưa LangGraph/eval provider thật; Temporal rollback cần cơ chế gắn approval sau forward (binding hiện tại chỉ hợp lệ với spec lúc propose), chưa nghiệm thu automatic rollback end-to-end; chưa có encrypted full snapshot/arbitrary restore. Không tick các DoD đó vì có resource inverse hoặc unit test.
