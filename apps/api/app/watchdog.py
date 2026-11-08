@@ -4,6 +4,8 @@ Rollback requires a separate, exact, still-valid bound approval and reuses the
 same execution gate. It has no implicit authority to write to Kubernetes.
 """
 import math
+import ssl
+from datetime import datetime, timezone
 import httpx
 from .clusters import ClusterError, KubeReader
 from aiops_actions import content_hash, parse_action
@@ -14,7 +16,8 @@ def prometheus_values(cfg, namespace, name, transport=None):
         return {'status':'unavailable','reason':'metrics_not_configured'}
     values={}
     try:
-        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport) as client:
+        context=ssl.create_default_context(cafile=cfg.prometheus_ca_file) if cfg.prometheus_ca_file else True
+        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport,verify=context) as client:
             for field,template in [('error_rate',cfg.error_rate_query),('latency_seconds',cfg.latency_query)]:
                 query=template.replace('{namespace}',namespace).replace('{name}',name)
                 with client.stream('GET',cfg.prometheus_url.rstrip('/')+'/api/v1/query',params={'query':query}) as response:
@@ -75,6 +78,7 @@ def recovery_verdict(workload,metrics,cfg):
 
 def verify_execution(service,approval_id):
     a=service.approvals.get(approval_id);binding=a.doc()['binding']
+    if binding.get('route') not in (None,'hotfix'):raise ClusterError('not_a_hotfix_execution',409)
     cfg=service.registry.get(binding['cluster_id'])
     if content_hash(cfg.model_dump(mode="json")) != binding["registry_hash"]:
         raise ClusterError("watchdog_configuration_changed",409)
@@ -91,10 +95,22 @@ def verify_execution(service,approval_id):
     return row
 
 
-def approved_rollback(service,forward_id,rollback_id,user):
+def validate_rollback(service,forward_id,rollback_id,user,expected_hash=None):
     forward=service.approvals.get(forward_id);original=forward.doc()['actions'][0]
     rollback=service.approvals.get(rollback_id);inverse=rollback.doc()['actions'][0]
-    fb=forward.doc()['binding'];rb=rollback.doc().get('binding',{})
+    fb=forward.doc().get('binding',{});rb=rollback.doc().get('binding',{})
+    if not fb or not rb:raise ClusterError('bound_approval_required',409)
+    if fb.get('route') not in (None,'hotfix') or rb.get('route') not in (None,'hotfix'):raise ClusterError('rollback_scope_mismatch',409)
+    cfg=service.registry.get(fb['cluster_id'],user)
+    if user.role not in ('approver','admin') or original['namespace'] not in cfg.namespaces:
+        raise ClusterError('rollback_forbidden',403)
+    if content_hash(cfg.model_dump(mode='json')) != fb['registry_hash']:
+        raise ClusterError('rollback_configuration_changed',409)
+    if expected_hash is not None and expected_hash != rollback.action_hash:
+        raise ClusterError('rollback_hash_mismatch',409)
+    if content_hash(rollback.doc()) != rollback.action_hash:
+        raise ClusterError('rollback_payload_changed',409)
+    service.approvals._require_open(rollback,datetime.now(timezone.utc),expect='approved')
     forward_row = service.store.get(forward_id)
     if not forward_row or forward_row.get('state') != 'succeeded':
         raise ClusterError('forward_execution_required', 409)
@@ -120,5 +136,10 @@ def approved_rollback(service,forward_id,rollback_id,user):
         rb.get('cluster_id') != fb['cluster_id'] or rb.get('registry_hash') != fb['registry_hash'] or
         rb.get('target', {}).get('uid') != fb['target']['uid']):
         raise ClusterError('rollback_scope_mismatch',409)
+    return rollback
+
+
+def approved_rollback(service,forward_id,rollback_id,user,expected_hash=None):
+    rollback=validate_rollback(service,forward_id,rollback_id,user,expected_hash)
     service.audit.record('watchdog','execution.rollback_requested',forward_id,{'rollback_approval_id':rollback_id})
-    return service.execute(rollback_id,rollback.action_hash,user)
+    return service.execute(rollback_id,expected_hash or rollback.action_hash,user)

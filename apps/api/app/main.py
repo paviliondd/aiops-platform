@@ -20,6 +20,8 @@ from .routes_clusters import router as clusters_router
 from .routes_tools import router as tools_router
 from .routes_postmortem import router as postmortem_router
 from .routes_integrations import router as integrations_router
+from .routes_gitops import router as gitops_router
+from .routes_runbooks import router as runbooks_router
 
 
 @asynccontextmanager
@@ -51,6 +53,8 @@ app.include_router(explorer_router)
 app.include_router(execution_router)
 app.include_router(postmortem_router)
 app.include_router(integrations_router)
+app.include_router(gitops_router)
+app.include_router(runbooks_router)
 
 
 @app.get("/health")

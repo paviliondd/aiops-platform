@@ -58,3 +58,17 @@ Các checkpoint cũ là lịch sử. Xem phần rollout bổ sung ở cuối bá
 - Resource patch + inverse approved thật trong sandbox đạt, giữ giá trị cũ chính xác và chặn replay; cuối cùng khôi phục baseline Pod template bằng exact approved revision và rollout Ready. Artifact `validation/phase2-3/resource-rollback-lab.json`. Đây là direct approved rollback integration, chưa automatic timer/Prometheus.
 - Watchdog được bổ sung guard: thiếu generation => unknown; rollout còn surge/old replicas, thiếu updated/ready hoặc Progressing=False không được coi healthy dù metric tốt. Test dương/âm đạt. Phần source API bổ sung này được rollout theo commit kế tiếp; không suy ra đã chạy từ tag fec34b1.
 - Hạn chế kỹ thuật còn lại: RCA orchestration hiện direct gateway, chưa LangGraph/eval provider thật; Temporal rollback cần cơ chế gắn approval sau forward (binding hiện tại chỉ hợp lệ với spec lúc propose), chưa nghiệm thu automatic rollback end-to-end; chưa có encrypted full snapshot/arbitrary restore. Không tick các DoD đó vì có resource inverse hoặc unit test.
+
+### Rollout guard watchdog đã hoàn tất
+
+API/collector `82c3094`, Web `fec34b1`; `/opt/aiops/current` trỏ release `82c3094`, `.local` nối shared. 8 Deployment ready/2 PVC Bound, HTTPS/readiness/reader đạt; runtime guard old-ready/new-rollout trả degraded; audit 51 entries hợp lệ. Telegram bật/test sent; LLM/email/executor vẫn chưa bật. Backup hai DB mới ở `/var/backups/aiops/82c3094`, rollback deployment YAML ở release tương ứng. Chưa restore/offsite backup mới.
+
+## Checkpoint Temporal/GitOps/Memory — mới nhất 08/11
+
+Các giới hạn Temporal ở phần lịch sử phía trên đã được bổ sung: API gắn inverse approval sau forward, durable workflow 180s, CA riêng cho Prometheus, link rollback trong execution/post-mortem. Lab thật xác nhận resource forward degraded → approved inverse succeeded → healthy, audit hợp lệ, baseline restored. Owner UID chain được kiểm tra trước khi dùng tên workload cho metrics/RCA; không cho AI nhắm workload khác cùng namespace.
+
+GitOps runtime đã có service/API/UI `/gitops`, fixed GitHub API, Deployment JSON allowlist, content-bound PR không main push/auto-merge/cluster-write, unknown không replay. Chưa có installation token/path thật nên chưa tạo PR runtime. Source branch push không được dùng thay nghiệm thu PR của sản phẩm.
+
+Runbook đã có service/API/UI `/runbooks`, storage memory và pgvector thật, lưu/quản lý sau approval Admin riêng, healthy/no rollback/TTL/revision, chỉ gợi ý exact context và không tự chạy. Vector dùng lexical feature hashing cục bộ. Chưa có feedback các lần tái sử dụng hoặc chỉnh action tự do; action mới cần ca thực thi đã kiểm chứng. Flag VPS giữ false, không thay DB image/PVC. PostgreSQL VPS thực tế dùng image pgvector nhưng extension chưa cài trong database; chưa nghiệm thu cấu hình này từ việc image tồn tại.
+
+Regression cuối lát cắt: 720 passed / 14 skipped trên PostgreSQL 16 + pgvector 0.8.7; 581 passed / 153 skipped memory; OPA 31/31; Web production build/TypeScript đạt 14 routes. Skips gồm test backend khác và phần tùy chọn, không coi là tất cả đã chạy. Artifact summary được cập nhật; các số cũ giữ làm lịch sử.

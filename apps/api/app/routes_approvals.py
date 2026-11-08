@@ -40,6 +40,7 @@ def view(a: Approval) -> dict[str, Any]:
         argv = [build_argv(parse_action(x)) for x in doc.get("actions", [])]
     except Exception:
         argv = []
+    if (doc.get("binding") or {}).get("route") in ("gitops_pr","runbook_save"):argv=[]
     return {
         "id": a.id,
         "status": a.effective_status(now),

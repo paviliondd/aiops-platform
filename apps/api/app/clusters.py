@@ -43,6 +43,7 @@ class ClusterConfig(BaseModel):
     sandbox_server: str | None = None
     sandbox_proxy: str = Field(default="http://egress-proxy:3128", pattern=r"^http://[a-z0-9][a-z0-9.-]*:[0-9]{1,5}$")
     prometheus_url: str | None = None
+    prometheus_ca_file: str | None = None
     error_rate_query: str | None = None
     latency_query: str | None = None
     max_error_rate: float = Field(default=0.05, ge=0, le=1, allow_inf_nan=False)
@@ -61,7 +62,7 @@ class ClusterConfig(BaseModel):
             u = urlsplit(origin)
             if u.scheme != "https" or not u.hostname or u.username or u.password or u.path not in ("", "/") or u.query or u.fragment:
                 raise ValueError("Invalid sandbox origin")
-        for path in (self.ca_file, self.token_file, *([self.write_token_file] if self.write_token_file else [])):
+        for path in (self.ca_file, self.token_file, *([self.write_token_file] if self.write_token_file else []), *([self.prometheus_ca_file] if self.prometheus_ca_file else [])):
             if not Path(path).is_absolute():
                 raise ValueError("Credential references must be absolute paths")
         return self

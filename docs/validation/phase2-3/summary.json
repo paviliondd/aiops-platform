@@ -1,12 +1,14 @@
 {
   "date": "2026-11-08",
   "postgres": {
-    "passed": 650,
-    "skipped": 14
+    "passed": 720,
+    "skipped": 14,
+    "pgvector": "0.8.7",
+    "postgres_major": 16
   },
   "memory": {
-    "passed": 540,
-    "skipped": 124
+    "passed": 581,
+    "skipped": 153
   },
   "opa": 31,
   "auth": 3,
@@ -28,9 +30,9 @@
   "external_notifications_sent": true,
   "live_llm_called": false,
   "vps_rollout": {
-    "api": "aiops-api:fec34b1",
+    "api": "aiops-api:82c3094",
     "web": "aiops-web:fec34b1",
-    "collector": "aiops-api:fec34b1",
+    "collector": "aiops-api:82c3094",
     "ready_deployments": 8,
     "pvcs_bound": 2,
     "https": 200,
@@ -43,7 +45,8 @@
     "telegram_test": "sent",
     "email_enabled": false,
     "audit_valid": true,
-    "audit_entries": 50
+    "audit_entries": 51,
+    "old_ready_new_rollout_verdict": "degraded"
   },
   "phase2_acceptance": "incomplete",
   "phase3_acceptance": "incomplete",
@@ -94,5 +97,51 @@
     "rollout_ready": true,
     "audit_valid": true,
     "scope": "direct approved rollback integration; not automatic Temporal/Prometheus acceptance"
+  },
+  "temporal_prometheus_lab": {
+    "initial_metrics": {
+      "status": "available",
+      "error_rate": 0.0,
+      "latency_seconds": 0.009499999999999998
+    },
+    "rollback_attached_after_forward": true,
+    "workflow_elapsed_seconds": 181.91,
+    "forward_recovery": {
+      "metrics": {
+        "error_rate": 0.0,
+        "latency_seconds": 0.014000000000000012,
+        "status": "available"
+      },
+      "verdict": "degraded"
+    },
+    "automatic_approved_rollback": "succeeded",
+    "inverse_recovery": {
+      "verdict": "healthy",
+      "metrics": {
+        "status": "available",
+        "error_rate": 0.0,
+        "latency_seconds": 0.014000000000000012
+      }
+    },
+    "durable_rollback_link": {
+      "state": "succeeded",
+      "approval_id": "162354cc-37fe-43c8-80de-4a600d2ed956"
+    },
+    "audit_valid": true,
+    "cluster": "aiops-phase2",
+    "scope": "real HTTP probe, real TLS Prometheus and 180s Temporal timer; dedicated lab only",
+    "baseline_restored": true
+  },
+  "gitops_runtime": {
+    "implemented": true,
+    "transport_mock_verified": true,
+    "live_github_pr": false
+  },
+  "runbook_memory": {
+    "memory_and_real_pgvector_tests": "passed",
+    "vps_enabled": false,
+    "vector_method": "local lexical feature hashing, 64 dimensions",
+    "automatic_reuse": false,
+    "feedback_from_reuse": false
   }
 }

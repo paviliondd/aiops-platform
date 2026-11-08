@@ -12,3 +12,19 @@ def test_integration_status_is_admin_only_and_explicitly_disabled():
     data=response.json()
     assert data['gitops']['pr_execution_enabled'] is False
     assert data['on_call']=={'voice_enabled':False,'escalation_enabled':False}
+
+
+def test_gitops_status_requires_all_configuration_and_never_returns_token(monkeypatch):
+    import json
+    from app.config import settings
+    from .test_gitops import TARGET
+    client=TestClient(app)
+    monkeypatch.setattr(settings,'gitops_repository','owner/repo')
+    monkeypatch.setattr(settings,'public_url','https://aiops.example')
+    monkeypatch.setattr(settings,'gitops_targets',json.dumps([TARGET]))
+    monkeypatch.setenv('GITHUB_APP_TOKEN','private-value-not-for-response')
+    response=client.get('/api/integrations/status',headers=bearer(make_token(['admin'])))
+    assert response.json()['gitops']['pr_execution_enabled'] is True
+    assert 'private-value' not in response.text
+    monkeypatch.setattr(settings,'gitops_targets','[]')
+    assert client.get('/api/integrations/status',headers=bearer(make_token(['admin']))).json()['gitops']['pr_execution_enabled'] is False

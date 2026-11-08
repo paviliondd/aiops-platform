@@ -238,6 +238,7 @@ class ExecutionService:
         binding=a.doc().get('binding')
         if not binding or not expected_hash or expected_hash != a.action_hash:
             raise ClusterError('bound_approval_required',409)
+        if binding.get('route') not in (None,'hotfix'):raise ClusterError('use_gitops_execution',409)
         cfg=self.registry.get(binding['cluster_id'],user)
         if content_hash(cfg.model_dump(mode='json')) != binding['registry_hash'] or cfg.environment != a.environment:
             raise ClusterError('cluster_configuration_changed',409)

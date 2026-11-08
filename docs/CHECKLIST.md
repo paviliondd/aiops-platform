@@ -369,3 +369,13 @@ Report: [REPORT-PHASE2-3.md](REPORT-PHASE2-3.md). Không nghiệm thu toàn bộ
 - [x] Browser tải post-mortem Markdown trên VPS; Undo/read-only disabled preview đạt.
 - [x] Telegram nhận đúng chat bằng setup challenge; test gửi thành công, enable riêng kênh này, audit hợp lệ. Email/Groq chưa có credentials; voice/GitOps PR vẫn tắt.
 - [x] Watchdog test từ chối false healthy khi Pod cũ còn ready nhưng rollout mới chưa xong; chưa nghiệm thu full automatic Temporal/Prometheus.
+
+### Tiếp nối Temporal, GitOps và Memory — 08/11
+
+- [x] Prometheus HTTPS thật với CA riêng, HTTP probe, forward resource patch làm rollout degraded; Temporal timer 180s và inverse approval gắn sau forward tự hoàn tác; baseline healthy/cleanup/audit đạt.
+- [x] Owner workload theo controller UID cho incident/metrics; RCA từ chối action tới workload khác ngay cùng namespace; test dương và âm.
+- [x] GitHub runtime PR adapter + UI, exact repo/path/base commit/blob/content/UID/config binding; nhánh riêng, RCA/link incident, no replay unknown; test hai backend.
+- [ ] GitHub PR thật bằng installation token/path allowlist của chủ repo; YAML/Helm values adapter chưa có.
+- [x] Runbook pgvector optional + lexical fingerprint/vector, Admin consent qua approval riêng, source healthy/no rollback, TTL/CAS/disable/delete, context-strict suggestions không auto-run; test memory/Postgres vector thật.
+- [ ] Runbook feedback từ lần tái sử dụng, chỉnh sửa action có kiểm chứng và bật extension trên VPS sau backup/restore phù hợp. Chưa tick toàn bộ 3.2.
+- [ ] LLM thật và semantic injection eval vẫn cần provider key; executor VPS vẫn tắt. Không tick toàn bộ GĐ2.

@@ -30,8 +30,9 @@ def build_postmortem(document, approvals, execution_store):
     for approval in linked:
         execution = execution_store.get(approval.id)
         summary = {'approval_id':approval.id, 'approval_status':approval.status, 'action_hash':approval.action_hash,
-                   'actions':approval.doc()['actions'], 'execution_state':execution.get('state') if execution else 'not_claimed',
-                   'recovery':execution.get('recovery') if execution else None}
+                   'actions':approval.doc()['actions'], 'route':execution.get('route','hotfix') if execution else None, 'execution_state':execution.get('state') if execution else 'not_claimed',
+                   'recovery':execution.get('recovery') if execution else None,
+                   'rollback':execution.get('rollback') if execution else None}
         lines += [block(json.dumps(summary, ensure_ascii=False, indent=2)), '']
     if not linked:
         lines += ['Chưa có hành động được liên kết. Điều này không chứng minh chưa từng có thay đổi bên ngoài nền tảng.', '']

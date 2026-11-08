@@ -116,3 +116,19 @@ def test_old_available_pods_cannot_mask_failed_new_rollout(tmp_path,change):
 
 def test_missing_generation_never_healthy(tmp_path):
     assert recovery_verdict(copy.deepcopy(CURRENT),{'status':'available','error_rate':0.01,'latency_seconds':0.1},config(tmp_path))=='unknown'
+
+
+def test_rollback_attachment_validation_is_non_consuming_and_hash_bound(svc):
+    from app.watchdog import validate_rollback
+    forward=approve(svc);svc.execute(forward.id,forward.action_hash,AP)
+    FakeReader.current['spec']['replicas']=2
+    inverse=approve(svc,{**ACTION,'replicas':1})
+    assert validate_rollback(svc,forward.id,inverse.id,AP,inverse.action_hash).status=='approved'
+    assert svc.approvals.get(inverse.id).status=='approved'
+    with pytest.raises(ClusterError):validate_rollback(svc,forward.id,inverse.id,AP,'0'*64)
+    with pytest.raises(ClusterError):validate_rollback(svc,forward.id,inverse.id,OP,inverse.action_hash)
+
+
+def test_prometheus_private_ca_missing_fails_closed(tmp_path):
+    cfg=config(tmp_path).model_copy(update={'prometheus_url':'https://metrics.example','error_rate_query':'errors','latency_query':'latency','prometheus_ca_file':str(tmp_path/'not-found-ca')})
+    assert prometheus_values(cfg,'shop','web')['status']=='unavailable'

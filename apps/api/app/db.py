@@ -91,6 +91,14 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     error         TEXT
 );
 CREATE INDEX IF NOT EXISTS llm_usage_at_idx ON llm_usage (at);
+-- Optional extension is installed by a database administrator, never runtime.
+DO $runbooks$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') THEN
+        EXECUTE 'CREATE TABLE IF NOT EXISTS runbooks (
+            id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+            document JSONB NOT NULL, embedding vector(64) NOT NULL)';
+    END IF;
+END $runbooks$;
 """
 
 _init_lock = threading.Lock()

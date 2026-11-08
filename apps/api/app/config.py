@@ -8,10 +8,15 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://aiops:aiops_dev_only@localhost:5432/aiops"
     redis_url: str = "redis://localhost:6379/0"
     temporal_address: str = "localhost:7233"
+    execution_task_queue: str = Field(default="aiops-execution",pattern=r"^[a-z][a-z0-9-]{1,63}$")
     vault_addr: str = "http://localhost:8200"
     cors_origins: str = "http://localhost:3000"
 
     k8s_clusters: str = "[]"
+    public_url: str = ""
+    runbooks_enabled: bool = False
+    gitops_targets: str = "[]"
+    gitops_token_env: str = Field(default="GITHUB_APP_TOKEN",pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
     gitops_repository: str = Field(default="", pattern=r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$")
     notifications_enabled: bool = False
     notification_channels: str = "[]"

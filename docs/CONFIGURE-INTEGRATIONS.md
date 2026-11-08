@@ -99,3 +99,41 @@ Dùng GitHub App installation token giới hạn repo, Contents + Pull requests 
 VPS đã dùng riêng Secret `aiops-telegram`, chỉ chứa token/chat ID, mount API/collector và bật riêng channel telegram. Numeric chat ID được xác minh bằng lệnh `/start` có challenge của chủ dự án. Không dùng bot username/ID làm người nhận; bot không tự gửi cảnh báo cho chính nó. Test vào private chat đã được Telegram trả sent. Email/Groq chưa bật, on-call voice/escalation chưa triển khai.
 
 Khi thay giá trị Secret/ConfigMap đang dùng bằng env/envFrom, phải rollout restart API/collector liên quan; cập nhật object không tự đổi env của Pod đang chạy. Không đưa raw token vào lệnh, Git hoặc request log. Muốn tắt, đặt NOTIFICATIONS_ENABLED=false rồi restart; giữ credentials/DB/history nếu không chủ đích thu hồi.
+
+## Runtime GitOps PR — checkpoint mới 08/11
+
+Adapter GitHub đã có API và UI `/gitops`; chỉ nhận Deployment JSON tại path allowlist, hỗ trợ scale/CPU/memory. Không sửa YAML/Helm tùy ý. Tạo proposal gắn base commit, blob SHA, content hash, UID/spec workload, registry, incident và RCA đã scrub; approval khác người yêu cầu rồi mới tạo branch `codex/aiops-<approval-id>` và PR. Không auto-merge hoặc ghi cluster. Preview chỉ kiểm JSON/typed patch, chưa Kubernetes dry-run từ manifest repo.
+
+Cấu hình mẫu (thay cluster/namespace/name/path bằng đối tượng thật):
+
+```dotenv
+PUBLIC_URL=https://aiops.linuxunity.com
+GITOPS_REPOSITORY=paviliondd/aiops-platform
+GITOPS_TARGETS=[{"id":"demo-web","cluster_id":"vps","namespace":"aiops-demo","kind":"Deployment","name":"web","path":"deploy/gitops/demo/web.json","base_branch":"main"}]
+GITOPS_TOKEN_ENV=GITHUB_APP_TOKEN
+GITHUB_APP_TOKEN=
+```
+
+Path phải tồn tại trên base branch; manifest có metadata.namespace/name khớp registry. Không để literal secret trong file GitOps. Installation token GitHub App cần Contents/Pull requests write đúng repo; token ngắn hạn phải có cơ chế cấp lại bên ngoài runtime (adapter chưa tự refresh installation token). Không dùng SSH key source code làm API credential.
+
+`GET /api/gitops/targets` chỉ trả metadata được ACL cho phép. Operator tạo `POST /api/gitops/targets/{id}/proposals` với `incident_id` và typed `action`; duyệt ở Approvals. Approver thực thi `POST /api/gitops/executions/{approval-id}` với `expected_hash`. Nếu kết quả `unknown`, kiểm branch/PR theo approval ID và audit; không retry mutation. Mọi approval chỉ dùng một lần, kể cả timeout có thể đã tạo branch/commit/PR. Sai source commit/config/current workload phải tạo proposal mới.
+
+**Chưa nghiệm thu GitHub runtime thật:** chưa có App token/path ứng dụng do chủ repo chọn. Transport mock và hai backend đã kiểm chứng; không coi source branch đã push là PR runtime đã chạy.
+
+## Prometheus CA và rollback Temporal
+
+Registry cluster nhận `prometheus_ca_file` là đường dẫn tuyệt đối tới CA được mount read-only trong API/worker/collector. URL vẫn HTTPS, luôn xác minh hostname/chứng thư; thiếu CA/metrics trả unavailable, watchdog không báo healthy. `error_rate_query` và `latency_query` phải dùng labels đúng namespace/workload, trả đúng một series mới, không rỗng. Context incident dùng owner workload qua controller UID thay vì tên Pod để query.
+
+Forward mutation chạy trước; sau khi succeeded, tạo preview inverse, người khác duyệt, rồi `POST /api/executions/{forward-id}/rollback-approval` với `rollback_approval_id` và inverse `expected_hash`. UI Approvals có form tương ứng. Phải gắn trong cửa sổ watchdog 180 giây; API/worker kiểm lại TTL/hash/namespace/config/exact inverse. Không truyền rollback ID từ lúc dispatch forward. Watchdog degraded chỉ rollback khi có approval riêng hợp lệ; unknown/missing metrics không tự ghi. `EXECUTION_TASK_QUEUE` phải giống nhau giữa API và worker.
+
+Lab đã kiểm chứng thật timer 181.91 giây, TLS Prometheus/HTTP probe, bad resource patch và automatic approved inverse; bằng chứng `validation/phase2-3/temporal-prometheus-lab.json`. Đây là traffic probe lab, chưa phải SLO ứng dụng production.
+
+## Runbook Memory / pgvector
+
+Mặc định `RUNBOOKS_ENABLED=false`. Không thay PostgreSQL image đang giữ PVC chỉ để bật extension: backup/restore thử trước, kiểm locale/kiến trúc/phiên bản, dùng image PostgreSQL tương thích có pgvector. DBA cài `CREATE EXTENSION IF NOT EXISTS vector;` trong database AIOps; API runtime không tự cài extension. Schema `runbooks` chỉ được tạo khi extension tồn tại. Sau đó bật flag và restart API. Tài liệu pgvector chính thức: https://github.com/pgvector/pgvector (lab dùng 0.8.7 trên PostgreSQL 16).
+
+UI `/runbooks`: Admin nhập source execution đã gắn incident, thành công và watchdog healthy, chọn lưu 1–90 ngày. Người khác duyệt tại Approvals (production hai phiếu); Admin thực thi lưu qua `/api/runbooks/executions/{approval-id}`. Đây là approval mới route `runbook_save`, không thể dispatch thành Kubernetes hot-fix/GitOps. Lưu, gia hạn, tắt, xóa nội dung đều có approval/hash/TTL và audit; cập nhật dùng revision compare-and-swap. Xóa giữ tombstone metadata phục vụ truy vết; không xóa audit.
+
+Gợi ý qua `/api/runbooks/suggestions/{incident-id}` chỉ khi trùng cluster/namespace/workload/signals/image và hash mẫu log chuẩn hóa; thiếu owner/image thì từ chối. Vector 64 chiều là **lexical feature hashing cục bộ**, không phải semantic embedding của LLM. Không lưu log thô trong bảng runbook. Mỗi gợi ý bắt buộc tạo preview/approval mới; không có auto-execute. Nguồn bị rollback sau khi lưu sẽ không còn được gợi ý; Admin vẫn có thể tắt/xóa.
+
+Giới hạn hiện tại: số thành công=1 là ca nguồn đã xác nhận, thất bại=0; chưa có feedback tự động cho các lần tái sử dụng. Gia hạn không sửa action; action mới phải có ca khắc phục mới đã kiểm chứng. Không xem đây là hoàn tất toàn bộ DoD 3.2 (còn chỉnh sửa/feedback và live VPS extension). VPS chưa bật pgvector, không tự thay DB/PVC.

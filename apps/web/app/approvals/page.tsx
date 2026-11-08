@@ -10,7 +10,7 @@ type Approval = {
   id: string; status: string; environment: string; requested_by: string; required_approvals: number;
   approvals: string[]; created_at: string | null; expires_at: string | null; executed_at: string | null;
   decided_by: string | null; decided_reason: string | null; action_hash: string; hash_ok: boolean;
-  binding?: {cluster_id: string; target: unknown; preview: unknown; snapshot: unknown};
+  binding?: {route?:string;cluster_id: string; target: unknown; preview: unknown; snapshot: unknown};
   actions: unknown[]; argv_preview: string[][]; executed_argv?: string[][]; note?: string;
 };
 
@@ -29,6 +29,11 @@ Không có trường lệnh shell. Secret/Namespace/PersistentVolume và namespa
 const STATUS_COLOR: Record<string, "green" | "red" | "yellow" | "blue" | "gray"> = {
   pending: "yellow", approved: "green", executed: "blue", rejected: "red", expired: "gray", cancelled: "gray",
 };
+
+function RollbackAttachment({forwardId}:{forwardId:string}) {
+  const [id,setId]=useState("");const [hash,setHash]=useState("");const [message,setMessage]=useState("");
+  return <details><summary>Gắn approval hoàn tác vào watchdog</summary><p style={muted}>Sau khi forward thành công, tạo preview inverse chính xác và nhờ người khác duyệt. Gắn trong khoảng chờ watchdog 3 phút; không cấp quyền rollback ngầm.</p><label>Inverse approval ID<input style={input} value={id} onChange={e=>setId(e.target.value)}/></label><label>Inverse action hash<input style={input} value={hash} onChange={e=>setHash(e.target.value)}/></label><button style={btn} disabled={!id||! /^[a-f0-9]{64}$/.test(hash)} onClick={async()=>{const r=await apiFetch(`/api/executions/${forwardId}/rollback-approval`,"POST",{rollback_approval_id:id,expected_hash:hash});setMessage(r.status===202?"Đã gửi approval tới workflow. Xem kết quả execution để xác nhận quyết định watchdog.":errorText(r.status,r.body));}}>Gắn approval hoàn tác</button><p role="status">{message}</p></details>;
+}
 
 function ApprovalsView({ me }: { me: Me }) {
   const [items, setItems] = useState<Approval[]>([]);
@@ -68,10 +73,11 @@ function ApprovalsView({ me }: { me: Me }) {
 
   async function act(a: Approval, what: "approve" | "reject" | "execute") {
     const body = what === "reject" ? { reason } : what === "execute" ? { expected_hash: a.action_hash } : undefined;
-    const endpoint = what === "execute" && a.binding ? `/api/executions/${a.id}` : `/api/approvals/${a.id}/${what}`;
+    const endpoint = what === "execute" && a.binding ? (a.binding.route==="runbook_save"?`/api/runbooks/executions/${a.id}`:a.binding.route==="gitops_pr"?`/api/gitops/executions/${a.id}`:`/api/executions/${a.id}`) : `/api/approvals/${a.id}/${what}`;
     const r = await apiFetch(endpoint, "POST", body ?? {});
     setMsgs((m) => ({ ...m, [a.id]: (r.status === 200 || r.status === 202) ? `${what}: ${r.status === 202 ? "đã xếp hàng; chưa xác nhận chạy thành công" : "thành công"}` : errorText(r.status, r.body) }));
-    if (what === "execute" && r.status === 200) {
+    if (what === "execute" && r.status === 200 && a.binding) {setMsgs(m=>({...m,[a.id]:JSON.stringify(r.body)}));}
+    else if (what === "execute" && r.status === 200) {
       const argv = (r.body as Approval).executed_argv ?? [];
       setExecArgv((m) => ({ ...m, [a.id]: argv }));
     }
@@ -126,6 +132,7 @@ function ApprovalsView({ me }: { me: Me }) {
               </pre>
               {a.binding && <details open><summary>Cluster {a.binding.cluster_id} · Nội dung gắn approval</summary><pre style={{...mono,whiteSpace:"pre-wrap",maxHeight:400,overflow:"auto"}}>{JSON.stringify(a.binding,null,2)}</pre></details>}
               {a.binding && <button style={btn} onClick={async()=>{const r=await apiFetch(`/api/executions/${a.id}`);setMsgs(m=>({...m,[a.id]:r.status===200?JSON.stringify(r.body):errorText(r.status,r.body)}));}}>Xem kết quả execution</button>}
+              {canApprove && a.status==="executed" && a.binding && !a.binding.route && <RollbackAttachment forwardId={a.id}/> }
               {a.decided_reason && <p style={muted}>Lý do: {a.decided_reason} ({a.decided_by})</p>}
               {a.status === "executed" && (
                 <p style={{ color: "#7ee2a0", margin: "6px 0" }}>
@@ -141,8 +148,8 @@ function ApprovalsView({ me }: { me: Me }) {
                 {canApprove && a.status === "pending" && !iVoted && a.requested_by !== me.username && (
                   <button style={btnPrimary} onClick={() => act(a, "approve")}>Approve</button>
                 )}
-                {canApprove && a.status === "approved" && (
-                  <button style={btnPrimary} onClick={() => act(a, "execute")}>{a.binding ? "Execute trong Sandbox" : "Validate legacy (không chạy thật)"}</button>
+                {canApprove && a.status === "approved" && (a.binding?.route!=="runbook_save" || me.role==="admin") && (
+                  <button style={btnPrimary} onClick={() => act(a, "execute")}>{a.binding?.route==="runbook_save"?"Thực hiện quản lý runbook đã duyệt":a.binding?.route==="gitops_pr"?"Tạo GitOps PR đã duyệt":a.binding ? "Execute trong Sandbox" : "Validate legacy (không chạy thật)"}</button>
                 )}
                 {open && <button style={btnDanger} onClick={() => act(a, "reject")}>Từ chối / Hủy</button>}
                 {a.requested_by === me.username && a.status === "pending" && (

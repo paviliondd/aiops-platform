@@ -1,0 +1,17 @@
+"use client";
+import {useEffect,useState} from "react";
+import Gate from "../Gate";
+import {apiFetch,errorText} from "../../lib/auth";
+type Target={id:string;cluster_id:string;kind:string;namespace:string;name:string};
+function GitOps(){
+ const [targets,setTargets]=useState<Target[]>([]),[chosen,setChosen]=useState(""),[incident,setIncident]=useState(""),[replicas,setReplicas]=useState(2),[busy,setBusy]=useState(false),[error,setError]=useState(""),[result,setResult]=useState("");
+ useEffect(()=>{let active=true;const hash=window.location.hash.slice(1);if(/^[a-f0-9-]{36}$/.test(hash))setIncident(hash);apiFetch("/api/gitops/targets").then(r=>{if(!active)return;if(r.status!==200)throw new Error(errorText(r.status,r.body));setTargets((r.body as {items:Target[]}).items);}).catch(e=>{if(active)setError(String(e));});return()=>{active=false;};},[]);
+ async function propose(){const target=targets.find(t=>t.id===chosen);if(!target)return;setBusy(true);setError("");setResult("");try{const response=await apiFetch(`/api/gitops/targets/${target.id}/proposals`,"POST",{incident_id:incident,action:{type:"scale",kind:target.kind,namespace:target.namespace,name:target.name,replicas}});if(response.status!==201)throw new Error(errorText(response.status,response.body));setResult((response.body as {id:string}).id);}catch(e){setError(String(e));}finally{setBusy(false);}}
+ return <><header className="ops-heading"><div><div className="ops-eyebrow">CHANGE CONTROL / GITOPS</div><h1>Review in Git. Apply deliberately.</h1><p>Đề xuất thay đổi manifest qua nhánh riêng và pull request, gắn với incident và approval.</p></div><span className="ops-preview">Không auto-merge · không hot-fix cluster</span></header>
+ <section className="ops-panel"><h2>Đề xuất GitOps PR</h2><p className="ops-copy">MVP hỗ trợ scale qua giao diện; resource patch qua API. Chỉ dùng manifest JSON và target/path đã được quản trị viên cho phép. Preview kiểm cú pháp JSON và typed patch, không phải Kubernetes server dry-run.</p>
+ {!targets.length&&<p className="ops-callout">Chưa có target GitOps được cấp quyền. Quản trị viên cấu hình repo, base branch, đường dẫn manifest và GitHub App token phía server. Không nhập token vào trình duyệt.</p>}
+ <div className="ops-filters"><select aria-label="GitOps target" disabled={busy} value={chosen} onChange={e=>setChosen(e.target.value)}><option value="">Chọn target</option>{targets.map(t=><option key={t.id} value={t.id}>{t.cluster_id} / {t.namespace} / {t.name}</option>)}</select><input aria-label="Incident ID" placeholder="Incident ID" value={incident} maxLength={100} onChange={e=>setIncident(e.target.value)}/><input aria-label="GitOps replica count" type="number" min={0} max={100} value={replicas} onChange={e=>setReplicas(Number(e.target.value))}/><button className="ops-button" disabled={busy||!chosen||!incident} onClick={propose}>Preview & yêu cầu PR</button></div>
+ {error&&<p role="alert" className="ops-callout">{error}</p>}{result&&<p role="status">Đã tạo approval {result}. <a href="/approvals">Xem nội dung và duyệt ↗</a></p>}
+ <p className="ops-subtle">Sau approve, backend tạo nhánh codex/aiops-…, commit đúng nội dung đã duyệt và mở PR. Có lỗi/mất phản hồi sẽ giữ trạng thái unknown; không chạy lại để tránh tạo PR trùng.</p></section></>;
+}
+export default function Page(){return <main className="ops-workspace"><Gate min="operator">{()=> <GitOps/>}</Gate></main>;}
