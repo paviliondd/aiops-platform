@@ -23,6 +23,7 @@ from .routes_integrations import router as integrations_router
 from .routes_gitops import router as gitops_router
 from .routes_runbooks import router as runbooks_router
 from .routes_aws_costs import router as aws_costs_router
+from .routes_iac import router as iac_router
 
 
 @asynccontextmanager
@@ -57,6 +58,7 @@ app.include_router(integrations_router)
 app.include_router(gitops_router)
 app.include_router(runbooks_router)
 app.include_router(aws_costs_router)
+app.include_router(iac_router)
 
 
 @app.get("/health")

@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "title": "VPC GCP",
+  "description": "Mạng riêng cơ bản. Dùng để kiểm tra Terraform và làm điểm bắt đầu cho cấu hình hạ tầng.",
+  "parameters": {
+    "name": "aiops-private",
+    "project": "aiops-sandbox"
+  },
+  "permissions": [
+    "compute.networks.create",
+    "compute.networks.get",
+    "compute.networks.update",
+    "compute.networks.delete",
+    "compute.globalOperations.get"
+  ],
+  "resource_types": [
+    "google_compute_network"
+  ]
+}

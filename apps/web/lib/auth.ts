@@ -113,19 +113,19 @@ export function logout(): void {
   window.location.href = `${OIDC}/logout?${params}`;
 }
 
-export async function apiFetch(
-  path: string,
-  method: "GET" | "POST" = "GET",
-  body?: unknown,
-): Promise<{ status: number; body: unknown }> {
+export function apiRequest(path: string, method: "GET" | "POST" = "GET", body?: unknown) {
   const token = getAccessToken();
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${API_URL}${path}`, {
+  return fetch(`${API_URL}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+export async function apiFetch(path: string, method: "GET" | "POST" = "GET", body?: unknown) {
+  const res = await apiRequest(path, method, body);
   let json: unknown = null;
   try {
     json = await res.json();

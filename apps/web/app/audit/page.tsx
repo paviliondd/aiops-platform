@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apiFetch, errorText } from "../../lib/auth";
+import { apiFetch, apiRequest, errorText } from "../../lib/auth";
 import { badge, btn, card, fmtTime, h2, mono, muted, td, th } from "../../lib/ui";
 import Gate from "../Gate";
 
@@ -9,6 +9,8 @@ type Entry = {
   seq: number; ts: string; actor: string; action: string; target: string;
   details: unknown; prev_hash: string; hash: string;
 };
+const emptyFilters = { actor: "", action: "", since: "", until: "" };
+
 type Verify = { ok: boolean; checked: number; head: string | null; bad_seq: number | null; reason: string | null };
 
 function AuditView() {
@@ -17,19 +19,61 @@ function AuditView() {
   const [err, setErr] = useState<string | null>(null);
   const [verify, setVerify] = useState<Verify | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [query, setQuery] = useState("");
 
-  const load = useCallback(async (before?: number) => {
-    const r = await apiFetch(`/api/audit?limit=25${before ? `&before=${before}` : ""}`);
-    if (r.status !== 200) return setErr(errorText(r.status, r.body));
-    const b = r.body as { items: Entry[]; next_before: number | null };
+  const load = useCallback(async (queryString: string, before?: number) => {
+    setLoading(true);
     setErr(null);
-    setItems((prev) => (before ? [...prev, ...b.items] : b.items));
-    setNext(b.next_before);
+    try {
+      const r = await apiFetch(`/api/audit?limit=25&${queryString}${before ? `&before=${before}` : ""}`);
+      if (r.status !== 200) throw new Error(errorText(r.status, r.body));
+      const b = r.body as { items: Entry[]; next_before: number | null };
+      setItems((prev) => (before ? [...prev, ...b.items] : b.items));
+      setNext(b.next_before);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Không gọi được API");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    load().catch(() => setErr("Không gọi được API"));
+    void load("");
   }, [load]);
+
+  function applyFilters() {
+    const params = new URLSearchParams();
+    if (filters.actor.trim()) params.set("actor", filters.actor.trim());
+    if (filters.action.trim()) params.set("action", filters.action.trim());
+    if (filters.since) params.set("since", new Date(filters.since).toISOString());
+    if (filters.until) params.set("until", new Date(filters.until).toISOString());
+    const nextQuery = params.toString();
+    setQuery(nextQuery);
+    setItems([]);
+    setNext(null);
+    void load(nextQuery);
+  }
+
+  async function download() {
+    setLoading(true);
+    setErr(null);
+    try {
+      const response = await apiRequest(`/api/audit/export?${query}`);
+      if (!response.ok) throw new Error(errorText(response.status, await response.json()));
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "aiops-audit.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Không tải được báo cáo.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function runVerify() {
     setBusy(true);
@@ -65,7 +109,15 @@ function AuditView() {
 
       <section style={card}>
         <h2 style={h2}>Nhật ký (mới nhất trước)</h2>
-        {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
+        <form onSubmit={(e) => { e.preventDefault(); applyFilters(); }} className="ops-filters">
+          <label>Người thực hiện<input maxLength={200} value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} /></label>
+          <label>Hành động<input maxLength={150} placeholder="deployment.rollout" value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} /></label>
+          <label>Từ giờ địa phương<input type="datetime-local" value={filters.since} onChange={(e) => setFilters({ ...filters, since: e.target.value })} /></label>
+          <label>Đến trước giờ địa phương<input type="datetime-local" value={filters.until} onChange={(e) => setFilters({ ...filters, until: e.target.value })} /></label>
+          <button style={btn} disabled={loading}>Lọc</button>
+          <button type="button" style={btn} disabled={loading} onClick={() => void download()}>Tải JSON · tối đa 200 bản ghi</button>
+        </form>
+        {err && <p role="alert" style={{ color: "#ff8a8a" }}>{err}</p>}
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
@@ -93,8 +145,8 @@ function AuditView() {
             </tbody>
           </table>
         </div>
-        {items.length === 0 && !err && <p style={muted}>Chưa có bản ghi nào.</p>}
-        {next && <button style={{ ...btn, marginTop: 12 }} onClick={() => load(next)}>Tải thêm</button>}
+        {items.length === 0 && !err && !loading && <p style={muted}>Chưa có bản ghi nào.</p>}
+        {next && <button style={{ ...btn, marginTop: 12 }} disabled={loading} onClick={() => void load(query, next)}>Tải thêm</button>}
       </section>
     </>
   );
