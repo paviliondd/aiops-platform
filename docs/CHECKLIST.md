@@ -420,3 +420,12 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 
 - [x] Registry Billing View, ACL theo OIDC subject, IAM ARN cụ thể, contract request/response và 27 tests mục tiêu.
 - [ ] Transport AWS có short-lived identity, quota/cache và nghiệm thu account thật.
+
+### AWS FinOps chỉ đọc — 09/11/2026
+
+- [x] STS workload identity với role, session policy theo Billing View, TTL và endpoint cố định.
+- [x] Quota toàn deployment và chống claim lặp trong Postgres. Snapshot 24 giờ, quyền tách Viewer đọc và Admin làm mới, audit và no-store.
+- [x] Web chọn nguồn AWS, chọn hai tháng và scope, hiển thị snapshot và xuất JSON.
+- [x] Kiểm thử mock transport, vai trò, cache, lỗi upstream và tranh chấp quota. Hồi quy 797 passed, 16 skipped trên Postgres. Web build và 21 tests đạt.
+- [x] USER-GUIDE.md hướng dẫn từng chức năng. CONNECT-AWS-FINOPS.md hướng dẫn cấu hình, API, nghiệm thu và xử lý lỗi.
+- [ ] Nghiệm thu account AWS thật và inventory AWS của R2.

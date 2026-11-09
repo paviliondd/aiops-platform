@@ -103,6 +103,17 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     error         TEXT
 );
 CREATE INDEX IF NOT EXISTS llm_usage_at_idx ON llm_usage (at);
+CREATE TABLE IF NOT EXISTS aws_cost_reads (
+    id TEXT PRIMARY KEY,
+    day DATE NOT NULL,
+    request_key TEXT NOT NULL,
+    snapshot JSONB,
+    collected_at TIMESTAMPTZ,
+    UNIQUE (day, request_key)
+);
+CREATE INDEX IF NOT EXISTS aws_cost_reads_snapshot_idx
+    ON aws_cost_reads (request_key, collected_at DESC)
+    WHERE collected_at IS NOT NULL;
 -- Optional extension is installed by a database administrator, never runtime.
 DO $runbooks$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') THEN

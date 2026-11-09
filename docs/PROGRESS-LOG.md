@@ -75,3 +75,9 @@ Ngoài kế hoạch connector, đã code `/finops`: file xử lý tại browser,
 - Bắt đầu R2: registry Billing View với subject ACL và audit, policy đọc một ARN, hợp đồng hai tháng đã đóng và chuẩn hóa decimal. Không SDK/live network. Từ chối sai scope, kỳ, currency, pagination. Hướng dẫn CONNECT-AWS-FINOPS.md và 27 tests mục tiêu.
 
 Hồi quy backend với AWS registry/contract: 784 passed, 14 skipped trên PostgreSQL/pgvector; 629 passed, 169 skipped memory. Bằng chứng UI riêng: validation/dashboard-aws/summary.json và images/finops-csv-qa.png. Không phát sinh call AWS, không rollout backend mới.
+
+## 09/11/2026 — Hướng dẫn chức năng và AWS FinOps R2
+
+- Viết USER-GUIDE.md với quyền, bước thao tác, cách đọc kết quả và xử lý lỗi cho các chức năng hiện hành. Phân biệt GĐ1–7 với R1–R5.
+- Hoàn thành source AWS FinOps read-only. STS 900 giây, session policy ARN Billing View, đối chiếu role/TTL, ký SigV4, POST Admin giữ quota bền vững trước khi gọi và GET Viewer đọc snapshot. Web có tab AWS và JSON export.
+- 797 tests backend đạt, 16 skip trên PostgreSQL/pgvector, 21 tests Web đạt và production build thành công. Chưa chạy request tới account AWS thật.

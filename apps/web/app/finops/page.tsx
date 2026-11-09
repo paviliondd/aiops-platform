@@ -1,6 +1,7 @@
 "use client";
 import {useMemo,useState} from 'react';
 import Gate from '../Gate';
+import AwsCosts from './AwsCosts';
 import {parseCosts,analyzeCosts,displayCost,CostRow} from '../../lib/finops';
 function FinOps(){
  const [spendBy,setSpendBy]=useState<'account'|'team'>('account');
@@ -26,4 +27,20 @@ function FinOps(){
  <section className="ops-panel"><h2>Chi phí theo service</h2>{breakdown.slice(0,20).map(r=><div className="finops-waterfall-row" key={r.service}><span>{r.service}</span><div className="finops-track"><span style={{left:0,width:`${Math.max(0,r.current)/maxSpend*100}%`,background:'#9bdfbf'}}/></div><span>{money(r.current)}</span></div>)}<p className="ops-subtle">Tối đa 20 service; giá trị âm vẫn hiển thị bằng số, không vẽ thanh dương. Export giữ toàn bộ aggregate của phần dữ liệu đã chọn.</p></section><section className="ops-panel"><h2>Phân bổ theo account / team</h2><div className="ops-tabs" role="group" aria-label="Phân bổ chi phí">{(['account','team'] as const).map(key=><button key={key} aria-pressed={spendBy===key} onClick={()=>setSpendBy(key)}>{key}</button>)}</div>{split.slice(0,20).map(r=><div className="finops-waterfall-row" key={r.name}><span>{r.name}</span><div className="finops-track"><span style={{left:0,width:`${Math.max(0,r.units)/maxSplit*100}%`,background:'#9bdfbf'}}/></div><span>{money(r.units)}</span></div>)}<p className="ops-subtle">Nhóm theo nhãn trong CSV của kỳ hiện tại, tối đa 20 nhóm; không phải xác minh ownership từ cloud.</p></section></>}
  </>;
 }
-export default function Page(){return <main className="ops-workspace"><Gate min="viewer">{()=> <FinOps/>}</Gate></main>;}
+export default function Page() {
+  const [source, setSource] = useState<"csv" | "aws">("csv");
+  return (
+    <main className="ops-workspace">
+      <Gate min="viewer">
+        {(me) => <>
+          <div className="ops-tabs" role="group" aria-label="Nguồn chi phí">
+            <button aria-pressed={source === "csv"} onClick={() => setSource("csv")}>CSV cục bộ</button>
+            <button aria-pressed={source === "aws"} onClick={() => setSource("aws")}>AWS Billing View</button>
+          </div>
+          <div hidden={source !== "csv"}><FinOps /></div>
+          {source === "aws" && <AwsCosts admin={me.role === "admin"} />}
+        </>}
+      </Gate>
+    </main>
+  );
+}

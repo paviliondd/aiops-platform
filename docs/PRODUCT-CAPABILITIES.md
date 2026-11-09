@@ -76,3 +76,7 @@ Validation dùng fixture ghi rõ QA-* (không phải hóa đơn AWS). Fixture kh
 Web `d827447` đã rollout riêng trên VPS, API/collector tiếp tục `5036269`. Now: browser đăng nhập, đọc một workload/một incident trong namespace demo, export không chứa evidence và đổi scope xóa snapshot cũ. FinOps: fixture QA sáu dòng, USD 145 so với 120, waterfall +25; lọc QA-A ra 140/+20; VND thiếu kỳ trước trả unknown; team breakdown và export aggregate đạt. CSV kiểm thử không phải bill AWS. 21 frontend tests và Web build 17 routes đạt. Desktop đã kiểm; lần đo viewport hẹp không xác nhận 390px nên chưa nghiệm thu mobile ở kích thước đó.
 
 Lát cắt R2 trong source: registry AWS Billing View và hợp đồng truy vấn/chuẩn hóa Cost Explorer, 27 ca kiểm thử mục tiêu. Chưa triển khai transport hoặc rollout backend AWS. Xem [chuẩn bị AWS FinOps](CONNECT-AWS-FINOPS.md).
+
+## R2 AWS FinOps — 09/11/2026
+
+Source đã có STS workload identity và Cost Explorer read transport, snapshot Postgres, quota theo ngày UTC, API Viewer/Admin và giao diện AWS Billing View. Flag mặc định tắt. Kiểm thử dùng mock STS/CE và Postgres thật, nghiệm thu AWS account và inventory vẫn mở. Xem [hướng dẫn sử dụng](USER-GUIDE.md) và [cấu hình AWS](CONNECT-AWS-FINOPS.md).

@@ -14,6 +14,9 @@ class Settings(BaseSettings):
 
     k8s_clusters: str = "[]"
     aws_billing_scopes: str = "[]"
+    aws_cost_transport_enabled: bool = False
+    aws_cost_token_file: str = ""
+    aws_cost_daily_limit: int = Field(default=1, ge=1, le=10)
     public_url: str = ""
     runbooks_enabled: bool = False
     gitops_targets: str = "[]"
