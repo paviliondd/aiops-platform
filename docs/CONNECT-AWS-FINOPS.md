@@ -1,6 +1,6 @@
 # Kết nối AWS FinOps chỉ đọc
 
-Cập nhật 09/11/2026. AIOps hỗ trợ đọc snapshot Cost Explorer theo Billing View, dùng phiên STS ngắn hạn. Feature flag mặc định tắt. Trước khi bật, chuẩn bị một scope thử nghiệm và xác định ngân sách truy vấn.
+Cập nhật 09/11/2026. AIOps hỗ trợ đọc snapshot Cost Explorer theo Billing View, dùng phiên STS ngắn hạn. API và Web phiên bản 329f071 đã chạy trên VPS với flag tắt. Trước khi bật, chuẩn bị một scope thử nghiệm và xác định ngân sách truy vấn.
 
 ## 1. Chuẩn bị Billing View và role
 
@@ -38,6 +38,27 @@ AWS_COST_TRANSPORT_ENABLED=false
 - Hạn mức 1–10 lần thử mỗi ngày UTC, dùng chung cho toàn deployment qua cùng một Postgres. Mỗi scope và cặp tháng chỉ được claim một lần mỗi ngày. Cache còn hạn 24 giờ được trả lại, kể cả khi bấm làm mới.
 - Bản ghi claim tồn tại khi lỗi. Nếu AWS đã nhận request nhưng response bị mất, quota vẫn đã được giữ. Tra audit trước khi thử ngày khác. Bảng cache dọn bản ghi quá 30 ngày trong lần reserve kế tiếp.
 - Cost Explorer có phí theo request. Billing View tổng hợp có thể tính theo số nguồn. Xác nhận phạm vi và ngân sách trước khi đổi flag thành true. [Giá AWS Cost Explorer](https://aws.amazon.com/aws-cost-management/aws-cost-explorer/pricing/)
+
+Ví dụ phần volume và mount trong Pod template API. Tên ServiceAccount hiện dùng phải khớp trust policy. Giữ các volume/mount Kubernetes reader hiện có khi hợp nhất manifest.
+
+```yaml
+volumes:
+  - name: aws-finops-identity
+    projected:
+      sources:
+        - serviceAccountToken:
+            audience: sts.amazonaws.com
+            expirationSeconds: 900
+            path: token
+containers:
+  - name: aiops-api
+    volumeMounts:
+      - name: aws-finops-identity
+        mountPath: /run/aiops-identity
+        readOnly: true
+```
+
+Audience trong ví dụ phải trùng cấu hình IAM. Kiểm mount bằng quyền runtime và chỉ in kết quả tồn tại hoặc quyền đọc của file.
 
 Khởi động API với flag false trước. Xác nhận readiness và danh sách Billing View cho người có quyền. Chỉ chuyển flag true ở môi trường nghiệm thu sau khi token mount, trust và quyền Billing View đã được xác nhận. Mount phải có quyền đọc với UID chạy API. Container Compose cần override volume phù hợp khi thử identity.
 

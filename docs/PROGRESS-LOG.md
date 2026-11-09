@@ -81,3 +81,5 @@ Hồi quy backend với AWS registry/contract: 784 passed, 14 skipped trên Post
 - Viết USER-GUIDE.md với quyền, bước thao tác, cách đọc kết quả và xử lý lỗi cho các chức năng hiện hành. Phân biệt GĐ1–7 với R1–R5.
 - Hoàn thành source AWS FinOps read-only. STS 900 giây, session policy ARN Billing View, đối chiếu role/TTL, ký SigV4, POST Admin giữ quota bền vững trước khi gọi và GET Viewer đọc snapshot. Web có tab AWS và JSON export.
 - 797 tests backend đạt, 16 skip trên PostgreSQL/pgvector, 21 tests Web đạt và production build thành công. Chưa chạy request tới account AWS thật.
+
+Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready, HTTPS Now/FinOps 200, registry anonymous 401, audit 72 bản ghi hợp lệ. Bảng snapshot 0 dòng và flag AWS tắt. Backup AIOps trước rollout đã kiểm catalog. Chi tiết và đường rollback ở REPORT-VPS-DEPLOYMENT.md.

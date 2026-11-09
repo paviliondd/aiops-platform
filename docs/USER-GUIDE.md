@@ -12,7 +12,7 @@ Giai đoạn 1–7 mô tả nền tảng, AIOps Kubernetes, GitOps và Runbook, 
 | Giai đoạn 2 | MVP Kubernetes đã chạy, nghiệm thu còn mở | Đọc workload và incident trên VPS. Hot-fix, rollback và watchdog đã thử trong lab. Executor và LLM VPS cần cấu hình và nghiệm thu |
 | Giai đoạn 3 | Có từng chức năng | GitOps PR, post-mortem, Runbook Memory, Telegram và outbox. GitHub thật, runbook từ hot-fix VPS và paging còn cần nghiệm thu |
 | R1 | Now và FinOps CSV đã triển khai | Browser kiểm chứng dữ liệu cluster thật và CSV kiểm thử |
-| R2 | Hoàn thành lát cắt AWS FinOps trong source | Billing View, STS, quota, cache và giao diện snapshot. Cần account và role thử nghiệm để nghiệm thu live. Inventory AWS là lát cắt riêng |
+| R2 | Lát cắt AWS FinOps đã triển khai trên VPS | Billing View, STS, quota, cache và giao diện snapshot. AWS đang tắt trong khi chờ account và role để nghiệm thu live. Inventory AWS là lát cắt riêng |
 | Giai đoạn 4–7, R3–R5 | Theo checklist | ChatOps IaC, cloud apply, forecast, savings, chat điều tra, learning, HA và on-call mở rộng |
 
 Xem [checklist](CHECKLIST.md), [báo cáo GĐ2–3](REPORT-PHASE2-3.md), [lộ trình mở rộng](PRODUCT-CAPABILITIES.md) và [trạng thái VPS](REPORT-VPS-DEPLOYMENT.md) để đối chiếu bằng chứng lab, mock và production.

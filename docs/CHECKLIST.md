@@ -419,7 +419,7 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] Live browser file picker/filter/export với fixture QA rõ ràng; không coi fixture là bill AWS thật.
 
 - [x] Registry Billing View, ACL theo OIDC subject, IAM ARN cụ thể, contract request/response và 27 tests mục tiêu.
-- [ ] Transport AWS có short-lived identity, quota/cache và nghiệm thu account thật.
+- [ ] Nghiệm thu transport AWS với account, Billing View và workload identity thật.
 
 ### AWS FinOps chỉ đọc — 09/11/2026
 
@@ -429,3 +429,4 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] Kiểm thử mock transport, vai trò, cache, lỗi upstream và tranh chấp quota. Hồi quy 797 passed, 16 skipped trên Postgres. Web build và 21 tests đạt.
 - [x] USER-GUIDE.md hướng dẫn từng chức năng. CONNECT-AWS-FINOPS.md hướng dẫn cấu hình, API, nghiệm thu và xử lý lỗi.
 - [ ] Nghiệm thu account AWS thật và inventory AWS của R2.
+- [x] Rollout API/Web 329f071 trên VPS với AWS tắt. Readiness, bảng snapshot, HTTPS, anonymous 401, backup catalog và audit đạt.

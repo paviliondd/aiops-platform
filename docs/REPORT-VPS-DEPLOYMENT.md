@@ -121,3 +121,13 @@ Authenticated QA GitOps/Memory/Alerts và mobile 390px đạt; ảnh và checkpo
 ## Web Now / FinOps — 09/11/2026
 
 Web image `aiops-web:d827447`, source tại `/opt/aiops/ui-releases/d827447`. API/collector và release nền vẫn `5036269`; cập nhật chỉ Deployment Web. `/now` và `/finops` HTTPS 200. Browser SSO kiểm chứng Now dữ liệu thật và FinOps dùng fixture QA cục bộ, export thành công. Rollback Web có manifest trước rollout trong cùng thư mục. Không mở quyền AWS hoặc bật transport; endpoint registry AWS mới chỉ có trong source.
+
+## AWS FinOps R2 và hướng dẫn chức năng — 09/11/2026
+
+API và Web chạy image commit 329f071. Collector tiếp tục dùng 5036269. Archive source ở /opt/aiops/releases/329f071 có SHA256 ad27d905dc5622c762125cbee54c0aea763a89cb19c4315514c1f0762653b743. Cả tám Deployment Ready, API readiness qua Postgres, Redis và OPA. HTTPS /now và /finops trả 200. AWS registry không có phiên SSO trả 401. Audit ghi release và verify 72 bản ghi.
+
+Bảng aws_cost_reads đã tạo và có 0 dòng. AWS_COST_TRANSPORT_ENABLED=false được đặt trực tiếp trên Deployment API. Kiểm thử STS và Cost Explorer dùng mock. AWS thật cần workload identity, Billing View, IAM role và OIDC subject.
+
+Backup trước rollout ở /var/backups/aiops/329f071/aiops.dump, quyền 0600. Đã kiểm catalog pg_restore. Rollout có bản lưu Deployment tại /opt/aiops/releases/329f071/deployments-before.yaml. Nếu cần rollback, đối chiếu revision rồi đưa API về 5036269 và Web về d827447, kiểm readiness và HTTP. Schema mới mang tính bổ sung và có thể giữ khi rollback image.
+
+Tài liệu thao tác tại [Hướng dẫn sử dụng](USER-GUIDE.md) và [Kết nối AWS](CONNECT-AWS-FINOPS.md).

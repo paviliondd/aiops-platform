@@ -1,6 +1,8 @@
 # Đưa lên GitHub và triển khai VPS/minikube
 
-Ngày 07/11/2026. Thông tin đã có: **Ubuntu 24, 12 CPU, 10 GB RAM**, domain **aiops.linuxunity.com**, muốn HTTPS ngay từ đầu. Đã xác nhận profile/context `minikube`, Docker/containerd, 3 node, IP `192.168.49.2`, chưa có Ingress và StorageClass `standard`. Namespace ứng dụng chưa được chọn; hiện chỉ có `default` ngoài namespace hệ thống. **Chưa truy cập hoặc deploy lên VPS.**
+Ghi chú 09/11/2026. VPS đã triển khai. Xem [trạng thái và rollback hiện hành](REPORT-VPS-DEPLOYMENT.md), [hướng dẫn sử dụng](USER-GUIDE.md) và [bộ render Minikube](../deploy/minikube/README.md).
+
+Thông tin khảo sát ngày 07/11/2026: **Ubuntu 24, 12 CPU, 10 GB RAM**, domain **aiops.linuxunity.com**, muốn HTTPS ngay từ đầu. Đã xác nhận profile/context `minikube`, Docker/containerd, 3 node, IP `192.168.49.2`, chưa có Ingress và StorageClass `standard`. Namespace ứng dụng chưa được chọn; hiện chỉ có `default` ngoài namespace hệ thống.
 
 Runbook này giữ phần Git/build và thiết kế ban đầu. **Hướng dẫn rollout mới nhất và bộ render pilot đọc ở [deploy/minikube/README.md](../deploy/minikube/README.md)**: Caddy trên VPS → NodePort private, không cần Ingress. Chưa có Helm production hoặc nghiệm thu VPS. Không dùng file lab hoặc Compose localhost như cấu hình public.
 
