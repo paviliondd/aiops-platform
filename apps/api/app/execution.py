@@ -20,6 +20,7 @@ from aiops_sandbox.runner import SandboxSpec, run_sandbox
 
 from . import db
 from .clusters import ClusterError, KubeReader, gitops_owner, short_token
+from .ownership import check_incident_target
 from .revisions import resolve_revision
 from .explorer import containers
 
@@ -224,12 +225,15 @@ class ExecutionService:
         self.approvals,self.registry,self.store,self.audit=approvals,registry,store,audit
         self.sandbox_factory,self.reader_factory=sandbox_factory,reader_factory
 
-    def propose(self, cluster_id, action, user, incident_id=None, runbook_origin=None):
+    def propose(self, cluster_id, action, user, incident_id=None, runbook_origin=None, incident_evidence=None):
         cfg=self.registry.get(cluster_id,user)
         parsed=parse_action(action)
         reader=self.reader_factory(cfg);reader.namespace(parsed.namespace)
         current=reader.workload(parsed.namespace,parsed.kind,parsed.name)
-        if gitops_owner(current): raise ClusterError('gitops_requires_pr',409)
+        if incident_evidence is not None:
+            check_incident_target(incident_evidence, current, parsed.kind, parsed.name)
+        if gitops_owner(current) or (incident_evidence or {}).get("gitops"):
+            raise ClusterError("gitops_requires_pr", 409)
         revision = None
         sandbox = self.sandbox_factory(cfg)
         if parsed.type == 'rollout_undo':

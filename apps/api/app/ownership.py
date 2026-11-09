@@ -26,3 +26,18 @@ def pod_owner(reader,pod):
         except ClusterError as error:
             return {'status':'unavailable','reason':error.code,'gitops':sorted(markers)}
     return {'status':'unavailable','reason':'owner_chain_limit','gitops':sorted(markers)}
+
+
+def check_incident_target(evidence, current, kind, name):
+    """Keep a linked proposal on the controller identified by the incident."""
+    owner = evidence.get("owner")
+    if owner is None:
+        # Older incidents did not record controller identity.
+        return
+    workload = owner.get("workload")
+    if owner.get("status") != "available" or not workload or not workload.get("uid"):
+        raise ClusterError("incident_owner_unresolved", 409)
+    if (workload["kind"], workload["name"], workload["uid"]) != (
+        kind, name, current.get("metadata", {}).get("uid"),
+    ):
+        raise ClusterError("incident_workload_changed", 409)

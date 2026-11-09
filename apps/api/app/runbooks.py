@@ -156,6 +156,7 @@ class RunbookService:
         if len(row['actions'])!=1:raise ClusterError('runbook_single_action_required',409)
         # A fresh Kubernetes preview binds live UID/spec/config; no execution here.
         return self.execution.propose(incident['cluster_id'],row['actions'][0],user,incident_id=incident['id'],
+            incident_evidence=incident['evidence'],
             runbook_origin={'id':key,'revision':row['revision'],'context_hash':content_hash(row['context'])})
 
     def get(self,key,user):

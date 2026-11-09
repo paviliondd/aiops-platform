@@ -15,6 +15,7 @@ from aiops_actions import parse_action,content_hash
 from aiops_scrubber import scrub_text
 from .clusters import ClusterError,KubeReader
 from .execution import target_identity
+from .ownership import check_incident_target
 from .explorer import containers
 
 
@@ -121,6 +122,7 @@ class GitOpsService:
         if incident['cluster_id']!=cfg.id or incident['namespace']!=target['namespace']:raise ClusterError('incident_proposal_scope_mismatch',409)
         reader=self.reader_factory(cfg);reader.namespace(target['namespace'])
         current=reader.workload(target['namespace'],target['kind'],target['name'])
+        check_incident_target(incident.get("evidence", {}), current, target["kind"], target["name"])
         source,document=self.github.read(target);proposed=apply_action(action,document,target)
         binding={'route':'gitops_pr','cluster_id':cfg.id,'registry_hash':content_hash(cfg.model_dump(mode='json')),'target':target_identity(current),
                  'incident_id':incident['id'],'gitops_target_id':target_id,'target_config_hash':content_hash(target), 'repository':self.github.repository,'public_url':self.public_url,

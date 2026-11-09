@@ -7,7 +7,7 @@ from app.runbooks import RunbookService,MemoryRunbooks,PostgresRunbooks,signatur
 from aiops_actions import content_hash
 from app.clusters import ClusterError
 from app import db
-from .test_execution import svc,execution_store,ACTION,OP,AP,FakeSandbox
+from .test_execution import svc,execution_store,ACTION,OP,AP,FakeSandbox,FakeReader
 from .test_clusters import incident_store
 from .conftest import TEST_DB_URL
 
@@ -166,3 +166,11 @@ def test_management_compare_and_swap_rejects_stale_approved_update(runbooks):
     service.execute(first.id,first.action_hash,ADMIN)
     with pytest.raises(ClusterError):service.execute(second.id,second.action_hash,ADMIN)
     assert service.get(row['id'],ADMIN)['revision']==2
+
+
+def test_runbook_reuse_checks_live_workload_uid(runbooks):
+    service, _ = runbooks
+    row, _ = save(runbooks)
+    FakeReader.current["metadata"]["uid"] = "recreated-after-incident"
+    with pytest.raises(ClusterError, match="incident_workload_changed"):
+        service.reuse(row["id"], ROW, OP)

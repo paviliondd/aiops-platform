@@ -1,4 +1,5 @@
 import json
+import pytest
 from fastapi.testclient import TestClient
 from app import main
 from app.postmortem import build_postmortem
@@ -61,3 +62,31 @@ def test_proposal_incident_link_requires_same_authorized_scope(svc,incident_stor
     assert client.post(path,headers=headers,json={'action':ACTION,'incident_id':'missing'}).status_code==404
     response=client.post(path,headers=headers,json={'action':ACTION,'incident_id':'allowed'})
     assert response.status_code==201 and response.json()['binding']['incident_id']=='allowed'
+
+
+@pytest.mark.parametrize(("owner", "gitops", "expected"), [
+    ({"status": "available", "workload": {"kind": "Deployment", "name": "web", "uid": "uid-web"}}, [], None),
+    ({"status": "available", "workload": {"kind": "Deployment", "name": "web", "uid": "old-uid"}}, [], "incident_workload_changed"),
+    ({"status": "available", "workload": {"kind": "Deployment", "name": "other", "uid": "uid-web"}}, [], "incident_workload_changed"),
+    ({"status": "unavailable"}, [], "incident_owner_unresolved"),
+    ({"status": "available", "workload": {"kind": "Deployment", "name": "web", "uid": "uid-web"}}, ["Flux"], "gitops_requires_pr"),
+])
+def test_hotfix_proposal_matches_incident_owner(svc, incident_store, owner, gitops, expected):
+    main.app.dependency_overrides[get_registry] = lambda: svc.registry
+    main.app.dependency_overrides[get_incident_store] = lambda: incident_store
+    main.app.dependency_overrides[get_execution_service] = lambda: svc
+    row = document("linked")
+    row["evidence"].update(owner=owner, gitops=gitops)
+    incident_store.upsert(row)
+    headers = bearer(make_token(["operator"], username="op", sub="op-sub"))
+    response = TestClient(main.app).post(
+        "/api/clusters/local/proposals", headers=headers,
+        json={"action": ACTION, "incident_id": "linked"},
+    )
+    if expected is None:
+        assert response.status_code == 201
+        assert response.json()["binding"]["target"]["uid"] == "uid-web"
+    else:
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == expected
+        assert svc.approvals.store.list(200) == []

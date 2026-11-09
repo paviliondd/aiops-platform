@@ -32,7 +32,7 @@ def gitops(svc):
 
 def proposal(gitops):
     service,network,hotfix=gitops
-    a=service.propose('shop-web',ACTION,{'id':'incident','cluster_id':'local','namespace':'shop','plan':{'root_cause':'<script>untrusted</script>'}},OP)
+    a=service.propose('shop-web',ACTION,{'id':'incident','cluster_id':'local','namespace':'shop','plan':{'root_cause':'<script>untrusted</script>'},'evidence':{'owner':{'status':'available','workload':{'kind':'Deployment','name':'web','uid':'uid-web'}}}},OP)
     service.approvals.approve(a.id,user=AP.username,role=AP.role)
     return a
 
@@ -89,3 +89,17 @@ def test_sensitive_manifest_refused_without_approval(gitops):
 @pytest.mark.parametrize('path',['../secret.json','/absolute.json','deploy/../../secret.json','deploy/file.yaml'])
 def test_gitops_paths_are_allowlisted_json_only(path):
     with pytest.raises(ClusterError):targets(json.dumps([{**TARGET,'path':path}]))
+
+
+def test_gitops_rejects_replaced_incident_workload_before_github_reads(gitops):
+    service, network, hotfix = gitops
+    incident = {
+        "id": "incident", "cluster_id": "local", "namespace": "shop",
+        "evidence": {"owner": {"status": "available", "workload": {
+            "kind": "Deployment", "name": "web", "uid": "old-uid",
+        }}},
+    }
+    with pytest.raises(ClusterError, match="incident_workload_changed"):
+        service.propose("shop-web", ACTION, incident, OP)
+    assert not network.calls
+    assert hotfix.approvals.store.list(200) == []

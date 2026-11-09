@@ -39,11 +39,13 @@ class DispatchBody(BaseModel):
 @router.post('/clusters/{cluster_id}/proposals',status_code=201)
 def propose(cluster_id: str,body: ProposalBody,user: User=Depends(require_role('operator')),service=Depends(get_execution_service), registry=Depends(get_registry), incidents=Depends(get_incident_store)):
     try:
+        evidence = None
         if body.incident_id is not None:
             row = incident(body.incident_id, user, registry, incidents)
             if row["cluster_id"] != cluster_id or row["namespace"] != body.action.get("namespace"):
                 raise ClusterError("incident_proposal_scope_mismatch", 409)
-        a=service.propose(cluster_id,body.action,user,incident_id=body.incident_id)
+            evidence = row["evidence"]
+        a=service.propose(cluster_id,body.action,user,incident_id=body.incident_id,incident_evidence=evidence)
         return {**view(a),'binding':a.doc()['binding']}
     except ClusterError as e: raise HTTPException(e.status,detail={'code':e.code})
     except ApprovalError as e: raise HTTPException(e.http_status,detail={'code':e.code})
