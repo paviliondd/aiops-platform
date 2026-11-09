@@ -22,6 +22,7 @@ from .routes_postmortem import router as postmortem_router
 from .routes_integrations import router as integrations_router
 from .routes_gitops import router as gitops_router
 from .routes_runbooks import router as runbooks_router
+from .routes_aws_costs import router as aws_costs_router
 
 
 @asynccontextmanager
@@ -55,6 +56,7 @@ app.include_router(postmortem_router)
 app.include_router(integrations_router)
 app.include_router(gitops_router)
 app.include_router(runbooks_router)
+app.include_router(aws_costs_router)
 
 
 @app.get("/health")

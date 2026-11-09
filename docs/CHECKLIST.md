@@ -406,7 +406,7 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 
 - [x] Đối chiếu các nhóm Respond/Kubernetes/AWS/FinOps/Learning/AI/Enterprise với nền hiện tại; phân biệt tính năng thấy trong ảnh và backend chưa thể biết.
 - [x] Code trang Now tổng hợp API thật theo cluster/namespace; partial/unknown, không data mẫu, bounded recent incidents, export metadata và chống response cũ lẫn scope.
-- [ ] Browser/live rollout Now; không dùng Web build thay kiểm chứng tương tác thật.
+- [x] Rollout Now và browser SSO: dữ liệu thật, đổi scope và export metadata đạt; chưa xác nhận mobile 390px.
 - [ ] Cloud account registry/ACL + AWS read-only inventory/cost source; cần identity/account hợp lệ, không lấy root VPS làm cloud credential.
 - [ ] FinOps totals/delta/details/export, waterfall reconcile, forecast/budget và savings evidence.
 - [ ] Read-only investigation chat, Decisions/Analyses và learning shadow/detect sau eval.
@@ -416,4 +416,7 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] Parser normalized CSV có bounds/strict dates/decimal/quoted fields; integer millionths, negative credits, overflow guard.
 - [x] Filters month/compare/currency/account/region/team, totals/delta/waterfall reconcile/service breakdown và export aggregate JSON; missing period/undefined percentage không bị đổi thành 0.
 - [x] 21 frontend tests (18 FinOps + 3 auth) và Web build đạt. Forecast/savings/cloud connector chưa triển khai, không dùng số mẫu mặc định.
-- [ ] Live browser file picker/filter/export với fixture QA rõ ràng; không coi fixture là bill AWS thật.
+- [x] Live browser file picker/filter/export với fixture QA rõ ràng; không coi fixture là bill AWS thật.
+
+- [x] Registry Billing View, ACL theo OIDC subject, IAM ARN cụ thể, contract request/response và 27 tests mục tiêu.
+- [ ] Transport AWS có short-lived identity, quota/cache và nghiệm thu account thật.

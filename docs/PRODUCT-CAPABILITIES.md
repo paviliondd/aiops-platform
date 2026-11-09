@@ -70,3 +70,9 @@ Chức năng có thật: chọn tháng/kỳ so sánh/currency/account/region/tea
 Forecast/savings hiển thị chưa đủ dữ liệu, không bịa estimate/risk. Export chỉ aggregate được chọn, không đính kèm raw CSV. Các nhu cầu account ACL phía server/role ngắn hạn/usage/change evidence vẫn thuộc connector AWS ở R2–R3. Không có mutate resource, lưu budget hoặc tự approve từ module CSV.
 
 Validation dùng fixture ghi rõ QA-* (không phải hóa đơn AWS). Fixture không auto-load trong sản phẩm; kiểm thử qua file picker, các filter và JSON download. Test monetary arithmetic/reconciliation, malformed input/bounds, currency isolation, missing data và auth regression; browser/live bằng chứng ghi riêng sau rollout.
+
+## Checkpoint VPS và AWS — 09/11/2026
+
+Web `d827447` đã rollout riêng trên VPS, API/collector tiếp tục `5036269`. Now: browser đăng nhập, đọc một workload/một incident trong namespace demo, export không chứa evidence và đổi scope xóa snapshot cũ. FinOps: fixture QA sáu dòng, USD 145 so với 120, waterfall +25; lọc QA-A ra 140/+20; VND thiếu kỳ trước trả unknown; team breakdown và export aggregate đạt. CSV kiểm thử không phải bill AWS. 21 frontend tests và Web build 17 routes đạt. Desktop đã kiểm; lần đo viewport hẹp không xác nhận 390px nên chưa nghiệm thu mobile ở kích thước đó.
+
+Lát cắt R2 trong source: registry AWS Billing View và hợp đồng truy vấn/chuẩn hóa Cost Explorer, 27 ca kiểm thử mục tiêu. Chưa triển khai transport hoặc rollout backend AWS. Xem [chuẩn bị AWS FinOps](CONNECT-AWS-FINOPS.md).

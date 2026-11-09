@@ -67,3 +67,11 @@ Lát cắt R1: `/now` dùng inventory và incident APIs thật, scope chọn rõ
 ### Bổ sung FinOps dùng ngay bằng CSV cục bộ
 
 Ngoài kế hoạch connector, đã code `/finops`: file xử lý tại browser, không POST/LLM/DB/localStorage; totals/compare/account-region-team-currency filters, waterfall reconcile theo service, breakdown và aggregate JSON export. Strict normalized CSV 2 MB/10k rows, integer millionths, credits/overflow guards; thiếu kỳ thì unknown, baseline <=0 không tính tỷ lệ giả. Không forecast/savings từ dữ liệu chưa đủ bằng chứng. 18 FinOps tests +3 auth regression đạt, Web build/TypeScript đạt. Dùng QA-* fixture để nghiệm thu tương tác, không có default demo costs trên sản phẩm.
+
+## 09/11/2026 — Nghiệm thu Now/FinOps và nền AWS Billing View
+
+- VPS Web d827447, source archive Web SHA256 162c95ccdf09d7006613e2c40aded13e26ce1bc3c0aad0ed84a4d78d713d574f; deployment trước ở /opt/aiops/ui-releases/d827447/web-before.yaml. API/collector giữ 5036269. HTTPS /now và /finops 200.
+- Now đã đọc workload/incident thật, export metadata thành công, đổi scope vô hiệu export cũ. FinOps kiểm tra file picker, tháng/region/account/team/currency, waterfall đối soát và JSON export bằng fixture QA. Không có kết nối AWS. 21 frontend tests, production build đạt.
+- Bắt đầu R2: registry Billing View với subject ACL và audit, policy đọc một ARN, hợp đồng hai tháng đã đóng và chuẩn hóa decimal. Không SDK/live network. Từ chối sai scope, kỳ, currency, pagination. Hướng dẫn CONNECT-AWS-FINOPS.md và 27 tests mục tiêu.
+
+Hồi quy backend với AWS registry/contract: 784 passed, 14 skipped trên PostgreSQL/pgvector; 629 passed, 169 skipped memory. Bằng chứng UI riêng: validation/dashboard-aws/summary.json và images/finops-csv-qa.png. Không phát sinh call AWS, không rollout backend mới.

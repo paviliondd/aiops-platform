@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-09",
+  "web_commit": "d827447",
+  "api_vps_commit": "5036269",
+  "web_build": "passed, 17 routes",
+  "frontend_tests": 21,
+  "public_https": {
+    "now": 200,
+    "finops": 200
+  },
+  "now": {
+    "authenticated": true,
+    "workloads": 1,
+    "incidents": 1,
+    "metadata_export": true,
+    "scope_change_cleared_snapshot": true
+  },
+  "finops": {
+    "source": "synthetic QA CSV, not AWS",
+    "picker": true,
+    "scope_filters": true,
+    "waterfall_reconciled": true,
+    "missing_period_unknown": true,
+    "aggregate_export": true
+  },
+  "mobile_390px": "not verified",
+  "aws": {
+    "registry_and_contract_tests": 27,
+    "transport_enabled": false,
+    "provider_requests": 0,
+    "vps_rollout": false
+  },
+  "backend_regression": {
+    "postgres": {
+      "passed": 784,
+      "skipped": 14
+    },
+    "memory": {
+      "passed": 629,
+      "skipped": 169
+    }
+  }
+}

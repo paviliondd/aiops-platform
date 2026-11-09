@@ -117,3 +117,7 @@ Backup pre-rollout `/var/backups/aiops/5036269` 0600 được restore thật và
 Mật khẩu aiops-admin đã reset theo yêu cầu trực tiếp, cập nhật `/root/aiops-access.txt` 0600 và SSO login đạt. Keycloak recovery tạm đã cleanup hoàn toàn, tài khoản platform-admin giữ nguyên; mật khẩu quản trị từng ghi trước đó không đăng nhập được nên file handoff đã đánh dấu lịch sử. Backup trước recovery ở `/var/backups/aiops/password-reset-20261108`. Hướng dẫn RECOVER-ACCESS.md. Không còn file credential tạm trên máy làm việc/VPS; không in password vào report.
 
 Authenticated QA GitOps/Memory/Alerts và mobile 390px đạt; ảnh và checkpoint đầy đủ trong REPORT-PHASE2-3.md. Không coi queue trống là live delivery hoặc hệ thống paging đã nghiệm thu.
+
+## Web Now / FinOps — 09/11/2026
+
+Web image `aiops-web:d827447`, source tại `/opt/aiops/ui-releases/d827447`. API/collector và release nền vẫn `5036269`; cập nhật chỉ Deployment Web. `/now` và `/finops` HTTPS 200. Browser SSO kiểm chứng Now dữ liệu thật và FinOps dùng fixture QA cục bộ, export thành công. Rollback Web có manifest trước rollout trong cùng thư mục. Không mở quyền AWS hoặc bật transport; endpoint registry AWS mới chỉ có trong source.

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     k8s_clusters: str = "[]"
+    aws_billing_scopes: str = "[]"
     public_url: str = ""
     runbooks_enabled: bool = False
     gitops_targets: str = "[]"
