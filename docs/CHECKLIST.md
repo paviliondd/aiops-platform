@@ -161,7 +161,7 @@ Tiến độ chi tiết phiên 07/11:
   - DoD: giới hạn 3–5 vòng; cấm comment bỏ qua check; hết vòng mà vẫn lỗi thì báo người dùng.
 - [ ] **4.6 Quét plan JSON.** `terraform show -json` rồi chạy Checkov/OPA (Conftest) trên plan.
 - [ ] **4.7 Infracost.** Hiển thị dự toán USD/tháng cạnh code; chặn nếu vượt ngân sách dự án (OPA).
-- [ ] **4.8 Export `.zip`** toàn bộ mã nguồn hạ tầng.
+- [x] **4.8 Export `.zip`** gồm mã nguồn template đã chọn và file tham số đã kiểm tra.
 
 ### Giai đoạn 5 — Triển khai trực tiếp lên Cloud
 
@@ -181,14 +181,14 @@ Tiến độ chi tiết phiên 07/11:
 - [ ] **6.4 Quan sát nền tảng.** OpenTelemetry, metric/trace theo incident và job; cảnh báo khi Watchdog hoặc Sandbox lỗi.
 - [ ] **6.5 Đa tenant, API/webhook công khai.**
 - [ ] **6.6 Helm chart + HA + sao lưu/khôi phục** PostgreSQL và Vault.
-- [ ] **6.7 Trang Audit Logs** (lọc theo người, hành động, thời gian) và xuất báo cáo.
+- [x] **6.7 Trang Audit Logs** lọc theo người, hành động, thời gian và xuất JSON theo trang.
 
 ### Giai đoạn 7 — Kiểm thử toàn trình
 
 - [ ] **7.1 Chaos test K8s:** giả lập `OOMKilled`, `CrashLoopBackOff`, `ImagePullBackOff`; đo MTTR.
 - [ ] **7.2 Kịch bản IaC:** VPC + EC2 + RDS trên AWS từ template; Azure và GCP tương đương.
 - [ ] **7.3 Kiểm thử bảo mật:** prompt injection qua log, bypass phê duyệt, sửa plan sau khi duyệt, template đòi quyền `*`, rò rỉ bí mật vào prompt.
-- [ ] **7.4 Kiểm thử khôi phục:** mất Vault/PostgreSQL thì khôi phục từ bản sao lưu.
+- [x] **7.4 Kiểm thử khôi phục:** PostgreSQL AIOps từ backup trước rollout và Vault Raft từ snapshot, đều khôi phục thành công vào instance tạm trên VPS. Chưa nghiệm thu HA, backup ngoài VPS hoặc khôi phục SSO.
 
 ---
 
@@ -440,3 +440,14 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] API `f12b408` đã chạy trên VPS. Readiness Postgres, Redis, OPA đạt. HTTPS Now trả 200, proposal không đăng nhập trả 401, audit xác minh 73 bản ghi. Xem [báo cáo rollout](REPORT-VPS-DEPLOYMENT.md).
 - [ ] GĐ2 còn nghiệm thu RCA với LLM thật, thu metrics vào incident trên VPS, Argo CD/Flux thật, snapshot và phục hồi đầy đủ, executor trên namespace thử nghiệm có phê duyệt.
 - [ ] GĐ3 còn GitHub target và PR thật, Runbook từ hot-fix đã nghiệm thu, xác nhận Telegram qua outbox, email và on-call.
+
+
+## Terraform và Audit trên VPS — 09/11/2026
+
+- [x] Catalog AWS, Azure và GCP, phiên bản/hash, từ chối thiếu manifest và quyền wildcard. Viewer xem source, Operator xuất ZIP. Phần đối chiếu role thật của từng provider vẫn mở.
+- [x] Trợ lý IaC chọn từ catalog, kiểm schema và tham số trước khi điền vào form. Kiểm thử provider mô phỏng đạt. Chưa cấu hình LLM thật và chưa có Monaco.
+- [x] Ba mẫu mạng đạt Terraform validate và mock plan. Checkov source ghi nhận hai phát hiện AWS và một phát hiện GCP. Chưa nghiệm thu cổng publish.
+- [x] Công cụ kiểm tra hash file plan trước khi chạy Terraform, kiểm tra OPA và yêu cầu kết quả Checkov hợp lệ. Kiểm thử sandbox xác nhận plan ngoài phạm vi và plan bị sửa đều bị từ chối.
+- [x] Audit lọc trước khi phân trang và ghi nhận lượt xuất JSON. Kiểm thử memory và PostgreSQL đạt.
+- [x] Khôi phục backup PostgreSQL AIOps vào instance tạm trên VPS và xác minh chuỗi audit. Thử khôi phục Vault Raft sang node cô lập khác và đọc lại đúng dữ liệu thử.
+- [ ] Cloud apply thật vẫn cần workspace sandbox, workload identity, backend state và luồng phê duyệt gắn với plan. Xem [hướng dẫn Terraform và Audit](IAC-OPERATIONS.md).

@@ -91,3 +91,12 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Thêm kiểm tra UID workload cho proposal liên kết incident qua hot-fix, GitOps và Runbook. Bổ sung test hai backend. Tách hai test trạng thái tích hợp khỏi PostgreSQL local.
 - Build và chạy hồi quy PostgreSQL/pgvector trên VPS với DB test riêng. Rollout API `f12b408`, tám Deployment Ready, audit 73 bản ghi. Gỡ container kiểm thử sau khi chạy.
 - Chuyển checklist watchdog có Prometheus thật và inverse được duyệt sang hoàn thành trong lab theo bằng chứng đã lưu. Nghiệm thu trên VPS và khôi phục snapshot đầy đủ vẫn mở.
+
+
+## 09/11/2026 — Giai đoạn 4–7
+
+- Rollout catalog Terraform cho ba provider, trợ lý chọn template có schema và Audit filter/export. API/Web `c5629da`, 8 Deployment Ready và 75 bản ghi audit hợp lệ.
+- Terraform validate và mock plan đạt cho ba mẫu. Checkov ghi phát hiện AWS/GCP. OPA đạt 38 test và verifier từ chối plan sai hash hoặc ngoài phạm vi.
+- Khôi phục thử PostgreSQL/pgvector từ backup trước rollout trong instance tạm. Chuỗi audit của bản khôi phục xác minh 73 bản ghi.
+- Cập nhật hướng dẫn cấu hình, điều kiện nghiệm thu từng giai đoạn và phạm vi kiểm thử trong [IAC-OPERATIONS.md](IAC-OPERATIONS.md).
+- Vault Raft restore drill trên VPS thành công. Node mới đọc được marker từ snapshot nguồn. Container và file tạm đã dọn.

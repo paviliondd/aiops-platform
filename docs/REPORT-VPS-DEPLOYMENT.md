@@ -142,3 +142,18 @@ API chạy `f12b408`, Web chạy `329f071`, collector chạy `5036269`. Source a
 Hồi quy trên PostgreSQL/pgvector tạm đạt 810 ca và bỏ qua 16. Ca renderer còn lại cần thư mục `.local` ghi được, đã chạy lại với mount riêng và đạt. Bộ kiểm thử RAM trên local đạt 645 ca và bỏ qua 182 sau khi cô lập gateway của hai test trạng thái tích hợp khỏi database. Các ca RAM không cần container.
 
 Quay lại API `329f071` nếu cần bằng `kubectl --context minikube -n aiops set image deployment/aiops-api aiops-api=aiops-api:329f071` dưới tài khoản vận hành Minikube. Kiểm tra rollout và `/ready` sau khi đổi image. Cấu hình trước rollout lưu tại `/opt/aiops/releases/f12b408/api-before.yaml`.
+
+
+## Terraform và Audit — 09/11/2026
+
+API và Web chạy `c5629da` sau khi kiểm chứng release catalog/Audit `1d48d05`. Collector chạy `5036269`. Tám Deployment Ready. Readiness Postgres, Redis và OPA đạt. HTTPS `/iac`, `/audit` và `/now` trả 200. Gợi ý Terraform và xuất Audit không có SSO trả 401. Audit rollout được ghi và xác minh 75 bản ghi. Các luồng đã đăng nhập kiểm qua API test. LLM thật chưa cấu hình và không tạo tài nguyên cloud.
+
+- PostgreSQL/pgvector với source runtime `c5629da` đạt 832 test và bỏ qua 16. Web build đạt, 21 test frontend đạt.
+- OPA đạt 38 test. Terraform 1.11.4 validate và mock plan đạt cho AWS, Azure và GCP. Sandbox chạy CLI kiểm chứng từ chối plan ngoài loại mạng và plan bị sửa sau khi lấy hash.
+- Checkov 3.4.0 quét source với mạng tắt. Azure đạt 2/2. AWS đạt 1 và còn `CKV2_AWS_12` (security group mặc định) cùng `CKV2_AWS_11` (flow logs). GCP còn `CKV2_GCP_18` (firewall riêng). Kết quả ở release VPS. Không bỏ qua kiểm tra.
+- Backup PostgreSQL trước rollout lưu tại `/var/backups/aiops/1d48d05/aiops.dump` quyền 0600. Đã restore vào PostgreSQL/pgvector tạm trên mạng Docker nội bộ và xác minh 73 bản ghi audit của bản backup. Đã gỡ container thử nghiệm.
+
+Để quay lại phiên bản trước, đưa image API/Web về `1d48d05` và kiểm tra rollout/readiness. Nếu cần quay trước đợt Terraform/Audit, image tương ứng là API `f12b408` và Web `329f071`. Manifest rollback lưu tại thư mục release. Xem [hướng dẫn vận hành và nghiệm thu](IAC-OPERATIONS.md).
+
+
+Vault Raft drill dùng hai container thử nghiệm tắt mạng trên VPS. Snapshot nguồn đã khôi phục sang node mới, unseal bằng key của nguồn và đọc lại đúng marker. Mọi container và file tạm của drill đã dọn. VPS AIOps hiện chưa có Vault runtime để nghiệm thu HA hoặc restore production. Kết quả ở `/opt/aiops/releases/c5629da/vault-restore-lab.log`.

@@ -55,6 +55,23 @@ def verify(plan: Path, expected_sha256: str, workspace: Path, policy: Path) -> s
         )
         if result.stdout.strip() != b"true":
             raise PlanRejected("plan policy denied")
+        scan_path = work / "checkov.json"
+        with scan_path.open("wb") as output:
+            scan = subprocess.run(
+                ["checkov", "--file", str(projection), "--framework", "terraform_plan",
+                 "--skip-download", "--output", "json"],
+                cwd=work, stdout=output, stderr=subprocess.DEVNULL, check=False, timeout=90,
+            )
+        if scan.returncode != 0:
+            raise PlanRejected("plan security scan did not pass")
+        report = json.loads(read_bounded(scan_path, JSON_LIMIT))
+        summary = report.get("summary") if isinstance(report, dict) else None
+        if not isinstance(summary, dict) or not all(
+            type(summary.get(key)) is int for key in ("passed", "failed", "skipped", "parsing_errors")
+        ):
+            raise PlanRejected("plan security scan result invalid")
+        if summary["passed"] < 1 or any(summary[key] != 0 for key in ("failed", "skipped", "parsing_errors")):
+            raise PlanRejected("plan security scan did not pass")
     return digest
 
 

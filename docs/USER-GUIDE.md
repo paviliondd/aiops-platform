@@ -191,3 +191,10 @@ Xem [triển khai và backup VPS](DEPLOY-VPS-MINIKUBE.md).
 | Chuẩn bị Billing View và workload identity | [AWS FinOps](CONNECT-AWS-FINOPS.md) |
 | Khôi phục SSO | [Phục hồi truy cập](RECOVER-ACCESS.md) |
 | Tiến độ và bằng chứng | [Checklist](CHECKLIST.md), [log tiến độ](PROGRESS-LOG.md), [lộ trình dashboard](PRODUCT-CAPABILITIES.md) |
+
+
+## 19. Terraform và báo cáo Audit
+
+Mở **Cloud → Terraform** để chọn mẫu mạng AWS, Azure hoặc GCP, xem các file Terraform và tải ZIP với tham số đã kiểm tra. Operator có thể dùng **Gợi ý cấu hình** khi AI Gateway sẵn sàng. Mỗi gợi ý cần người dùng xem lại trước khi tải. Xem [thao tác Terraform và điều kiện dùng cloud sandbox](IAC-OPERATIONS.md).
+
+Trong **Audit**, Approver hoặc Admin có thể lọc theo người thực hiện, hành động và mốc giờ địa phương. **Tải JSON** xuất tối đa 200 bản ghi khớp. Chọn **Kiểm tra chuỗi hash** để kiểm tra toàn bộ nhật ký. Xem [cách lọc, phân trang và xuất Audit](IAC-OPERATIONS.md#4-lọc-và-xuất-báo-cáo-audit).
