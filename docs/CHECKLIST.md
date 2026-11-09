@@ -131,7 +131,8 @@ Tiến độ chi tiết phiên 07/11:
 - [ ] GitOps PR UX/integration, timeline/recovery UI và mobile QA (2.7).
 - [x] Scale thật qua Docker sandbox, OPA/Postgres/approval; chống replay và unknown outcome; Temporal thật.
 - [x] Temporal timer 180s + rollout; không có metrics trả unknown. Approved inverse scale và từ chối rollback sai scope có tests.
-- [ ] Watchdog/rollback thật với Prometheus và hoàn tác resource patch/manifest (2.9).
+- [x] Watchdog 180 giây với Prometheus TLS thật và inverse resource patch có approval riêng trong lab (2.9). Xem [bằng chứng Temporal/Prometheus](validation/phase2-3/temporal-prometheus-lab.json).
+- [ ] Nghiệm thu watchdog trên VPS và khôi phục từ snapshot manifest đầy đủ (2.8–2.9).
 - [x] Nhận marker ArgoCD/Flux và chặn hot-fix đã nhận diện.
 - [ ] Kiểm chứng Argo/Flux thật và owner-chain đầy đủ (2.10).
 
@@ -430,3 +431,12 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] USER-GUIDE.md hướng dẫn từng chức năng. CONNECT-AWS-FINOPS.md hướng dẫn cấu hình, API, nghiệm thu và xử lý lỗi.
 - [ ] Nghiệm thu account AWS thật và inventory AWS của R2.
 - [x] Rollout API/Web 329f071 trên VPS với AWS tắt. Readiness, bảng snapshot, HTTPS, anonymous 401, backup catalog và audit đạt.
+
+
+## VPS là môi trường vận hành duy nhất — 09/11/2026
+
+- [x] Gỡ 13 container AIOps khỏi Docker Desktop, gồm Compose, kind và công cụ test. Kiểm lại Docker Desktop có 0 container. Giữ volume PostgreSQL local để có thể phục hồi dữ liệu khi cần.
+- [x] Hot-fix, GitOps PR và tái sử dụng runbook đối chiếu kind, tên và UID của workload trong bằng chứng với workload hiện tại trước khi tạo proposal. Hot-fix chuyển sang đường PR nếu bằng chứng đã nhận diện GitOps.
+- [x] API `f12b408` đã chạy trên VPS. Readiness Postgres, Redis, OPA đạt. HTTPS Now trả 200, proposal không đăng nhập trả 401, audit xác minh 73 bản ghi. Xem [báo cáo rollout](REPORT-VPS-DEPLOYMENT.md).
+- [ ] GĐ2 còn nghiệm thu RCA với LLM thật, thu metrics vào incident trên VPS, Argo CD/Flux thật, snapshot và phục hồi đầy đủ, executor trên namespace thử nghiệm có phê duyệt.
+- [ ] GĐ3 còn GitHub target và PR thật, Runbook từ hot-fix đã nghiệm thu, xác nhận Telegram qua outbox, email và on-call.

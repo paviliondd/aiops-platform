@@ -86,3 +86,10 @@ Chủ tài khoản yêu cầu reset khi quên mật khẩu. Đã reset **riêng 
 Browser: GitOps không target → proposal disabled; Memory controls/read-only not-found đúng storage; Alerts hiển thị channel/outbox enabled và counts 0. Cả ba ở 390px không tràn ngang, viewport đã trả về mặc định. Ảnh `images/{gitops,runbooks,alerts}-vps.png` và `-mobile.png`.
 
 **Chưa nghiệm thu toàn bộ GĐ2/GĐ3:** LLM thật/semantic injection eval và LangGraph orchestration; snapshot/restore rộng hơn và Argo/Flux thật; runtime GitHub PR bằng token/path ứng dụng; executor production với đúng identities/approvers; Memory source live trên VPS và delivery outbox thật; ack/on-call còn thiếu. Không sửa tick tổng thể để che các phần này. Email/Groq chưa có keys, GitOps chưa target/token, voice là nhu cầu tương lai của chủ dự án. Hướng dẫn cluster/integrations đã có đủ các bước cấu hình hiện hỗ trợ và giới hạn.
+
+
+## Đối chiếu owner khi tạo proposal — 09/11/2026
+
+Hot-fix liên kết incident, GitOps PR và tái sử dụng runbook cùng kiểm tra UID từ evidence trước khi tạo approval. Nếu controller đã bị thay thế hoặc evidence ghi nhận owner không phân giải được, hệ thống từ chối. Kiểm thử GitOps xác nhận không gọi GitHub khi UID đã đổi. Incident cũ thiếu trường owner giữ khả năng liên kết thủ công. Approval mới vẫn gắn UID/spec/config hiện tại và execution kiểm tra lại trước khi ghi.
+
+API `f12b408` chạy trên VPS. Hai backend đã kiểm tra các trường hợp khớp UID, UID đổi, sai workload, thiếu owner và marker Flux. Xem [bằng chứng rollout](REPORT-VPS-DEPLOYMENT.md). Executor, LLM và GitOps targets vẫn chưa cấu hình trên VPS. Chưa nghiệm thu đầy đủ GĐ2 và GĐ3.

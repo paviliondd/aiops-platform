@@ -81,6 +81,9 @@ Cần executor và namespace được phép ghi, Temporal worker, sandbox và ng
 
 Form JSON chung trong Approvals có thể dùng để kiểm schema và dựng argv. Muốn ghi cluster, tạo proposal có binding từ preview. Xem [vận hành cluster](CLUSTER-OPERATIONS.md) và [restart](REPORT-RESTART.md).
 
+
+Với proposal gắn incident có thông tin controller, hệ thống so kind, tên và UID trong evidence với workload hiện tại. Nếu gặp `incident_workload_changed` hoặc `incident_owner_unresolved`, kiểm tra lại owner trong Explorer và dùng incident mới ghi nhận đúng UID. Nếu gặp `gitops_requires_pr`, chọn GitOps và target đã được quản trị viên cấu hình. Incident đời cũ chưa có trường owner vẫn dùng được cho liên kết thủ công. Khi dùng runbook, kiểm tra ngữ cảnh và UID trước khi gửi lại proposal.
+
 ## 8. Watchdog và hoàn tác
 
 1. Sau khi execution forward thành công, theo dõi cửa sổ watchdog 180 giây.

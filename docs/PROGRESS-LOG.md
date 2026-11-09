@@ -83,3 +83,11 @@ Hồi quy backend với AWS registry/contract: 784 passed, 14 skipped trên Post
 - 797 tests backend đạt, 16 skip trên PostgreSQL/pgvector, 21 tests Web đạt và production build thành công. Chưa chạy request tới account AWS thật.
 
 Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready, HTTPS Now/FinOps 200, registry anonymous 401, audit 72 bản ghi hợp lệ. Bảng snapshot 0 dòng và flag AWS tắt. Backup AIOps trước rollout đã kiểm catalog. Chi tiết và đường rollback ở REPORT-VPS-DEPLOYMENT.md.
+
+
+## 09/11/2026 — Dừng runtime local, tiếp tục GĐ2/GĐ3
+
+- Gỡ 13 container AIOps khỏi Docker Desktop theo yêu cầu chủ dự án. Kiểm lại 0 container và giữ volume dữ liệu Compose.
+- Thêm kiểm tra UID workload cho proposal liên kết incident qua hot-fix, GitOps và Runbook. Bổ sung test hai backend. Tách hai test trạng thái tích hợp khỏi PostgreSQL local.
+- Build và chạy hồi quy PostgreSQL/pgvector trên VPS với DB test riêng. Rollout API `f12b408`, tám Deployment Ready, audit 73 bản ghi. Gỡ container kiểm thử sau khi chạy.
+- Chuyển checklist watchdog có Prometheus thật và inverse được duyệt sang hoàn thành trong lab theo bằng chứng đã lưu. Nghiệm thu trên VPS và khôi phục snapshot đầy đủ vẫn mở.

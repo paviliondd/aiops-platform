@@ -131,3 +131,14 @@ Bảng aws_cost_reads đã tạo và có 0 dòng. AWS_COST_TRANSPORT_ENABLED=fal
 Backup trước rollout ở /var/backups/aiops/329f071/aiops.dump, quyền 0600. Đã kiểm catalog pg_restore. Rollout có bản lưu Deployment tại /opt/aiops/releases/329f071/deployments-before.yaml. Nếu cần rollback, đối chiếu revision rồi đưa API về 5036269 và Web về d827447, kiểm readiness và HTTP. Schema mới mang tính bổ sung và có thể giữ khi rollback image.
 
 Tài liệu thao tác tại [Hướng dẫn sử dụng](USER-GUIDE.md) và [Kết nối AWS](CONNECT-AWS-FINOPS.md).
+
+
+## Chuyển sang VPS duy nhất và ràng buộc UID incident — 09/11/2026
+
+Đã gỡ 13 container AIOps trên Docker Desktop, gồm 10 container Compose, kind control plane, proxy lab và Postgres kiểm thử. Kiểm lại còn 0 container. Giữ volume `aiops-platform_postgres_data`. Các kiểm thử có dịch vụ phụ trợ dùng container tạm trên VPS với mạng riêng và database `aiops_test`. Đã gỡ container PostgreSQL tạm sau kiểm thử.
+
+API chạy `f12b408`, Web chạy `329f071`, collector chạy `5036269`. Source archive ở `/opt/aiops/releases/f12b408`. Tám Deployment Ready, hai PVC Bound, API readiness kiểm Postgres, Redis và OPA. Now trả HTTPS 200. Proposal không có SSO trả 401. Audit ghi rollout và xác minh 73 bản ghi. Kiểm tra cấu hình xác nhận executor, LLM provider và GitOps targets chưa bật. Outbox đang bật.
+
+Hồi quy trên PostgreSQL/pgvector tạm đạt 810 ca và bỏ qua 16. Ca renderer còn lại cần thư mục `.local` ghi được, đã chạy lại với mount riêng và đạt. Bộ kiểm thử RAM trên local đạt 645 ca và bỏ qua 182 sau khi cô lập gateway của hai test trạng thái tích hợp khỏi database. Các ca RAM không cần container.
+
+Quay lại API `329f071` nếu cần bằng `kubectl --context minikube -n aiops set image deployment/aiops-api aiops-api=aiops-api:329f071` dưới tài khoản vận hành Minikube. Kiểm tra rollout và `/ready` sau khi đổi image. Cấu hình trước rollout lưu tại `/opt/aiops/releases/f12b408/api-before.yaml`.

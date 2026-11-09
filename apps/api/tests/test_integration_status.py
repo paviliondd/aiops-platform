@@ -1,6 +1,16 @@
+import pytest
 from fastapi.testclient import TestClient
+from app.deps import get_llm_gateway
+from app.llm import InMemoryUsageStore, LLMGateway
 from app.main import app
 from .helpers import bearer,make_token
+
+
+@pytest.fixture(autouse=True)
+def in_memory_usage():
+    app.dependency_overrides[get_llm_gateway] = lambda: LLMGateway([], InMemoryUsageStore())
+    yield
+    app.dependency_overrides.pop(get_llm_gateway, None)
 
 
 def test_integration_status_is_admin_only_and_explicitly_disabled():
