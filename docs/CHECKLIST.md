@@ -451,3 +451,5 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] Audit lọc trước khi phân trang và ghi nhận lượt xuất JSON. Kiểm thử memory và PostgreSQL đạt.
 - [x] Khôi phục backup PostgreSQL AIOps vào instance tạm trên VPS và xác minh chuỗi audit. Thử khôi phục Vault Raft sang node cô lập khác và đọc lại đúng dữ liệu thử.
 - [ ] Cloud apply thật vẫn cần workspace sandbox, workload identity, backend state và luồng phê duyệt gắn với plan. Xem [hướng dẫn Terraform và Audit](IAC-OPERATIONS.md).
+
+- [x] AWS sandbox được chọn trước. Đã kiểm tra issuer Minikube và chuẩn bị hướng dẫn IAM OIDC, preflight chỉ đọc và workflow mẫu. Chờ tạo account scope, role và hai bucket để chạy preflight thật. Xem [thiết lập AWS sandbox](CONNECT-AWS-SANDBOX.md).

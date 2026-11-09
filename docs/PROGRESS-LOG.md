@@ -100,3 +100,5 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Khôi phục thử PostgreSQL/pgvector từ backup trước rollout trong instance tạm. Chuỗi audit của bản khôi phục xác minh 73 bản ghi.
 - Cập nhật hướng dẫn cấu hình, điều kiện nghiệm thu từng giai đoạn và phạm vi kiểm thử trong [IAC-OPERATIONS.md](IAC-OPERATIONS.md).
 - Vault Raft restore drill trên VPS thành công. Node mới đọc được marker từ snapshot nguồn. Container và file tạm đã dọn.
+
+- AWS được chọn làm sandbox đầu tiên. VPS chưa có AWS workload identity và issuer Minikube nội bộ. Đã chuẩn bị [hướng dẫn AWS sandbox](CONNECT-AWS-SANDBOX.md) và workflow preflight chỉ đọc qua GitHub OIDC. Chín ca preflight giả lập đạt. Chưa gọi AWS thật.

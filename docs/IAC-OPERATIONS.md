@@ -58,6 +58,8 @@ Việc nối công cụ này với approval và executor của AIOps vẫn thu�
 
 ### Ví dụ cấu hình state cho AWS sandbox
 
+Nếu chưa có role hoặc bucket, dùng [hướng dẫn thiết lập AWS sandbox và kiểm tra OIDC](CONNECT-AWS-SANDBOX.md) trước.
+
 Tạo bucket và KMS key theo quy trình của tổ chức. Bucket bật versioning và chặn public access. Mỗi tenant, môi trường và dự án dùng một đường dẫn state riêng. Dưới đây là phần backend cho workspace sandbox, cần thay các giá trị minh họa bằng ARN và account đã đối chiếu. Credentials được cấp qua workload identity, ngoài file cấu hình. [Tài liệu HashiCorp về S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3).
 
 ```hcl
