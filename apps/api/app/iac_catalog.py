@@ -16,7 +16,7 @@ SOURCE_ROOT = Path(__file__).resolve().parent.parent
 ROOT = (SOURCE_ROOT if (SOURCE_ROOT / "templates").is_dir() else SOURCE_ROOT.parent.parent) / "templates"
 PROVIDERS = ("aws", "azure", "gcp")
 FILES = ("main.tf", "variables.tf", "outputs.tf", "manifest.yaml")
-SLUG = r"[a-z][a-z0-9-]{2,47}"
+SLUG = r"[a-z][a-z0-9-]{1,46}[a-z0-9]"
 PARAMETER = {
     "name": SLUG,
     "region": r"[a-z]{2}(?:-[a-z]+){1,3}-[1-9][0-9]?",
@@ -30,7 +30,7 @@ PRIVATE_NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/1
 def validate_value(key: str, value: str) -> None:
     if key == "cidr":
         network = ipaddress.IPv4Network(value)
-        if 16 <= network.prefixlen <= 28 and any(network.subnet_of(parent) for parent in PRIVATE_NETWORKS):
+        if value == str(network) and 16 <= network.prefixlen <= 28 and any(network.subnet_of(parent) for parent in PRIVATE_NETWORKS):
             return
     elif key in PARAMETER and re.fullmatch(PARAMETER[key], value):
         return
@@ -72,12 +72,16 @@ class Template:
     def summary(self) -> dict:
         return {"provider": self.provider, "slug": self.slug, "digest": self.digest, **self.manifest.model_dump()}
 
-    def bundle(self, overrides: dict[str, str]) -> bytes:
+    def resolve_parameters(self, overrides: dict[str, str]) -> dict[str, str]:
         if not overrides.keys() <= self.manifest.parameters.keys():
             raise ValueError("unknown parameter")
         values = self.manifest.parameters | overrides
         for key, value in values.items():
             validate_value(key, value)
+        return values
+
+    def bundle(self, overrides: dict[str, str]) -> bytes:
+        values = self.resolve_parameters(overrides)
         files = self.files | {"terraform.tfvars.json": json.dumps(values, sort_keys=True, indent=2) + "\n"}
         output = io.BytesIO()
         with ZipFile(output, "w") as archive:

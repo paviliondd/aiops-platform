@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch, apiRequest, errorText } from "../../lib/auth";
 import Gate from "../Gate";
 
@@ -15,6 +15,13 @@ type Template = {
   permissions: string[];
 };
 type Source = Template & { files: Record<string, string> };
+type Suggestion = {
+  supported: true;
+  provider: "aws" | "azure" | "gcp";
+  slug: string;
+  digest: string;
+  parameters: Record<string, string>;
+};
 const providers = { aws: "AWS", azure: "Azure", gcp: "Google Cloud" };
 const fields: Record<string, string> = {
   name: "Tên mạng", cidr: "Dải IP riêng (CIDR)", region: "AWS Region",
@@ -31,6 +38,11 @@ function Catalog({ canExport }: { canExport: boolean }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [request, setRequest] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  const [suggestionStatus, setSuggestionStatus] = useState("");
+  const pending = useRef<Suggestion | null>(null);
   const options = items?.filter((item) => item.provider === provider) ?? [];
   const slug = options.find((item) => item.slug === choice)?.slug ?? options[0]?.slug;
 
@@ -54,7 +66,14 @@ function Catalog({ canExport }: { canExport: boolean }) {
       if (r.status !== 200) throw new Error(errorText(r.status, r.body));
       const selected = r.body as Source;
       setSource(selected);
-      setValues(selected.parameters);
+      const draft = pending.current;
+      pending.current = null;
+      if (draft) {
+        setSuggestionStatus(draft.digest === selected.digest
+          ? "Đã điền gợi ý. Kiểm tra lại tham số trước khi tải ZIP."
+          : "Template đã đổi phiên bản. Hãy tạo gợi ý mới.");
+      }
+      setValues(draft?.digest === selected.digest ? draft.parameters : selected.parameters);
       setFile("main.tf");
     }).catch((e: unknown) => {
       if (active) setError(e instanceof Error ? e.message : "Không tải được template.");
@@ -63,6 +82,40 @@ function Catalog({ canExport }: { canExport: boolean }) {
   }, [provider, slug]);
 
   const selected = source?.provider === provider && source.slug === slug ? source : null;
+
+  async function ask() {
+    setSuggesting(true);
+    setSuggestion(null);
+    setSuggestionStatus("");
+    try {
+      const result = await apiFetch("/api/iac/templates/suggest", "POST", { request });
+      if (result.status === 503) throw new Error("AI Gateway chưa sẵn sàng. Bạn có thể chọn template bên dưới.");
+      if (result.status !== 200) throw new Error(errorText(result.status, result.body));
+      const draft = result.body as Suggestion | { supported: false };
+      if (draft.supported) setSuggestion(draft);
+      else setSuggestionStatus("Catalog hiện chưa có mẫu đáp ứng yêu cầu.");
+    } catch (e) {
+      setSuggestionStatus(e instanceof Error ? e.message : "Không tải được gợi ý.");
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  function useSuggestion(draft: Suggestion) {
+    if (draft.provider === provider && draft.slug === slug) {
+      if (selected?.digest !== draft.digest) {
+        setSuggestionStatus("Template đã đổi phiên bản. Hãy tạo gợi ý mới.");
+        return;
+      }
+      setValues(draft.parameters);
+      setSuggestionStatus("Đã điền gợi ý. Kiểm tra lại tham số trước khi tải ZIP.");
+    } else {
+      pending.current = draft;
+      setProvider(draft.provider);
+      setChoice(draft.slug);
+    }
+    setSuggestion(null);
+  }
 
   async function download() {
     if (!selected) return;
@@ -93,10 +146,32 @@ function Catalog({ canExport }: { canExport: boolean }) {
       <h1>Thư viện Terraform</h1>
       <p>Chọn mẫu mạng riêng, xem mã nguồn và chuẩn bị gói cấu hình.</p>
     </div></header>
+    {canExport && <section className="ops-panel">
+      <h2>Gợi ý cấu hình</h2>
+      <p className="ops-copy">Mô tả mạng bạn cần. Trợ lý chọn từ catalog và điền tham số để bạn xem lại.</p>
+      <form onSubmit={(e) => { e.preventDefault(); void ask(); }}>
+        <div className="ops-filters"><label>Nhu cầu hạ tầng
+          <input value={request} maxLength={1200} required disabled={suggesting}
+            placeholder="Ví dụ: VPC AWS tên lab-net, CIDR 10.40.0.0/16"
+            onChange={(e) => { setRequest(e.target.value); setSuggestion(null); setSuggestionStatus(""); }} />
+        </label><button className="ops-button" disabled={suggesting || !request.trim()}>
+          {suggesting ? "Đang tìm mẫu…" : "Gợi ý template"}
+        </button></div>
+      </form>
+      {suggestionStatus && <p role="status" className="ops-callout">{suggestionStatus}</p>}
+      {suggestion && <div className="ops-callout">
+        <strong>{providers[suggestion.provider]} · {suggestion.slug}</strong>
+        <ul>{Object.entries(suggestion.parameters).map(([key, value]) =>
+          <li key={key}>{fields[key] ?? key}: <code>{value}</code></li>)}</ul>
+        <button className="ops-button" disabled={loading || downloading || !items}
+          onClick={() => useSuggestion(suggestion)}>Điền vào mẫu</button>
+      </div>}
+    </section>}
     <section className="ops-panel">
       <h2>Chọn template</h2>
       <div className="ops-filters">
         <label>Nhà cung cấp<select value={provider} disabled={downloading} onChange={(e) => {
+          pending.current = null;
           setChoice("");
           setProvider(e.target.value as keyof typeof providers);
         }}>{Object.entries(providers).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
