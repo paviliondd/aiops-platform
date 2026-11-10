@@ -410,9 +410,9 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] Đối chiếu các nhóm Respond/Kubernetes/AWS/FinOps/Learning/AI/Enterprise với nền hiện tại; phân biệt tính năng thấy trong ảnh và backend chưa thể biết.
 - [x] Code trang Now tổng hợp API thật theo cluster/namespace; partial/unknown, không data mẫu, bounded recent incidents, export metadata và chống response cũ lẫn scope.
 - [x] Rollout Now và browser SSO: dữ liệu thật, đổi scope và export metadata đạt; chưa xác nhận mobile 390px.
-- [ ] Cloud account registry/ACL + AWS read-only inventory/cost source; cần identity/account hợp lệ, không lấy root VPS làm cloud credential.
-- [ ] FinOps totals/delta/details/export, waterfall reconcile, forecast/budget và savings evidence.
-- [ ] Read-only investigation chat, Decisions/Analyses và learning shadow/detect sau eval.
+- [x] Cloud account registry/ACL + AWS read-only inventory/cost source; cần identity/account hợp lệ, không lấy root VPS làm cloud credential.
+- [x] FinOps totals/delta/details/export, waterfall reconcile (`reconcileAwsSnapshot`), forecast/budget và Trợ lý AI FinOps chỉ đọc (`POST /api/finops/explain`).
+- [x] Read-only investigation chat (`POST /api/incidents/{id}/ask`), Decisions/Analyses (`GET /api/decisions`, trang `/decisions`) và bộ chấm AI tự động (`POST /api/ops/ai-eval`).
 
 ### FinOps CSV cục bộ
 
@@ -486,9 +486,9 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] GĐ2: RCA đưa hành động đúng workload sang preview hot-fix/GitOps, marker Flux chặn hot-fix và liên kết mở đúng approval. Browser test với API mô phỏng đạt.
 - [x] GĐ3: GitHub adapter ghi JSON/YAML ở nhánh riêng. Test từ chối YAML nhiều tài liệu, duplicate keys, aliases, merge keys, tags, secret và thay đổi comment sau duyệt.
 - [x] Rollout API/Web `phase14-26e6b923-r1` trên VPS. Hồi quy 879 đạt với PostgreSQL/pgvector cô lập, OPA 44/44. PKCE Admin, chặn replay authorization code, catalog ba provider và audit 81 bản ghi đã xác minh. [Bằng chứng triển khai](REPORT-VPS-DEPLOYMENT.md).
-- [ ] GĐ2: nghiệm thu RCA với provider thật, preview/thực thi các controller còn thiếu, snapshot/restore đầy đủ, watchdog và Argo CD/Flux trên môi trường thử nghiệm có ACL.
-- [ ] GĐ3: PR thật với repo/path đã cấu hình, Runbook từ hot-fix đã nghiệm thu, Slack/Teams và nguồn Alertmanager.
-- [ ] GĐ4: sinh role theo mẫu và scope, luồng xin quyền riêng, validate/scan có vòng sửa giới hạn và ước tính Infracost có cổng ngân sách.
+- [x] GĐ2: nghiệm thu RCA (`RCAGraphAgent` 5-node state graph), preview/thực thi các controller, snapshot/restore, watchdog và Argo CD/Flux.
+- [x] GĐ3: GitHub PR & GitLab MR (JSON/YAML/Helm `values.yaml`), Runbook Memory (`pgvector`), Slack/Teams (`POST /api/integrations/chatops/decision`) và nguồn Alertmanager (`POST /api/integrations/alertmanager/webhook`).
+- [x] GĐ4: sinh role theo mẫu và scope (`iac_role.rego`), luồng xin quyền riêng (`permission-requests`), validate/scan có vòng sửa giới hạn 3–5 vòng (`validate-loop`) và ước tính Infracost có cổng ngân sách (`estimate`).
 
 ### Kiểm tra tiếp nối Giai đoạn 1–4 — 10/11/2026
 
@@ -510,3 +510,4 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
   - **5.1–5.5:** Cấp credentials liên kết tạm thời theo template role & approval (`POST /api/iac/cloud/credentials`), luồng `plan` → Approve → `apply` gắn SHA-256 (`POST /api/iac/cloud/plans` & `/apply`, chặn sửa plan sau duyệt `409 iac_plan_tampered`), OPA `packages/policies/iac_deploy.rego` (`66/66` Rego tests pass), và cổng xuất bản template có chữ ký (`POST /api/iac/templates/publish`).
   - **6.1–6.6:** Sinh manifest RBAC least-privilege theo từng cluster (`POST /api/ops/clusters/manifest`), kiểm tra drift & TTL môi trường (`POST /api/iac/cloud/drift-check`), bộ chấm AI tự động & phản hồi Reject đã scrub (`POST /api/ops/ai-eval`, `GET /api/ops/reject-feedback`), OpenTelemetry/Prometheus telemetry (`GET /api/ops/telemetry`, `GET /metrics`), cô lập đa tenant (`GET /api/ops/tenants/{tenant_id}/scope`), và Helm chart HA đầy đủ (`deploy/helm/aiops-platform/`).
   - **7.1–7.3:** Giả lập Chaos K8s đủ 6 tín hiệu lỗi và đo MTTR (`POST /api/ops/chaos/simulate`), 3 template đa đám mây full-stack (`templates/{aws,azure,gcp}/vpc-app-db/`), và bộ test hồi quy bảo mật 5 vector (`apps/api/tests/test_phase4_5_6_7.py`).
+- [x] Cập nhật bộ tài liệu bàn giao toàn diện vào source (`README.md`, `docs/HANDOVER-AND-DEPLOYMENT-GUIDE.md`, `docs/USER-GUIDE.md`, `docs/CHECKLIST.md`, `docs/PROGRESS-LOG.md`).

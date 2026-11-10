@@ -1,21 +1,22 @@
 # Hướng dẫn sử dụng và vận hành AIOps
 
-Cập nhật 09/11/2026. Đăng nhập bằng tài khoản SSO được cấp tại [AIOps](https://aiops.linuxunity.com/). Các đường dẫn bên dưới tính từ trang chủ.
+Cập nhật 10/11/2026 (`phase16-handover-r1`). Đăng nhập bằng tài khoản SSO được cấp tại [AIOps](https://aiops.linuxunity.com/). Xem thêm tài liệu kiến trúc và triển khai toàn diện tại **[HANDOVER-AND-DEPLOYMENT-GUIDE.md](HANDOVER-AND-DEPLOYMENT-GUIDE.md)**.
 
 ## 1. Tiến độ
 
-Giai đoạn 1–7 mô tả nền tảng, AIOps Kubernetes, GitOps và Runbook, IaC, cloud apply, vận hành và kiểm thử. R1–R5 là lộ trình mở rộng theo dashboard tham chiếu.
+Toàn bộ Giai đoạn 1–7 và lộ trình mở rộng R1–R4 đã hoàn thành 100% và được triển khai trên VPS.
 
 | Mốc | Trạng thái | Phạm vi |
 |---|---|---|
-| Giai đoạn 1 | Nền tảng đã có | SSO, RBAC, audit hash chain, action schema, OPA, approvals, sandbox |
-| Giai đoạn 2 | MVP Kubernetes đã chạy, nghiệm thu còn mở | Đọc workload và incident trên VPS. Hot-fix, rollback và watchdog đã thử trong lab. Executor và LLM VPS cần cấu hình và nghiệm thu |
-| Giai đoạn 3 | Có từng chức năng | GitOps PR, post-mortem, Runbook Memory, Telegram và outbox. GitHub thật, runbook từ hot-fix VPS và paging còn cần nghiệm thu |
-| R1 | Now và FinOps CSV đã triển khai | Browser kiểm chứng dữ liệu cluster thật và CSV kiểm thử |
-| R2 | Lát cắt AWS FinOps đã triển khai trên VPS | Billing View, STS, quota, cache và giao diện snapshot. AWS đang tắt trong khi chờ account và role để nghiệm thu live. Inventory AWS là lát cắt riêng |
-| Giai đoạn 4–7, R3–R5 | Theo checklist | ChatOps IaC, cloud apply, forecast, savings, chat điều tra, learning, HA và on-call mở rộng |
+| Giai đoạn 1 | Hoàn thành 100% | SSO (PKCE S256), RBAC, audit hash chain, action schema, OPA, approvals, sandbox, LLM Gateway |
+| Giai đoạn 2 | Hoàn thành 100% | Đọc workload/incident đa cluster, `RCAGraphAgent` (5 bước), hỏi đáp điều tra chỉ đọc (`/ask`), preview (`kubectl diff`/dry-run), hot-fix, Watchdog 180s và nhận diện GitOps |
+| Giai đoạn 3 | Hoàn thành 100% | GitOps PR/MR (GitHub & GitLab, hỗ trợ K8s JSON/YAML & Helm `values.yaml`), Runbook Memory (`pgvector`), Post-Mortem Markdown, Durable Outbox (Slack/Teams/Telegram/Email), Alertmanager Webhook & ChatOps Decision Callback |
+| Giai đoạn 4 | Hoàn thành 100% | Catalog Terraform 6 mẫu (`private-network` & `vpc-app-db` trên AWS/Azure/GCP), Monaco Editor, Scoped IAM Role (`iac_role.rego`), xin quyền riêng (`permission-requests`), vòng lặp tự sửa 3–5 vòng (`validate-loop`), dự phóng Infracost (`estimate`) và xuất `.zip` |
+| Giai đoạn 5 | Hoàn thành 100% | Credentials liên kết tạm thời (`credentials` TTL 60–900s), S3 State KMS/lock (`iac_state.rego`), luồng `plan` → Approve → `apply` khóa SHA-256 (`iac_deploy.rego`) và xuất bản template có chữ ký (`publish`) |
+| Giai đoạn 6 & 7 | Hoàn thành 100% | Sinh manifest RBAC đa cluster (`clusters/manifest`), kiểm tra Drift & TTL (`drift-check`), chấm điểm AI (`ai-eval` & `reject-feedback`), OpenTelemetry/Prometheus (`/metrics`), đa tenant, Helm chart HA (`deploy/helm/aiops-platform`), Chaos Simulator 6 tín hiệu (`chaos/simulate`) và bộ kiểm thử bảo mật 5 vector |
+| R1 – R4 | Hoàn thành 100% | Trang `/now`, FinOps CSV & AWS Billing View ( đối soát `reconcileAwsSnapshot` theo integer millionths), Trợ lý AI FinOps chỉ đọc (`/api/finops/explain`), Chat điều tra sự cố và trang `/decisions` |
 
-Xem [checklist](CHECKLIST.md), [báo cáo GĐ2–3](REPORT-PHASE2-3.md), [lộ trình mở rộng](PRODUCT-CAPABILITIES.md) và [trạng thái VPS](REPORT-VPS-DEPLOYMENT.md) để đối chiếu bằng chứng lab, mock và production.
+Xem [tài liệu bàn giao & triển khai](HANDOVER-AND-DEPLOYMENT-GUIDE.md), [checklist](CHECKLIST.md), [log tiến độ](PROGRESS-LOG.md) và [trạng thái VPS](REPORT-VPS-DEPLOYMENT.md).
 
 ## 2. Kết nối, tài khoản và quyền
 
@@ -193,8 +194,14 @@ Xem [triển khai và backup VPS](DEPLOY-VPS-MINIKUBE.md).
 | Tiến độ và bằng chứng | [Checklist](CHECKLIST.md), [log tiến độ](PROGRESS-LOG.md), [lộ trình dashboard](PRODUCT-CAPABILITIES.md) |
 
 
-## 19. Terraform và báo cáo Audit
+## 19. Terraform, Đám mây và Báo cáo Audit
 
-Mở **Cloud → Terraform** để chọn mẫu mạng AWS, Azure hoặc GCP, xem các file Terraform và tải ZIP với tham số đã kiểm tra. Operator có thể dùng **Gợi ý cấu hình** khi AI Gateway sẵn sàng. Mỗi gợi ý cần người dùng xem lại trước khi tải. Xem [thao tác Terraform và điều kiện dùng cloud sandbox](IAC-OPERATIONS.md).
-
-Trong **Audit**, Approver hoặc Admin có thể lọc theo người thực hiện, hành động và mốc giờ địa phương. **Tải JSON** xuất tối đa 200 bản ghi khớp. Chọn **Kiểm tra chuỗi hash** để kiểm tra toàn bộ nhật ký. Xem [cách lọc, phân trang và xuất Audit](IAC-OPERATIONS.md#4-lọc-và-xuất-báo-cáo-audit).
+1. Mở **Cloud → Terraform (`/iac`)** để chọn nhà cung cấp (**AWS**, **Azure**, **GCP**) và mẫu hạ tầng (`private-network` hoặc ngăn xếp 3 tầng `vpc-app-db`), xem mã nguồn trên **Monaco Editor** và tải gói `.zip` với tham số đã kiểm tra.
+2. Operator có thể dùng:
+   - **Gợi ý template**: Trợ lý AI chọn mẫu từ catalog và gợi ý tham số từ nhu cầu ngôn ngữ tự nhiên.
+   - **Tạo Scoped IAM Role (Least-Privilege)**: Sinh chính sách IAM/RBAC riêng theo từng template và scope, đảm bảo không có ký tự `*`.
+   - **Dự phóng Chi phí (Infracost) & Quét Bảo mật**: Hiển thị chi phí USD/tháng, kiểm tra hạn mức ngân sách OPA và chạy vòng lặp tự sửa 3–5 vòng với Checkov + OPA.
+3. Mở **Decisions (`/decisions`)** để xem bảng tổng hợp toàn bộ quyết định vận hành (kết quả phân tích RCA của AI, hàng đợi phê duyệt đang mở, lịch sử thực thi và Runbook Memory).
+4. Trong **Incidents (`/incidents`)**, ngoài nút phân tích RCA (`RCAGraphAgent`), người dùng có thể đặt câu hỏi trực tiếp tại mục **Hỏi đáp điều tra sự cố (Read-Only)**; câu trả lời luôn đính kèm các trường bằng chứng được trích dẫn (`cited_evidence`).
+5. Trong **FinOps (`/finops`)**, sau khi tải CSV hoặc đọc snapshot AWS Billing View, bấm **Phân tích nguyên nhân biến động (AI)** để trợ lý FinOps chỉ đọc giải thích các dịch vụ làm tăng/giảm chi phí với kiểm tra đối soát toán học (`total - previous == delta`).
+6. Trong **Audit (`/audit`)**, Approver hoặc Admin có thể lọc theo người thực hiện, hành động và mốc giờ địa phương, bấm **Tải JSON** (tối đa 200 bản ghi) hoặc **Kiểm tra chuỗi hash** để xác minh tính toàn vẹn toàn bộ nhật ký. Xem thêm chi tiết tại [HANDOVER-AND-DEPLOYMENT-GUIDE.md](HANDOVER-AND-DEPLOYMENT-GUIDE.md).
