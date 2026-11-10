@@ -14,9 +14,24 @@
     "ec2:ModifyVpcAttribute",
     "ec2:CreateTags",
     "ec2:DeleteTags",
-    "ec2:DeleteVpc"
+    "ec2:DeleteVpc",
+    "ec2:DescribeSecurityGroups",
+    "ec2:AuthorizeSecurityGroupIngress",
+    "ec2:RevokeSecurityGroupIngress",
+    "ec2:AuthorizeSecurityGroupEgress",
+    "ec2:RevokeSecurityGroupEgress",
+    "ec2:CreateFlowLogs",
+    "ec2:DescribeFlowLogs",
+    "ec2:DeleteFlowLogs",
+    "logs:CreateLogDelivery",
+    "logs:DeleteLogDelivery",
+    "logs:GetLogDelivery",
+    "logs:ListLogDeliveries",
+    "logs:UpdateLogDelivery"
   ],
   "resource_types": [
-    "aws_vpc"
+    "aws_vpc",
+    "aws_default_security_group",
+    "aws_flow_log"
   ]
 }

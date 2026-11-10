@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterator, Protocol
 
 from aiops_actions import build_argv, content_hash, parse_action
 from aiops_actions.models import canonical_json
+from aiops_scrubber import scrub_text
 
 from . import db
 from .audit import AuditService
@@ -320,9 +321,12 @@ class ApprovalService:
             self._require_open(a, now, expect=None)
             a.status = REJECTED
             a.decided_by = user
-            a.decided_reason = reason[:500]
+            a.decided_reason = scrub_text(reason)[:500]
             tx.save(a)
-        self.audit.record(user, "approval.rejected", a.id, {"reason": a.decided_reason, "action_hash": a.action_hash})
+        self.audit.record(user, "approval.rejected", a.id, {
+            "reason": a.decided_reason, "action_hash": a.action_hash,
+            "requester_cancelled": user == a.requested_by,
+        })
         return a
 
     # ---------------------------------------------------------------- thuc thi (mot lan)

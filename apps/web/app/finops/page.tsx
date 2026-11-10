@@ -2,17 +2,32 @@
 import {useMemo,useState} from 'react';
 import Gate from '../Gate';
 import AwsCosts from './AwsCosts';
-import {parseCosts,analyzeCosts,displayCost,CostRow} from '../../lib/finops';
-function FinOps(){
+import {apiFetch,errorText} from '../../lib/auth';
+import {parseCosts,analyzeCosts,displayCost,formatUnits,CostRow} from '../../lib/finops';
+type AiExplanation={summary:string;key_drivers:{service:string;direction:string;observation:string}[];assumptions:string[];missing_evidence:string[]};
+function FinOps({canAsk}:{canAsk:boolean}){
  const [spendBy,setSpendBy]=useState<'account'|'team'>('account');
  const [rows,setRows]=useState<CostRow[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [month,setMonth]=useState(''),[compare,setCompare]=useState(''),[currency,setCurrency]=useState(''),[account,setAccount]=useState(''),[region,setRegion]=useState(''),[team,setTeam]=useState('');
+ const [question,setQuestion]=useState(''),[explaining,setExplaining]=useState(false),[aiResult,setAiResult]=useState<AiExplanation|null>(null),[aiError,setAiError]=useState('');
  const values=(key:'account'|'region'|'team'|'currency')=>[...new Set(rows.map(r=>r[key]))].sort();const months=[...new Set(rows.map(r=>r.date.slice(0,7)))].sort().reverse();
  const scope={month,compare,currency,account,region,team};
  const result=useMemo(()=>{if(!rows.length)return {data:null,error:''};try{return {data:analyzeCosts(rows,{month,compare,currency,account,region,team}),error:''};}catch(e){return {data:null,error:String(e)};}},[rows,month,compare,currency,account,region,team]);
  const data=result.data;const money=(units:number|null)=>units===null?'Chưa có dữ liệu':displayCost(units,currency);
  async function upload(file:File|undefined){if(!file)return;setBusy(true);setRows([]);setError('');try{if(file.size>2_000_000)throw new Error('File tối đa 2 MB.');const parsed=parseCosts(await file.text());const periods=[...new Set(parsed.map(r=>r.date.slice(0,7)))].sort().reverse();setRows(parsed);setMonth(periods[0]);setCompare(periods[1]??'');setCurrency(parsed[0].currency);setAccount('');setRegion('');setTeam('');}catch(e){setError(String(e));}finally{setBusy(false);}}
  function exportData(){if(!data)return;const content={version:1,source:'local normalized CSV, not a cloud connector',coverage:'provided rows only; invoice completeness unverified',scope,...data,amount_unit:'integer millionths of selected currency',forecast:null,savings:null};const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=`aiops-finops-${month}-${currency}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ async function askAi(){
+  if(!data||data.total===null||data.previous===null||data.delta===null)return;
+  setExplaining(true);setAiError('');setAiResult(null);
+  try{
+   const top=data.drivers.slice(0,19);const rest=data.drivers.slice(19);
+   const drivers=top.map(d=>({service:d.service,current:formatUnits(d.current),before:formatUnits(d.before),delta:formatUnits(d.delta??0)}));
+   if(rest.length){const rc=rest.reduce((s,d)=>s+d.current,0),rb=rest.reduce((s,d)=>s+d.before,0),rd=rest.reduce((s,d)=>s+(d.delta??0),0);drivers.push({service:'Các dịch vụ còn lại',current:formatUnits(rc),before:formatUnits(rb),delta:formatUnits(rd)});}
+   const res=await apiFetch('/api/finops/explain','POST',{source:'csv',month,compare,currency,total:formatUnits(data.total),previous:formatUnits(data.previous),delta:formatUnits(data.delta),drivers,question});
+   if(res.status!==200)throw new Error(errorText(res.status,res.body));
+   setAiResult(res.body as AiExplanation);
+  }catch(e){setAiError(e instanceof Error?e.message:'Không lấy được giải thích từ AI.');}finally{setExplaining(false);}
+ }
  const breakdown=data?[...data.drivers].sort((a,b)=>b.current-a.current):[];const maxSpend=Math.max(1,...breakdown.map(r=>Math.max(0,r.current)));
  const split=data?(spendBy==='account'?data.accounts:data.teams):[];const maxSplit=Math.max(1,...split.map(r=>Math.max(0,r.units)));
  const groups=data?.drivers.slice(0,10).map(r=>({service:r.service,delta:r.delta??0}))??[];
@@ -24,7 +39,9 @@ function FinOps(){
  </section>
  {data&&<><div className="now-metrics"><article className="now-metric"><div className="ops-eyebrow">Chi phí trong file · {month}</div><strong className="finops-money">{money(data.total)}</strong><small>{data.current_rows} record khớp bộ lọc</small></article><article className="now-metric"><div className="ops-eyebrow">Thay đổi · {compare||'chưa chọn'}</div><strong className="finops-money">{data.delta!==null&&data.delta>0?'+':''}{money(data.delta)}</strong><small>{data.change_percent===null?'Tỷ lệ không xác định':`${data.change_percent.toFixed(2)}%`} · kỳ trước {money(data.previous)}</small></article><article className="now-metric"><div className="ops-eyebrow">Forecast</div><strong className="finops-money">Chưa đủ bằng chứng</strong><small>Cần coverage theo ngày và mô hình dự báo được kiểm chứng</small></article><article className="now-metric"><div className="ops-eyebrow">Savings</div><strong className="finops-money">Chưa đánh giá</strong><small>Cần usage, resource và giả định đơn giá; không tự resize/xóa</small></article></div>
  <section className="ops-panel"><h2>Điều gì làm tổng chi phí thay đổi?</h2><p className="ops-copy">Waterfall theo service trong file. Team là nhãn do file cung cấp; chưa có change evidence để kết luận nguyên nhân. Thiếu kỳ so sánh sẽ không dựng mức tăng/giảm giả từ 0.</p>{data.delta===null?<p className="ops-callout">Cần ít nhất một record ở mỗi kỳ sau khi lọc để đối chiếu.</p>:<><div className="finops-waterfall-row"><strong>{compare} · đầu kỳ</strong><div className="finops-track"><span style={{left:`${(Math.min(0,data.previous??0)-low)/span*100}%`,width:`${Math.abs(data.previous??0)/span*100}%`,background:'#8b9ba5'}}/></div><span>{money(data.previous)}</span></div>{segments.map(s=><div className="finops-waterfall-row" key={s.service}><span>{s.service}</span><div className="finops-track" aria-label={`${s.service}: ${money(s.delta)}`}><span style={{left:`${(Math.min(s.start,s.end)-low)/span*100}%`,width:`${Math.abs(s.delta)/span*100}%`,background:s.delta>0?'#e8a66d':'#9bdfbf'}}/></div><span>{s.delta>0?'+':''}{money(s.delta)}</span></div>)}<div className="finops-waterfall-row"><strong>{month} · cuối kỳ</strong><div className="finops-track"><span style={{left:`${(Math.min(0,data.total??0)-low)/span*100}%`,width:`${Math.abs(data.total??0)/span*100}%`,background:'#8b9ba5'}}/></div><span>{money(data.total)}</span></div><p className="ops-subtle">Tổng các driver được đối soát bằng delta hai kỳ; tối đa 10 driver và phần còn lại. Credits/refunds có thể làm tổng âm.</p></>}</section>
- <section className="ops-panel"><h2>Chi phí theo service</h2>{breakdown.slice(0,20).map(r=><div className="finops-waterfall-row" key={r.service}><span>{r.service}</span><div className="finops-track"><span style={{left:0,width:`${Math.max(0,r.current)/maxSpend*100}%`,background:'#9bdfbf'}}/></div><span>{money(r.current)}</span></div>)}<p className="ops-subtle">Tối đa 20 service; giá trị âm vẫn hiển thị bằng số, không vẽ thanh dương. Export giữ toàn bộ aggregate của phần dữ liệu đã chọn.</p></section><section className="ops-panel"><h2>Phân bổ theo account / team</h2><div className="ops-tabs" role="group" aria-label="Phân bổ chi phí">{(['account','team'] as const).map(key=><button key={key} aria-pressed={spendBy===key} onClick={()=>setSpendBy(key)}>{key}</button>)}</div>{split.slice(0,20).map(r=><div className="finops-waterfall-row" key={r.name}><span>{r.name}</span><div className="finops-track"><span style={{left:0,width:`${Math.max(0,r.units)/maxSplit*100}%`,background:'#9bdfbf'}}/></div><span>{money(r.units)}</span></div>)}<p className="ops-subtle">Nhóm theo nhãn trong CSV của kỳ hiện tại, tối đa 20 nhóm; không phải xác minh ownership từ cloud.</p></section></>}
+ <section className="ops-panel"><h2>Chi phí theo service</h2>{breakdown.slice(0,20).map(r=><div className="finops-waterfall-row" key={r.service}><span>{r.service}</span><div className="finops-track"><span style={{left:0,width:`${Math.max(0,r.current)/maxSpend*100}%`,background:'#9bdfbf'}}/></div><span>{money(r.current)}</span></div>)}<p className="ops-subtle">Tối đa 20 service; giá trị âm vẫn hiển thị bằng số, không vẽ thanh dương. Export giữ toàn bộ aggregate của phần dữ liệu đã chọn.</p></section><section className="ops-panel"><h2>Phân bổ theo account / team</h2><div className="ops-tabs" role="group" aria-label="Phân bổ chi phí">{(['account','team'] as const).map(key=><button key={key} aria-pressed={spendBy===key} onClick={()=>setSpendBy(key)}>{key}</button>)}</div>{split.slice(0,20).map(r=><div className="finops-waterfall-row" key={r.name}><span>{r.name}</span><div className="finops-track"><span style={{left:0,width:`${Math.max(0,r.units)/maxSplit*100}%`,background:'#9bdfbf'}}/></div><span>{money(r.units)}</span></div>)}<p className="ops-subtle">Nhóm theo nhãn trong CSV của kỳ hiện tại, tối đa 20 nhóm; không phải xác minh ownership từ cloud.</p></section>
+ {canAsk&&data.delta!==null&&<section className="ops-panel"><h2>Trợ lý FinOps AI (Read-only)</h2><p className="ops-copy">Giải thích biến động chi phí dựa trên bảng tổng hợp đã đối soát. Chỉ gửi số tổng hợp theo service, không gửi dòng thô.</p><form onSubmit={e=>{e.preventDefault();void askAi();}}><div className="ops-filters"><label style={{flex:1}}>Câu hỏi cụ thể (tùy chọn)<input value={question} maxLength={500} disabled={explaining} placeholder="Ví dụ: Dịch vụ nào tăng mạnh nhất và cần kiểm tra thêm bằng chứng gì?" onChange={e=>setQuestion(e.target.value)}/></label></div><button className="ops-button" disabled={explaining}>{explaining?'Đang phân tích…':'Giải thích biến động chi phí'}</button></form>{aiError&&<p role="alert" className="ops-callout">{aiError}</p>}{aiResult&&<div className="ops-callout"><p><strong>Tóm tắt:</strong> {aiResult.summary}</p><ul>{aiResult.key_drivers.map(d=><li key={d.service}><strong>{d.service}</strong> ({d.direction}): {d.observation}</li>)}</ul>{aiResult.missing_evidence.length>0&&<p className="ops-subtle">Bằng chứng cần bổ sung: {aiResult.missing_evidence.join('; ')}</p>}</div>}</section>}
+ </>}
  </>;
 }
 export default function Page() {
@@ -37,8 +54,8 @@ export default function Page() {
             <button aria-pressed={source === "csv"} onClick={() => setSource("csv")}>CSV cục bộ</button>
             <button aria-pressed={source === "aws"} onClick={() => setSource("aws")}>AWS Billing View</button>
           </div>
-          <div hidden={source !== "csv"}><FinOps /></div>
-          {source === "aws" && <AwsCosts admin={me.role === "admin"} />}
+          <div hidden={source !== "csv"}><FinOps canAsk={me.role !== "viewer"} /></div>
+          {source === "aws" && <AwsCosts admin={me.role === "admin"} canAsk={me.role !== "viewer"} />}
         </>}
       </Gate>
     </main>

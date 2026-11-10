@@ -16,8 +16,9 @@ COPY packages/scrubber/aiops_scrubber ./packages/scrubber/aiops_scrubber
 COPY packages/actions-schema/aiops_actions ./packages/actions-schema/aiops_actions
 
 # Chay bang user thuong, khong dung root
-RUN useradd --create-home appuser
+RUN chmod -R a+rX /srv/templates && useradd --create-home appuser
 USER appuser
+RUN python -c 'from app.iac_catalog import catalog; assert catalog()'
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

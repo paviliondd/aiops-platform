@@ -4,8 +4,15 @@ import rego.v1
 
 default allow := false
 
-# This policy accepts only the three network types in the initial catalog.
-network_types := {"aws_vpc", "azurerm_virtual_network", "google_compute_network"}
+# Each catalog resource is bound to its registry provider.
+network_providers := {
+    "aws_vpc": "registry.terraform.io/hashicorp/aws",
+    "aws_default_security_group": "registry.terraform.io/hashicorp/aws",
+    "aws_flow_log": "registry.terraform.io/hashicorp/aws",
+    "azurerm_virtual_network": "registry.terraform.io/hashicorp/azurerm",
+    "google_compute_network": "registry.terraform.io/hashicorp/google",
+    "google_compute_firewall": "registry.terraform.io/hashicorp/google",
+}
 safe_actions := {["no-op"], ["create"], ["update"]}
 
 allow if {
@@ -13,6 +20,7 @@ allow if {
     input.plan.complete == true
     input.plan.applyable == true
     regex.match("^1\\.[0-9]+$", input.plan.format_version)
+    safe_configuration(input.plan.configuration.root_module)
     is_array(input.plan.resource_changes)
     count(input.plan.resource_changes) > 0
     count(input.plan.resource_changes) <= 20
@@ -21,9 +29,20 @@ allow if {
     }
 }
 
+safe_configuration(root) if {
+    object.get(root, "module_calls", {}) == {}
+    is_array(root.resources)
+    count(root.resources) > 0
+    every resource in root.resources {
+        resource.mode == "managed"
+        input.plan.configuration.provider_config[resource.provider_config_key].full_name == network_providers[resource.type]
+        object.get(resource, "provisioners", []) == []
+    }
+}
+
 safe_change(entry) if {
     entry.mode == "managed"
-    entry.type in network_types
+    entry.provider_name == network_providers[entry.type]
     not entry.module_address
     not entry.previous_address
     not entry.deposed
@@ -57,4 +76,25 @@ private_network("azurerm_virtual_network", values, unknown) if {
 private_network("google_compute_network", values, unknown) if {
     object.get(unknown, "auto_create_subnetworks", false) == false
     values.auto_create_subnetworks == false
+}
+
+private_network("aws_default_security_group", values, unknown) if {
+    object.get(unknown, "ingress", false) == false
+    object.get(unknown, "egress", false) == false
+    object.get(values, "ingress", []) == []
+    object.get(values, "egress", []) == []
+}
+
+private_network("aws_flow_log", values, unknown) if {
+    object.get(unknown, "traffic_type", false) == false
+    object.get(unknown, "log_destination_type", false) == false
+    values.traffic_type == "ALL"
+    values.log_destination_type == "s3"
+}
+
+private_network("google_compute_firewall", values, unknown) if {
+    object.get(unknown, "direction", false) == false
+    values.direction == "INGRESS"
+    object.get(values, "allow", []) == []
+    count(object.get(values, "deny", [])) > 0
 }

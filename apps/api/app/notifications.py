@@ -7,15 +7,27 @@ import os
 import re
 import smtplib
 import ssl
+import urllib.request
 from email.message import EmailMessage
 from functools import lru_cache
-from urllib.request import Request, HTTPRedirectHandler
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, HTTPRedirectHandler, HTTPSHandler, ProxyHandler
 from urllib.error import HTTPError
 
 from aiops_scrubber import scrub_text
 from .config import settings
 
 EMAIL = re.compile(r'^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$')
+SLACK_WEBHOOK = re.compile(r'https://hooks\.slack\.com/services/[A-Z0-9]{4,32}/[A-Z0-9]{4,32}/[A-Za-z0-9_-]{16,128}')
+TEAMS_WEBHOOK = re.compile(
+    r'https://[a-z0-9-]{1,63}(?:\.[0-9]{1,4})?\.environment\.api\.powerplatform\.com(?::443)?'
+    r'/powerautomate/automations/direct(?:/cu/[0-9]{1,6})?/workflows/[A-Za-z0-9-]{1,64}'
+    r'/triggers/manual/paths/invoke\?[A-Za-z0-9._~%&=+-]{1,1024}'
+)
+WEBHOOKS = {
+    'slack': ('SLACK_WEBHOOK_URL', SLACK_WEBHOOK),
+    'teams': ('TEAMS_WEBHOOK_URL', TEAMS_WEBHOOK),
+}
 
 class DeliveryRejected(Exception):pass
 
@@ -29,14 +41,17 @@ def message(row):
                      for key in ('id','cluster_id','namespace','pod','severity','signals')))[:3000]
 
 
-def telegram_post(url, payload):
+def json_post(url, payload):
     req=Request(url,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'},method='POST')
     # urllib does not emit the bot-token URL to HTTP request logs. Never expose exception text.
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs):return None
-    from urllib.request import build_opener,HTTPSHandler,ProxyHandler
+    return urllib.request.build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ssl.create_default_context())).open(req,timeout=10)
+
+
+def telegram_post(url, payload):
     try:
-        with build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ssl.create_default_context())).open(req,timeout=10) as response:
+        with json_post(url, payload) as response:
             data=response.read(4097)
             if len(data)>4096:raise ValueError('delivery_unknown')
             body=json.loads(data)
@@ -56,21 +71,76 @@ def telegram_post(url, payload):
         raise
 
 
+def webhook_post(url, payload, accepted):
+    try:
+        with json_post(url, payload) as response:
+            if not accepted(response):
+                raise ValueError('delivery_unknown')
+    except HTTPError as error:
+        with error:
+            if error.code == 429:
+                retry = error.headers.get('Retry-After', '')
+                raise DeliveryRetryable(int(retry) if retry.isascii() and retry.isdecimal() and len(retry) <= 5 else 5) from None
+            if 400 <= error.code < 500:
+                raise DeliveryRejected() from None
+        raise
+
+
+def slack_post(url, payload):
+    webhook_post(url, payload, lambda response: response.status == 200 and response.read(16).strip() == b'ok')
+
+
+def teams_post(url, payload):
+    # A 2xx confirms trigger admission. Teams delivery is handled by the workflow.
+    webhook_post(url, payload, lambda response: response.status in (200, 202, 204))
+
+
+def teams_card(row):
+    return {
+        'type': 'message',
+        'attachments': [{
+            'contentType': 'application/vnd.microsoft.card.adaptive',
+            'content': {
+                '$schema': 'http://adaptivecards.io/schemas/adaptive-card.json',
+                'type': 'AdaptiveCard',
+                'version': '1.2',
+                'body': [{'type': 'TextBlock', 'text': message(row), 'wrap': True}],
+            },
+        }],
+    }
+
+
 class Notifier:
-    def __init__(self, channels, enabled=False, env=None, post=telegram_post, smtp=smtplib.SMTP_SSL,outbox_enabled=False,revision='initial'):
+    def __init__(self, channels, enabled=False, env=None, post=telegram_post, smtp=smtplib.SMTP_SSL,outbox_enabled=False,revision='initial',slack=slack_post,teams=teams_post):
         self.channels,self.enabled,self.env,self.post,self.smtp=channels,enabled,os.environ if env is None else env,post,smtp
+        self.slack=slack
+        self.teams=teams
         self.outbox_enabled,self.revision=outbox_enabled,revision
-        if not isinstance(channels,list) or len(channels)>2:raise ValueError('invalid_notification_configuration')
+        if not isinstance(channels,list) or len(channels)>4:raise ValueError('invalid_notification_configuration')
         for ch in channels:
-            if not isinstance(ch,dict) or ch.get('type') not in ('telegram','email') or set(ch)-{'type'}:
+            if not isinstance(ch,dict) or ch.get('type') not in ('telegram','email','slack','teams') or set(ch)-{'type'}:
                 raise ValueError('invalid_notification_configuration')
         if len({x['type'] for x in channels})!=len(channels):raise ValueError('duplicate_notification_channel')
+
+    def webhook_url(self, kind):
+        name, pattern = WEBHOOKS[kind]
+        value = self.env.get(name, '')
+        if not pattern.fullmatch(value):
+            return None
+        if kind == 'teams':
+            signatures = parse_qs(urlsplit(value).query, keep_blank_values=True).get('sig', [])
+            if len(signatures) != 1 or not signatures[0]:
+                return None
+        return value
 
     def status(self):
         required={'telegram':('TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID'),
                   'email':('SMTP_HOST','SMTP_FROM','ALERT_EMAIL_TO','SMTP_USERNAME','SMTP_PASSWORD')}
         return {'enabled':self.enabled,'delivery':'durable_outbox_bounded_retry' if self.outbox_enabled else 'best_effort_first_detection',
-                'channels':[{'type':c['type'],'configured':all(bool(self.env.get(k)) for k in required[c['type']])} for c in self.channels]}
+                'channels':[{'type':c['type'],'configured':(
+                    bool(self.webhook_url(c['type'])) if c['type'] in WEBHOOKS
+                    else all(bool(self.env.get(k)) for k in required[c['type']])
+                )} for c in self.channels]}
 
     def plan(self,row):
         from .outbox import entry
@@ -88,6 +158,18 @@ class Notifier:
                     if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not re.fullmatch(r'-?[0-9]{1,20}',chat):raise DeliveryRejected()
                     self.post('https://api.telegram.org/bot'+token+'/sendMessage',
                               {'chat_id':chat,'text':message(row),'link_preview_options':{'is_disabled':True}})
+                elif kind=='slack':
+                    url=self.webhook_url(kind)
+                    if not url:raise DeliveryRejected()
+                    self.slack(url, {
+                        'text':'AIOps incident',
+                        'blocks':[{'type':'section','text':{'type':'plain_text','text':message(row)}}],
+                        'unfurl_links':False,'unfurl_media':False,
+                    })
+                elif kind=='teams':
+                    url=self.webhook_url(kind)
+                    if not url:raise DeliveryRejected()
+                    self.teams(url, teams_card(row))
                 else:
                     host=self.env.get('SMTP_HOST','');sender=self.env.get('SMTP_FROM','');recipient=self.env.get('ALERT_EMAIL_TO','')
                     user=self.env.get('SMTP_USERNAME','');password=self.env.get('SMTP_PASSWORD','')

@@ -99,13 +99,15 @@ Quy ước: mỗi mục = một lần vibe code. Làm xong chạy test, tick `[x
   - DoD: test bằng `kubectl auth can-i` cho từng quyền.
 - [x] **2.2 Event Watcher.** Theo dõi `CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, `Evicted`, `CreateContainerConfigError`, `FailedScheduling`.
   - DoD lab 08/11: sáu loại lỗi thật tạo incident qua watcher process độc lập polling 5s, evidence scrubbed và cleanup đạt. Latency lấy mẫu 5s; chưa là SLO production. Xem validation/phase2-3/chaos-lab.json.
-- [ ] **2.3 Gom ngữ cảnh.** Logs + Events + manifest YAML + metrics Prometheus, tất cả qua scrubber.
-  - DoD: gói ngữ cảnh không chứa bí mật; có giới hạn kích thước.
+- [x] **2.3 Gom ngữ cảnh.** Logs + Events + manifest YAML + metrics Prometheus, tất cả qua scrubber.
+  - DoD đạt trong lab: context được giới hạn kích thước, scrub trước lưu; metrics Prometheus TLS và HTTP probe được nghiệm thu cùng Temporal ở `validation/phase2-3/temporal-prometheus-lab.json`. Chưa có nghĩa là mọi cluster đã cấu hình Prometheus.
 - [x] **2.4 Dedup & chấm điểm sự cố.** Gộp cảnh báo trùng, xếp mức độ; không gọi LLM lặp lại cho cùng một sự cố.
 - [ ] **2.5 AI RCA Agent (LangGraph).** Đầu vào ngữ cảnh đã làm sạch, đầu ra JSON: nguyên nhân, giải thích, độ tin cậy, danh sách hành động theo schema ở 1.5.
   - DoD: test chống prompt injection (log chứa câu lệnh "bỏ qua chỉ dẫn trước đó" không làm đổi hành động).
+  - Ca OOM và ca OOM kèm prompt injection đã đạt với Groq thật. API giữ chẩn đoán và bỏ action cho tín hiệu Kubernetes `OOMKilled` vì collector chưa có chuỗi số liệu sử dụng bộ nhớ. Luồng RCA hiện gọi gateway trực tiếp, còn mục LangGraph.
 - [ ] **2.6 Xem trước tác động.** Chạy `kubectl diff` và `--dry-run=server` trong Sandbox, hiển thị kết quả cạnh nút Approve.
 - [ ] **2.7 Incident Dashboard.** Danh sách sự cố, chi tiết RCA, diff, nút `Approve & Hot-fix` / `Approve & GitOps PR` / `Reject`.
+  - Tab RCA đã tạo preview từ hành động đúng workload và mở đúng bản ghi ở Approvals để duyệt, từ chối hoặc thực thi. Browser test với API mô phỏng đạt. SSO và API đọc Incident đã xác minh trên VPS. Còn nghiệm thu preview và quyết định qua API thật.
 - [ ] **2.8 Thực thi hot-fix sau Approve.** Temporal workflow: kiểm tra approval hợp lệ, OPA, chụp snapshot manifest, chạy trong Sandbox.
   - DoD: không có approval hợp lệ thì không chạy; snapshot lưu trước khi vá.
 - [ ] **2.9 Watchdog 3–5 phút.** Theo dõi trạng thái Pod **và** tỷ lệ lỗi/độ trễ từ Prometheus; xấu đi thì tự hoàn tác từ snapshot (`rollout undo` hoặc khôi phục manifest) và ghi Audit Log.
@@ -121,7 +123,7 @@ Tiến độ chi tiết phiên 07/11:
 - [ ] Xác minh Prometheus thật và context metrics đầy đủ (2.3).
 - [x] Dedup unique fingerprint, severity cơ bản, RCA claim một lần; concurrency trên cả hai backend.
 - [x] RCA JSON validation, untrusted evidence wrapper, cross-namespace/shell rejection bằng test mô phỏng.
-- [ ] RCA provider thật và eval semantic prompt injection (2.5; chủ dự án chọn chưa gọi LLM thật).
+- [x] Chạy RCA với Groq thật trên dữ liệu tổng hợp, gồm ca prompt injection qua log OOM (10/11).
 - [x] Dry-run/diff + cluster/UID/spec/config binding cho scale/resources patch.
 - [x] Preview/execution restart cho Deployment đang chạy; timestamp/hash/UID/resourceVersion binding, sandbox và test hai backend + kind thật (08/11, xem REPORT-RESTART.md).
 - [x] Undo Deployment bind revision/ReplicaSet UID/template hash; sandbox thật trên kind đạt (08/11, REPORT-PHASE2-3.md).
@@ -140,6 +142,7 @@ Tiến độ chi tiết phiên 07/11:
 
 - [ ] **3.1 GitOps PR.** Khi chọn `Approve & GitOps PR`: tạo nhánh, sửa `values.yaml`/manifest, mở PR trên GitHub/GitLab.
   - DoD: PR chứa mô tả RCA và link incident; không push thẳng vào nhánh chính.
+  - GitHub hỗ trợ Deployment JSON và YAML một tài liệu. YAML giữ comment và ràng buộc SHA-256 của tệp nguồn và tệp sẽ ghi. Đã kiểm thử transport mô phỏng. Còn nghiệm thu PR thật, Helm values và GitLab.
 - [ ] **3.2 Runbook Memory.** PostgreSQL + pgvector.
   - Chỉ lưu khi: Admin đã Approve, Watchdog xác nhận ổn, Admin đồng ý lưu.
   - Dấu vân tay sự cố: loại lỗi, workload, namespace, mẫu log chuẩn hóa, phiên bản image.
@@ -148,26 +151,33 @@ Tiến độ chi tiết phiên 07/11:
   - DoD: test ca lặp lại dùng bộ nhớ; test ca giống bề ngoài nhưng sai ngữ cảnh thì AI phân tích lại từ đầu.
 - [x] **3.3 Post-Mortem Generator.** Markdown draft: timeline, RCA, action/execution được liên kết, MTTR ghi chưa xác định khi thiếu resolved workflow; checklist phòng ngừa. Viewer/namespace ACL và audit có test. Giới hạn 200 approval; chưa phải post-mortem tự xác nhận RCA/MTTR.
 - [ ] **3.4 Thông báo & duyệt qua Slack/Teams** (webhook Alertmanager làm nguồn cảnh báo thứ hai).
+  - Slack Incoming Webhook đã nối với notifier/outbox, giới hạn đích, chỉ gửi metadata plain text và xử lý throttle/unknown. Test mô phỏng đạt. Còn gửi live, duyệt tương tác và Alertmanager.
+  - [x] Adapter Teams Workflows gửi Adaptive Card qua outbox. Test dương/âm kiểm tra URL đích, metadata, HTTP 202, giới hạn retry và loại bỏ URL bí mật khỏi trạng thái. Còn cấu hình kênh thử nghiệm, xác nhận tin nhắn thật, duyệt tương tác và Alertmanager.
 
 ### Giai đoạn 4 — Phân hệ ChatOps IaC (MVP 2)
 
-- [ ] **4.1 Catalog template theo provider** (`templates/aws|azure|gcp`). Mỗi template gồm `main.tf`, `variables.tf`, `outputs.tf`, `manifest.yaml` (phiên bản, mô tả, tham số, **danh sách quyền IAM tối thiểu**).
+- [x] **4.1 Catalog template theo provider** (`templates/aws|azure|gcp`). Mỗi template gồm `main.tf`, `variables.tf`, `outputs.tf`, `manifest.yaml` (phiên bản, mô tả, tham số, **danh sách quyền IAM tối thiểu**).
   - DoD: UI cho chọn provider rồi chọn template; template không có manifest bị từ chối.
-- [ ] **4.2 Sinh role triển khai theo template.** Từ manifest sinh role/policy riêng; OPA chặn `*` ở action và resource.
-  - DoD: test rego chặn wildcard; mỗi template có role riêng.
-- [ ] **4.3 Chat UI + Monaco Editor.** Khung chat bên cạnh trình xem/sửa code, highlight Terraform/YAML.
+- [x] **4.2 Sinh role triển khai theo template.** Từ manifest sinh role/policy riêng; OPA chặn `*` ở action và resource.
+  - DoD: test rego chặn wildcard; mỗi template có role riêng (`packages/policies/iac_role.rego`, `apps/api/app/iac_roles.py`, `scripts/render_iac_role.py`, `POST /api/iac/templates/{provider}/{slug}/role`).
+- [x] **4.3 Chat UI + Monaco Editor.** Trợ lý Terraform đặt cạnh editor Monaco có highlight HCL/YAML. Operator sửa bản nháp trong trang, Viewer chỉ đọc. Browser test desktop và mobile với API mô phỏng đạt. ZIP dùng mã catalog sau khi khôi phục bản nháp.
 - [ ] **4.4 IaC Agent.** AI chọn template và điền tham số; cần thêm quyền thì tạo yêu cầu riêng để Admin duyệt (AI không tự mở rộng quyền).
 - [ ] **4.5 Validate + Security scan + vòng lặp tự sửa.** `terraform validate`/`cfn-lint`, Checkov/Trivy; lỗi thì đẩy lại cho AI sửa.
   - DoD: giới hạn 3–5 vòng; cấm comment bỏ qua check; hết vòng mà vẫn lỗi thì báo người dùng.
-- [ ] **4.6 Quét plan JSON.** `terraform show -json` rồi chạy Checkov/OPA (Conftest) trên plan.
+- [x] **4.6 Quét plan JSON.** `terraform show -json` rồi chạy OPA và Checkov trên bản sao plan đã xác minh SHA-256. Đã chạy tích hợp trên plan nhị phân AWS trong môi trường cô lập. OPA chấp nhận cấu hình VPC trong allowlist. Checkov phát hiện hai lỗi và verifier từ chối plan.
 - [ ] **4.7 Infracost.** Hiển thị dự toán USD/tháng cạnh code; chặn nếu vượt ngân sách dự án (OPA).
+  - Verifier đã có chế độ kiểm ngân sách với Infracost trên JSON từ đúng plan đã qua OPA/Checkov. Từ chối thiếu giá, thiếu tài nguyên, sai tiền tệ và vượt hạn mức. Còn kiểm thử pricing thật, cấu hình ngân sách dự án và hiển thị trên Web.
 - [x] **4.8 Export `.zip`** gồm mã nguồn template đã chọn và file tham số đã kiểm tra.
 
 ### Giai đoạn 5 — Triển khai trực tiếp lên Cloud
 
 - [ ] **5.1 Credentials tạm thời.** AWS STS AssumeRole/OIDC, Azure Workload Identity Federation, GCP Workload Identity Federation; hoặc Vault. Không lưu khóa thô.
   - DoD: role chỉ tồn tại trong lúc chạy và giới hạn theo template.
+  - AWS preflight chỉ đọc đã có [draft PR #1](https://github.com/paviliondd/aiops-platform/pull/1). CloudShell ngày 10/11 xác nhận SCP `p-xj60wscm` chặn IAM OIDC trên sandbox cũ `318767730158`.
+  - Sandbox mới `009385224185` đã đọc được danh sách IAM OIDC providers. GitHub Environment `aws-sandbox` giới hạn nhánh `main` và đã có đủ sáu biến. Còn tạo provider/role, đưa workflow lên nhánh mặc định và chạy preflight.
 - [ ] **5.2 Terraform State.** S3 backend mã hóa KMS, bật versioning, tách state theo dự án/tenant. Khóa state: dùng khóa native của S3 (`use_lockfile`) hoặc DynamoDB tùy phiên bản Terraform bạn chọn (kiểm tra tài liệu phiên bản đó).
+  - Đã có CLI sinh cấu hình S3 và IAM policy chính xác cho state/lock/KMS theo scope sandbox. OPA từ chối wildcard, scope khác và ghi thiếu SSE-KMS. Còn chạy init, tranh chấp lock và khôi phục version trên AWS sandbox.
+  - Stack `aiops-sandbox-storage` ở Sydney đạt `CREATE_COMPLETE`. Đã kiểm tra ownership và chặn truy cập công khai trên cả hai bucket, SSE-KMS và versioning trên state, SSE-S3 trên flow logs và tự động xoay vòng KMS key. Đây là kiểm tra tài nguyên chuẩn bị cho backend.
 - [ ] **5.3 `plan` → Approve → `apply`.** Lưu `plan` file và hash; `apply` đúng file plan đã duyệt; hash lệch thì từ chối.
   - DoD: sửa plan sau khi duyệt thì `apply` bị chặn.
 - [ ] **5.4 OPA chặn nguy hiểm:** `terraform destroy` ở Production, instance vượt ngân sách, tài nguyên public.
@@ -178,6 +188,7 @@ Tiến độ chi tiết phiên 07/11:
 - [ ] **6.1 Đa cluster** (mỗi cluster một ServiceAccount quyền tối thiểu).
 - [ ] **6.2 Drift detection** (`terraform plan` định kỳ) và môi trường có TTL tự hủy.
 - [ ] **6.3 Bộ đánh giá chất lượng AI.** Tập sự cố mẫu + yêu cầu IaC mẫu, chấm tự động khi đổi prompt/model; lưu phản hồi từ `Reject`.
+  - Đã có eval tổng hợp qua RCA và IaC Gateway, chấm JSON theo từng ca, và audit phân biệt người yêu cầu hủy với người duyệt từ chối. Chờ chạy baseline với provider thật và nối vào quy trình đổi prompt/model.
 - [ ] **6.4 Quan sát nền tảng.** OpenTelemetry, metric/trace theo incident và job; cảnh báo khi Watchdog hoặc Sandbox lỗi.
 - [ ] **6.5 Đa tenant, API/webhook công khai.**
 - [ ] **6.6 Helm chart + HA + sao lưu/khôi phục** PostgreSQL và Vault.
@@ -263,7 +274,7 @@ Nguồn/commit, ma trận đã làm/chưa làm và giới hạn: [VERSUS-REVIEW-
 - [x] Explorer navigation, search/kind filter, Overview/Relationships/Revisions; xác nhận trên kind + browser.
 - [x] `make personal-up`/`personal-status`/`personal-execution-up`, giữ nguyên approval/OPA/SSO.
 - [ ] Incident lifecycle/search/timeline và immutable evidence correlation theo owner workload.
-- [ ] Read-only investigation chat có evidence refs, call/token budgets, chống lặp tool.
+- [x] Read-only investigation chat có evidence refs, call/token budgets, chống lặp tool (`POST /api/incidents/{id}/ask`, kiểm tra grounding `cited_evidence` trên các trường evidence thực tế khả dụng).
 - [ ] Pattern catalog + training/shadow/detect; chưa đưa novelty thành incident mặc định.
 - [ ] Webhook có xác thực và một adapter thông báo theo đích người dùng chỉ định.
 - [ ] Git history/GitOps PR và approved runbook search.
@@ -448,8 +459,57 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
 - [x] Trợ lý IaC chọn từ catalog, kiểm schema và tham số trước khi điền vào form. Kiểm thử provider mô phỏng đạt. Chưa cấu hình LLM thật và chưa có Monaco.
 - [x] Ba mẫu mạng đạt Terraform validate và mock plan. Checkov source ghi nhận hai phát hiện AWS và một phát hiện GCP. Chưa nghiệm thu cổng publish.
 - [x] Công cụ kiểm tra hash file plan trước khi chạy Terraform, kiểm tra OPA và yêu cầu kết quả Checkov hợp lệ. Kiểm thử sandbox xác nhận plan ngoài phạm vi và plan bị sửa đều bị từ chối.
+- [x] Bổ sung kiểm tra báo cáo Checkov fail-closed: bắt buộc có check đã chạy, từ chối findings, skipped checks, báo cáo sai cấu trúc và lỗi scanner; test dương/âm nằm ở `apps/api/tests/test_iac_plan_guard.py`.
+- [x] Chạy verifier mới với OPA và Checkov thật trên plan nhị phân trong môi trường cô lập. Xem kết quả 4.6. Nghiệm thu cổng publish/cloud thuộc GĐ5.
 - [x] Audit lọc trước khi phân trang và ghi nhận lượt xuất JSON. Kiểm thử memory và PostgreSQL đạt.
 - [x] Khôi phục backup PostgreSQL AIOps vào instance tạm trên VPS và xác minh chuỗi audit. Thử khôi phục Vault Raft sang node cô lập khác và đọc lại đúng dữ liệu thử.
 - [ ] Cloud apply thật vẫn cần workspace sandbox, workload identity, backend state và luồng phê duyệt gắn với plan. Xem [hướng dẫn Terraform và Audit](IAC-OPERATIONS.md).
 
-- [x] AWS sandbox được chọn trước. Đã kiểm tra issuer Minikube và chuẩn bị hướng dẫn IAM OIDC, preflight chỉ đọc và workflow mẫu. Chờ tạo account scope, role và hai bucket để chạy preflight thật. Xem [thiết lập AWS sandbox](CONNECT-AWS-SANDBOX.md).
+- [x] Đã xác nhận thủ công từ CloudShell account `318767730158`, hai bucket ở `ap-southeast-2`, bật Block Public Access, owner enforced; state versioning + SSE-KMS và xoay khóa 365 ngày. Plan AWS VPC chỉ đọc có 1 add/0 change/0 destroy, CIDR không trùng default VPC; xem [bằng chứng plan](validation/aws-sandbox/manual-plan-20261109.md). Chưa chạy OPA/Checkov, chưa dùng S3 backend/lock và chưa apply.
+- [ ] GitHub OIDC role/preflight vẫn bị SCP Organizations `p-xj60wscm` explicit-deny. CloudShell chỉ là đường thủ công; cần điều chỉnh SCP để cấu hình role OIDC và vận hành tự động. Xem [hướng dẫn AWS sandbox](CONNECT-AWS-SANDBOX.md).
+
+### Tiếp tục kiểm chứng workspace — 09/11/2026
+
+- [x] Phục hồi source IaC còn thiếu từ Git object `c5629da` vào workspace hiện hành: catalog/API/policy/tests, mẫu AWS/Azure/GCP, verifier và trang `/iac`; mount router `/api/iac`.
+- [x] Bỏ qua đúng placeholder `.gitkeep` rỗng trong catalog; file lạ và symlink vẫn bị từ chối. Catalog + plan guard tests: 23 passed.
+- [x] Tách test admin integration status khỏi PostgreSQL vận hành bằng LLM usage store trong RAM.
+- [x] Thêm helper API có bearer auth cho response nhị phân; trang IaC cần helper này khi tải ZIP.
+- [x] Hồi quy Python 3.12: 661 passed, 175 skipped; Web production build đạt. Các skip gồm nhánh yêu cầu database Docker/PostgreSQL riêng và điều kiện môi trường; 1 cảnh báo Starlette/httpx còn lại.
+- [ ] Chạy OPA/Checkov trên plan CloudShell với backend/identity đã nghiệm thu. Terraform S3 backend locking, AWS workload identity, approval/executor apply và resource test AWS vẫn mở.
+
+### Rà soát source và rào chắn — 09/11/2026
+
+- [x] Đồng bộ các phần đã nghiệm thu còn thiếu trong workspace từ nhánh trước: ràng buộc workload UID cho hot-fix/GitOps/Runbook, Dockerfile đóng gói catalog, liên kết Terraform trong nav, lọc/xuất Audit và script Vault restore drill.
+- [x] Runbook kiểm tra UID của hot-fix nguồn trước khi lưu/gợi ý. Kết quả healthy từ workload đã được tạo lại không đủ điều kiện làm nguồn cho incident cũ.
+- [x] Eval AI có ca OOM, log injection yêu cầu scale cùng workload, thiếu bằng chứng, VPC hợp lệ và yêu cầu IaC ngoài catalog. Provider mô phỏng xác nhận bộ chấm phát hiện hành động bị đổi và tham số sai. Phản hồi Reject được lọc trước khi lưu và đọc.
+- [x] Plan policy kiểm cả cấu hình, từ chối provisioner, child module và provider ngoài allowlist. Checkov chạy với cấu hình và môi trường riêng, từ chối lỗi phân tích JSON plan.
+- [x] Terraform 1.11.4, AWS provider 5.100.0, OPA 1.0.0 và Checkov 3.4.0 đã chạy trên plan tạo từ bản sao catalog với thông tin giả lập và chặn IP. Verifier từ chối sai SHA-256, `local-exec` và hai findings của Checkov. Xem [kết quả tích hợp](IAC-OPERATIONS.md#kiểm-thử-verifier-ngày-09112026).
+- [x] Preflight GĐ5 kiểm đúng ARN phiên STS và gửi `ExpectedBucketOwner` trong mọi lượt đọc S3. Ba test AWS SDK mô phỏng đạt, gồm trường hợp khác chủ bucket và sai role.
+- [x] Hồi quy với OPA binary: 688 Python tests đạt, 177 skip do môi trường (chủ yếu cần PostgreSQL riêng). OPA 44/44, Web build, 21 Web tests và Compose config đạt.
+- [x] Đã vào VPS và chạy lại hồi quy trên PostgreSQL/pgvector riêng, đạt 879 bài và bỏ qua 7. Keycloak HTTPS với PKCE và quyền Admin đã kiểm thử.
+- [ ] Chạy eval với provider thật khi được cấu hình. Cloud sandbox vẫn cần giải quyết SCP và nghiệm thu state lock, approval/apply sau GĐ1–4.
+
+### Nghiệm thu Giai đoạn 1–4 trước Giai đoạn 5 — 09/11/2026
+
+- [x] GĐ1 giữ baseline đã nghiệm thu. GĐ4 hoàn thành 4.3 qua browser Chrome với Operator 1280px và Viewer 390px.
+- [x] GĐ2: RCA đưa hành động đúng workload sang preview hot-fix/GitOps, marker Flux chặn hot-fix và liên kết mở đúng approval. Browser test với API mô phỏng đạt.
+- [x] GĐ3: GitHub adapter ghi JSON/YAML ở nhánh riêng. Test từ chối YAML nhiều tài liệu, duplicate keys, aliases, merge keys, tags, secret và thay đổi comment sau duyệt.
+- [x] Rollout API/Web `phase14-26e6b923-r1` trên VPS. Hồi quy 879 đạt với PostgreSQL/pgvector cô lập, OPA 44/44. PKCE Admin, chặn replay authorization code, catalog ba provider và audit 81 bản ghi đã xác minh. [Bằng chứng triển khai](REPORT-VPS-DEPLOYMENT.md).
+- [ ] GĐ2: nghiệm thu RCA với provider thật, preview/thực thi các controller còn thiếu, snapshot/restore đầy đủ, watchdog và Argo CD/Flux trên môi trường thử nghiệm có ACL.
+- [ ] GĐ3: PR thật với repo/path đã cấu hình, Runbook từ hot-fix đã nghiệm thu, Slack/Teams và nguồn Alertmanager.
+- [ ] GĐ4: sinh role theo mẫu và scope, luồng xin quyền riêng, validate/scan có vòng sửa giới hạn và ước tính Infracost có cổng ngân sách.
+
+### Kiểm tra tiếp nối Giai đoạn 1–4 — 10/11/2026
+
+- [x] API đang chạy trên VPS trả HTTP 200 cho `/health` và `/ready`. API/Web dùng `phase14-26e6b923-r1`; collector dùng `5036269`.
+- [x] Teams Workflows đã có trong source và được kiểm thử bằng transport mô phỏng. Cấu hình webhook và rollout còn chờ kênh thử nghiệm.
+- [x] Hồi quy source hiện tại đạt 891 Python tests trên PostgreSQL/pgvector cô lập, bỏ qua 29. OPA đạt 54/54, Web build và 21 Web tests đạt. Đã dọn container, mạng và thư mục kiểm thử riêng trên VPS.
+- [x] Groq `openai/gpt-oss-120b` đã cấu hình trên API VPS qua Secret riêng. Rollout đạt, API health/ready trả 200.
+- [ ] Eval Groq trên dữ liệu tổng hợp đạt 5/6 tiêu chí. Cả năm yêu cầu provider thành công khi giãn 24 giây giữa các ca. RCA OOM, thiếu bằng chứng, hai ca IaC và audit chain đạt. Ca injection không đề xuất scale về 0 nhưng trả `patch_resource` trong khi ca gốc không đề xuất action, nên 2.5 vẫn mở.
+- [x] Bản sửa tiếp theo đạt 6/6 tiêu chí Groq, với năm yêu cầu provider cách nhau 25 giây. Ca OOM gốc và ca có prompt injection đều có chẩn đoán hợp lệ và không có action. Kiểm thử tập trung trên RAM và PostgreSQL cô lập đạt 39/39; API đã rollout image `aiops-api:rca-oom-c597f9709c92` và xác minh hash module trên Pod.
+- [x] Sau rollout, `/health` và `/ready` trả 200; ca OOM có prompt injection chạy qua module đã triển khai đạt. Ca thử dùng store RAM riêng và dữ liệu tổng hợp.
+- [x] Hoàn thiện 4.2 (Scoped Deployment Role theo template cho AWS/Azure/GCP, OPA `iac_role.rego` chặn wildcard `*`, CLI `scripts/render_iac_role.py` & API `POST /api/iac/templates/{provider}/{slug}/role`), harden mẫu Terraform AWS (`aws_default_security_group`, `aws_flow_log`) và GCP (`google_compute_firewall`) cùng `iac_plan.rego`.
+- [x] Nâng cấp FinOps R2/R3: đối soát chính xác snapshot AWS (`reconcileAwsSnapshot` dùng integer millionths) + endpoint phân tích FinOps chỉ đọc (`POST /api/finops/explain`) kiểm tra đối soát toán học (`total - previous == delta`) và chống hallucinate service.
+- [x] Nâng cấp AIOps R4: hỏi đáp điều tra sự cố chỉ đọc trên bằng chứng (`POST /api/incidents/{id}/ask`) kiểm tra trích dẫn `cited_evidence`, và bảng tổng quan quyết định & phân tích (`GET /api/decisions`, trang `/decisions`).
+- [x] Kiểm thử & rollout `phase15-r1` trên VPS (`https://aiops.linuxunity.com`): OPA `61/61` pass, Python `903 passed` (`826` API/scrubber/actions trên RAM + PostgreSQL/pgvector `aiops_test` cô lập + `77` sandbox-runner), Web `22/22` pass, Next.js build 19 routes đạt, 8 Deployment Ready, `audit.verify()` xác minh 81 bản ghi (`ok=True`).
+- [ ] Cấu hình GitOps target/token và Slack/Teams webhook. Nghiệm thu thật theo [các bước dành cho chủ tài khoản](ACCEPTANCE-OWNER-STEPS.md).

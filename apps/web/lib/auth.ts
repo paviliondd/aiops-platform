@@ -113,7 +113,34 @@ export function logout(): void {
   window.location.href = `${OIDC}/logout?${params}`;
 }
 
-export function apiRequest(path: string, method: "GET" | "POST" = "GET", body?: unknown) {
+export async function apiFetch(
+  path: string,
+  method: "GET" | "POST" = "GET",
+  body?: unknown,
+): Promise<{ status: number; body: unknown }> {
+  const token = getAccessToken();
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    /* khong co body */
+  }
+  return { status: res.status, body: json };
+}
+
+/** Authenticated raw response for downloads and other non-JSON API bodies. */
+export async function apiRequest(
+  path: string,
+  method: "GET" | "POST" = "GET",
+  body?: unknown,
+): Promise<Response> {
   const token = getAccessToken();
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -122,17 +149,6 @@ export function apiRequest(path: string, method: "GET" | "POST" = "GET", body?: 
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-}
-
-export async function apiFetch(path: string, method: "GET" | "POST" = "GET", body?: unknown) {
-  const res = await apiRequest(path, method, body);
-  let json: unknown = null;
-  try {
-    json = await res.json();
-  } catch {
-    /* khong co body */
-  }
-  return { status: res.status, body: json };
 }
 
 /** Rut thong bao loi de doc tu phan hoi cua API (FastAPI: {detail: string | {code,message,reasons}}). */

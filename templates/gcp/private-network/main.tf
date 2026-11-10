@@ -18,3 +18,16 @@ resource "google_compute_network" "private" {
   auto_create_subnetworks = false
   routing_mode            = "REGIONAL"
 }
+
+resource "google_compute_firewall" "deny_all_ingress" {
+  name      = "${var.name}-deny-ingress"
+  network   = google_compute_network.private.name
+  direction = "INGRESS"
+  priority  = 65534
+
+  deny {
+    protocol = "all"
+  }
+
+  source_ranges = ["0.0.0.0/0"]
+}

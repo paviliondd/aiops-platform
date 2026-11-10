@@ -1,5 +1,6 @@
 from functools import lru_cache
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 from .auth import User, require_role
 from .clusters import ClusterError, KubeReader, Registry, safe_manifest
 from .config import settings
@@ -76,6 +77,20 @@ def incident(incident_id: str, user: User = Depends(require_role("viewer")), reg
 def analyze(incident_id: str, user: User = Depends(require_role("operator")), registry=Depends(get_registry), store=Depends(get_incident_store), audit=Depends(get_audit_service), gateway=Depends(get_llm_gateway)):
     row = incident(incident_id,user,registry,store)
     return checked(lambda: IncidentService(store,audit).analyze(row["id"],gateway,user.username))
+
+
+class IncidentAskRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/incidents/{incident_id}/ask")
+def ask_incident(incident_id: str, body: IncidentAskRequest, response: Response,
+                 user: User = Depends(require_role("operator")), registry=Depends(get_registry),
+                 store=Depends(get_incident_store), audit=Depends(get_audit_service), gateway=Depends(get_llm_gateway)):
+    row = incident(incident_id, user, registry, store)
+    response.headers["Cache-Control"] = "private, no-store"
+    return checked(lambda: IncidentService(store, audit).investigate(row["id"], body.question, gateway, user.username))
 
 
 @router.get("/incidents/{incident_id}/timeline")

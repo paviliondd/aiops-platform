@@ -1,4 +1,4 @@
-"""Content-bound GitHub PRs for allowlisted JSON Kubernetes manifests.
+"""Content-bound GitHub PRs for allowlisted JSON and YAML Kubernetes manifests.
 
 No shell/git commands, no main-branch writes, no cluster mutation, no raw manifests in DB.
 """
@@ -8,15 +8,61 @@ import json
 import os
 import re
 from datetime import datetime,timezone
+from hashlib import sha256
+from io import StringIO
 from pathlib import PurePosixPath
 from urllib.parse import quote,urlsplit
 import httpx
 from aiops_actions import parse_action,content_hash
 from aiops_scrubber import scrub_text
+from ruamel.yaml import YAML
+from ruamel.yaml.tokens import AliasToken, AnchorToken, DirectiveToken, ScalarToken, TagToken
 from .clusters import ClusterError,KubeReader
 from .execution import target_identity
 from .ownership import check_incident_target
 from .explorer import containers
+
+
+def yaml_manifest(path):
+    return path.endswith((".yaml", ".yml"))
+
+
+def load_yaml_manifest(raw):
+    text = raw.decode("utf-8")
+    if scrub_text(text) != text:
+        raise ValueError("sensitive manifest")
+    yaml = YAML()
+    yaml.max_depth = 40
+    yaml.preserve_quotes = True
+    for token in yaml.scan(text):
+        if isinstance(token, (AliasToken, AnchorToken, DirectiveToken, TagToken)):
+            raise ValueError("unsupported YAML syntax")
+        if isinstance(token, ScalarToken) and token.plain and token.value == "<<":
+            raise ValueError("YAML merge key")
+    document = yaml.load(text)
+    pending = [document]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if any(not isinstance(key, str) for key in node):
+                raise ValueError("non-string YAML key")
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    return document
+
+
+def manifest_bytes(target, document):
+    if not yaml_manifest(target["path"]):
+        return (json.dumps(document, indent=2) + "\n").encode()
+    stream = StringIO()
+    yaml = YAML()
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    yaml.dump(document, stream)
+    raw = stream.getvalue().encode()
+    if len(raw) > 64000:
+        raise ClusterError("gitops_manifest_invalid", 409)
+    return raw
 
 
 def targets(raw):
@@ -30,7 +76,7 @@ def targets(raw):
             parse_action({'type':'scale','kind':row['kind'],'namespace':row['namespace'],'name':row['name'],'replicas':1})
             if row['kind']!='Deployment' or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,62}',row['id']) or row['id'] in result:raise ValueError()
             path=PurePosixPath(row['path'])
-            if path.is_absolute() or '..' in path.parts or str(path)!=row['path'] or not row['path'].endswith('.json') or len(row['path'])>250:raise ValueError()
+            if path.is_absolute() or '..' in path.parts or str(path)!=row['path'] or not row['path'].endswith(('.json','.yaml','.yml')) or len(row['path'])>250:raise ValueError()
             branch=row['base_branch']
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,99}',branch) or '..' in branch or '//' in branch or branch.endswith('/'):raise ValueError()
             result[row['id']]=row
@@ -64,24 +110,30 @@ class GitHub:
         item=self.request('GET','/contents/'+quote(target['path'],safe='/')+'?ref='+quote(head,safe=''))
         if item.get('type')!='file' or item.get('encoding')!='base64' or not re.fullmatch(r'[0-9a-f]{40,64}',head):raise ClusterError('gitops_manifest_invalid',409)
         try:
-            raw=base64.b64decode(item['content'],validate=False)
+            raw=base64.b64decode(''.join(item['content'].split()),validate=True)
             if len(raw)>64000:raise ValueError()
-            document=json.loads(raw)
+            is_yaml=yaml_manifest(target['path'])
+            document=load_yaml_manifest(raw) if is_yaml else json.loads(raw)
             if not isinstance(document,dict):raise ValueError()
-            serialized=json.dumps(document)
+            if is_yaml and document.get('apiVersion')!='apps/v1':raise ValueError()
+            serialized=json.dumps(document,allow_nan=False)
             if scrub_text(serialized)!=serialized:raise ValueError()
-            for container in document['spec']['template']['spec']['containers']:
+            pod_spec = document['spec']['template']['spec']
+            for container in pod_spec['containers'] + (pod_spec.get('initContainers') or []):
                 for env in container.get('env',[]):
                     if 'value' in env and re.search(r'PASS|SECRET|TOKEN|CREDENTIAL|API.?KEY',env.get('name',''),re.I):raise ValueError()
             if not re.fullmatch(r'[0-9a-f]{40,64}',item['sha']):raise ValueError()
         except Exception:raise ClusterError('gitops_manifest_invalid_or_sensitive',409) from None
-        return {'base_commit':head,'file_sha':item['sha'],'content_hash':content_hash(document)},document
+        source={'base_commit':head,'file_sha':item['sha'],'content_hash':content_hash(document)}
+        if is_yaml:
+            source['file_sha256']=sha256(raw).hexdigest()
+        return source,document
 
-    def create_pr(self,target,source,document,approval,incident_url,rca):
+    def create_pr(self,target,source,raw,approval,incident_url,rca):
         branch='codex/aiops-'+approval.id
         self.request('POST','/git/refs',{'ref':'refs/heads/'+branch,'sha':source['base_commit']})
         self.request('PUT','/contents/'+quote(target['path'],safe='/'),{'message':'AIOps approved change '+approval.id,'branch':branch,'sha':source['file_sha'],
-            'content':base64.b64encode((json.dumps(document,indent=2)+'\n').encode()).decode()})
+            'content':base64.b64encode(raw).decode()})
         # RCA is untrusted; indent every line so it cannot inject links or HTML.
         explanation='\n'.join('    '+line for line in scrub_text(rca).splitlines())
         pr=self.request('POST','/pulls',{'title':'AIOps: approved '+approval.doc()['actions'][0]['type']+' for '+target['name'],
@@ -124,12 +176,15 @@ class GitOpsService:
         current=reader.workload(target['namespace'],target['kind'],target['name'])
         check_incident_target(incident.get("evidence", {}), current, target["kind"], target["name"])
         source,document=self.github.read(target);proposed=apply_action(action,document,target)
+        is_yaml=yaml_manifest(target['path'])
         binding={'route':'gitops_pr','cluster_id':cfg.id,'registry_hash':content_hash(cfg.model_dump(mode='json')),'target':target_identity(current),
                  'incident_id':incident['id'],'gitops_target_id':target_id,'target_config_hash':content_hash(target), 'repository':self.github.repository,'public_url':self.public_url,
-                 'source':source,'proposed_hash':content_hash(proposed),'preview':{'validation':'JSON syntax and typed patch only; no Kubernetes dry-run',
+                 'source':source,'proposed_hash':content_hash(proposed),'preview':{'validation':('YAML' if is_yaml else 'JSON')+' syntax and typed patch only; no Kubernetes dry-run',
                  'before_hash':content_hash(document),'after_hash':content_hash(proposed),'containers_before':containers(document),'containers_after':containers(proposed),
                  'replicas_before':document['spec'].get('replicas'),'replicas_after':proposed['spec'].get('replicas')},
                  'rca':scrub_text(json.dumps(incident.get('plan') or {'root_cause':'RCA not available'},ensure_ascii=False))[:4000]}
+        if is_yaml:
+            binding['proposed_file_sha256']=sha256(manifest_bytes(target,proposed)).hexdigest()
         return self.approvals.create(requested_by=user.username,role=user.role,environment=cfg.environment,actions=[action],binding=binding)
 
     def execute(self,approval_id,expected_hash,user):
@@ -146,12 +201,15 @@ class GitOpsService:
         source,document=self.github.read(target)
         proposed=apply_action(a.doc()['actions'][0],document,target)
         if source!=binding['source'] or content_hash(proposed)!=binding['proposed_hash']:raise ClusterError('gitops_source_changed',409)
+        raw=manifest_bytes(target,proposed)
+        if yaml_manifest(target['path']) and sha256(raw).hexdigest()!=binding.get('proposed_file_sha256'):
+            raise ClusterError('gitops_source_changed',409)
         row={'approval_id':a.id,'cluster_id':cfg.id,'state':'claimed','result':None,'route':'gitops_pr','branch':'codex/aiops-'+a.id}
         if not self.store.claim(a.id,row):raise ClusterError('execution_already_claimed',409)
         try:
             self.approvals.consume(a.id,user=user.username,role=user.role,expected_hash=expected_hash)
             self.audit.record(user.username,'gitops.pr_started',a.id,{'repository':self.github.repository,'base_commit':source['base_commit']})
-            row['result']=self.github.create_pr(target,source,proposed,a,self.public_url+'/incidents#'+quote(binding['incident_id'],safe=''),binding['rca'])
+            row['result']=self.github.create_pr(target,source,raw,a,self.public_url+'/incidents#'+quote(binding['incident_id'],safe=''),binding['rca'])
             row['state']='succeeded';self.store.save(a.id,row)
             self.audit.record(user.username,'gitops.pr_created',a.id,{'repository':self.github.repository,'number':row['result']['number']})
             return row

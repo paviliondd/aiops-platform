@@ -8,8 +8,8 @@ from app.audit import AuditService,InMemoryAuditStore
 from .test_clusters import incident_store
 from .test_incident_history import document
 
-POD={'metadata':{'namespace':'shop','ownerReferences':[{'kind':'ReplicaSet','name':'web-rs','uid':'rs-id','controller':True}]}}
-RS={'metadata':{'namespace':'shop','name':'web-rs','uid':'rs-id','ownerReferences':[{'kind':'Deployment','name':'web','uid':'deploy-id','controller':True}]}}
+POD={'metadata':{'namespace':'shop','ownerReferences':[{'apiVersion':'apps/v1','kind':'ReplicaSet','name':'web-rs','uid':'rs-id','controller':True}]}}
+RS={'metadata':{'namespace':'shop','name':'web-rs','uid':'rs-id','ownerReferences':[{'apiVersion':'apps/v1','kind':'Deployment','name':'web','uid':'deploy-id','controller':True}]}}
 WORKLOAD={'metadata':{'namespace':'shop','name':'web','uid':'deploy-id','annotations':{'argocd.argoproj.io/tracking-id':'application'}}}
 
 class Reader:
@@ -32,6 +32,15 @@ def test_owner_resolution_does_not_guess_or_read_forbidden_kind(change):
     r=Reader()
     if change=='namespace':r.workload=lambda *args:{'metadata':{'namespace':'other','name':'web','uid':'deploy-id'}}
     assert pod_owner(r,pod)['status']!='available'
+
+
+@pytest.mark.parametrize('wrong', [{'apiVersion': 'example.com/v1'}, {'uid': ''}, {'name': ''}])
+def test_invalid_controller_reference_is_rejected_before_reads(wrong):
+    pod = copy.deepcopy(POD)
+    pod['metadata']['ownerReferences'][0].update(wrong)
+    reader = Reader()
+    reader.replicasets = lambda ns: pytest.fail('invalid owner reference caused a Kubernetes read')
+    assert pod_owner(reader, pod) == {'status': 'unavailable', 'reason': 'invalid_controller_reference', 'gitops': []}
 
 
 def test_rca_cannot_target_another_workload_in_same_namespace(incident_store):

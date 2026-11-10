@@ -6,7 +6,7 @@ AIOps có catalog mạng riêng cho AWS, Azure và Google Cloud. Phiên bản hi
 
 1. Đăng nhập AIOps và mở **Cloud → Terraform**.
 2. Chọn AWS, Azure hoặc Google Cloud. Chọn mẫu **Private Network** và kiểm tra phiên bản cùng SHA-256.
-3. Xem `main.tf`, `variables.tf`, `outputs.tf` và `manifest.yaml` qua các tab. Manifest dùng cú pháp JSON tương thích YAML 1.2. Phần quyền liệt kê các thao tác cần đối chiếu khi chuẩn bị role dành riêng cho template.
+3. Xem `main.tf`, `variables.tf`, `outputs.tf` và `manifest.yaml` qua các tab trong Monaco. Operator có thể sửa bản nháp trong trang và bấm **Khôi phục tệp gốc**. Để tải ZIP, khôi phục mọi tệp đã sửa. Manifest dùng cú pháp JSON tương thích YAML 1.2. Phần quyền liệt kê các thao tác cần đối chiếu khi chuẩn bị role dành riêng cho template.
 4. Viewer xem catalog và mã nguồn. Operator trở lên có thể sửa tham số rồi chọn **Tải Terraform ZIP**. Tên mạng dùng chữ thường, số và dấu gạch ngang. AWS và Azure chấp nhận IPv4 RFC 1918 từ /16 đến /28. Azure cần Resource Group có sẵn. GCP cần Project ID và sử dụng chế độ subnet tùy chỉnh.
 5. ZIP gồm bốn file của phiên bản đã chọn và `terraform.tfvars.json`. Backend ghi audit loại `iac.template_exported` với hash nguồn và hash gói.
 6. Nếu thấy `iac_template_changed`, tải lại màn hình và xem diff phiên bản trước khi xuất lại. Nếu thấy `iac_parameters_invalid`, kiểm tra tên, CIDR và vùng theo trường hiển thị.
@@ -35,7 +35,7 @@ checkov -d /workspace --framework terraform --skip-download --output json
 
 Rà soát các phát hiện trước khi đề nghị phát hành. Mẫu AWS thiếu flow logging và quản lý security group mặc định. Mẫu GCP thiếu firewall riêng. Chạy lại kiểm thử sau khi bổ sung các thành phần đó. [Tài liệu Checkov CLI](https://www.checkov.io/2.Basics/CLI%20Command%20Reference.html).
 
-Chạy `opa test packages/policies` để kiểm tra policy. `aiops.iac_plan` mặc định từ chối. Policy bước đầu chỉ chấp nhận các loại mạng trong catalog và các thay đổi create/update/no-op. Plan lỗi, không đầy đủ, có xóa/thay thế hoặc dùng CIDR công khai đều bị từ chối.
+Chạy `opa test packages/policies` để kiểm tra policy. `aiops.iac_plan` mặc định từ chối. Policy bước đầu chỉ chấp nhận các loại mạng trong catalog, đúng provider registry và các thay đổi create/update/no-op. Policy cũng kiểm cấu hình trong plan và từ chối provisioner, child module, plan lỗi, plan không đầy đủ, xóa/thay thế hoặc CIDR công khai. [Định dạng Terraform plan JSON](https://developer.hashicorp.com/terraform/internals/json-format).
 
 ## 3. Kiểm tra plan và chuẩn bị cloud sandbox
 
@@ -46,7 +46,17 @@ python scripts/verify_iac_plan.py /workspace/plan.tfplan "$EXPECTED_SHA256" \
   --workspace /workspace --policy packages/policies/iac_plan.rego
 ```
 
-Công cụ xác minh bytes trước, tạo bản sao riêng và chỉ cho phép nếu OPA trả `true` và Checkov quét plan thành công. Kết quả Checkov phải có ca đạt và không có ca lỗi, bỏ qua hoặc lỗi phân tích. Nếu digest sai, Terraform chưa được gọi. Nếu một công cụ không sẵn sàng, lệnh trả mã lỗi. Sandbox cần workspace chỉ đọc, giới hạn tài nguyên và thư mục tạm riêng. Plan và JSON có thể chứa giá trị nhạy cảm. Chỉ giữ trong kho artifact phù hợp và không đính kèm vào log, ticket hay chat. [Tài liệu HashiCorp về JSON của plan](https://developer.hashicorp.com/terraform/cli/commands/show).
+Verifier xác minh bytes trước, tạo bản sao riêng, yêu cầu OPA trả `true` và Checkov quét plan thành công. Checkov đọc cấu hình riêng và chạy với môi trường giới hạn để các thiết lập bỏ qua kiểm tra trong workspace hoặc biến môi trường không tác động đến kết quả. Báo cáo phải thuộc `terraform_plan` và có ít nhất một check đã chạy. Verifier từ chối findings, skipped checks, lỗi phân tích plan, báo cáo sai cấu trúc và lỗi scanner. Nếu digest sai, Terraform chưa được gọi. Sandbox cần workspace chỉ đọc, plugin Terraform đã xác minh, giới hạn tài nguyên và thư mục tạm riêng. Plan và JSON có thể chứa giá trị nhạy cảm. Chỉ giữ trong kho artifact phù hợp và không đính kèm vào log, ticket hay chat. [Tham chiếu CLI Checkov](https://www.checkov.io/2.Basics/CLI%20Command%20Reference.html), [tài liệu HashiCorp về JSON của plan](https://developer.hashicorp.com/terraform/cli/commands/show).
+
+#### Kiểm thử verifier ngày 09/11/2026
+
+Terraform 1.11.4 và AWS provider 5.100.0 tạo plan VPC nhị phân với local backend, credentials giả lập và IP networking bị chặn sau bước init. OPA 1.0.0 chấp nhận VPC. Checkov 3.4.0 trả 1 passed, 2 failed, 0 skipped và 0 lỗi phân tích. Hai finding là `CKV2_AWS_11` (flow logs) và `CKV2_AWS_12` (default security group). Verifier trả mã 1. Một plan thứ hai có `local-exec` bị OPA chặn và một lần gửi sai SHA-256 bị chặn trước Terraform. Các artifact tạm đã được dọn. Đây là lượt kiểm thử cô lập với plan tổng hợp. CloudShell plan, state backend S3 và cloud apply có điều kiện nghiệm thu riêng.
+
+#### Kiểm ngân sách theo tháng
+
+Trong sandbox có Infracost 0.10.39, cấp `INFRACOST_API_KEY` qua môi trường và cấu hình `HTTPS_PROXY` trỏ đến egress proxy của sandbox. Chỉ cho truy cập `pricing.api.infracost.io` ở bước định giá. Truyền ngân sách USD của project đã được duyệt bằng `--max-monthly-usd` khi gọi verifier. Ví dụ `--max-monthly-usd 20.00`.
+
+Verifier chạy Infracost CLI trên JSON của đúng bản sao plan đã kiểm hash và qua OPA/Checkov. Nó kiểm địa chỉ từng tài nguyên, đối soát tổng tiền với thành phần chi phí, rồi làm tròn dự toán lên cent trước khi đưa vào OPA. Report thiếu giá hoặc có tài nguyên dựa trên mức sử dụng bị từ chối. Chế độ không truyền ngân sách chỉ dùng để quét plan. Tích hợp Web và nghiệm thu với Pricing API thật còn mở. [Infracost CLI và dữ liệu gửi đi](https://www.infracost.io/docs/faq/).
 
 Việc nối công cụ này với approval và executor của AIOps vẫn thuộc Giai đoạn 5. Cần hoàn tất các bước dưới đây trước khi bật apply.
 
@@ -96,7 +106,7 @@ Backup PostgreSQL AIOps trước rollout dùng định dạng custom của `pg_d
 
 | Giai đoạn | Phần đã có | Nghiệm thu tiếp theo |
 | --- | --- | --- |
-| 4 | Catalog mạng, trợ lý tham số, xem source, ZIP, kiểm tra Terraform với mock và quét source | Role theo template, Monaco, LLM thật, xử lý phát hiện Checkov và vòng sửa, Infracost |
+| 4 | Catalog mạng, trợ lý tham số, Monaco với bản nháp, ZIP, kiểm tra Terraform với mock và quét source | Role theo template, LLM thật, xử lý phát hiện Checkov và vòng sửa, Infracost |
 | 5 | Công cụ đối chiếu hash và chạy OPA/Checkov trên bản plan riêng | Identity cloud sandbox, state backend, approval gắn exact plan, runner apply và ký template |
 | 6 | Audit filter/export, registry cluster và hướng dẫn onboarding đã có | Onboard cụm thứ hai thật, drift và TTL, AI eval, OpenTelemetry, đa tenant, Helm HA |
 | 7 | Kiểm thử policy, guard hash, khôi phục PostgreSQL AIOps và Vault Raft riêng | Đo MTTR, VPC/EC2/RDS và tương đương trên cloud sandbox, bảo mật end-to-end và restore SSO |

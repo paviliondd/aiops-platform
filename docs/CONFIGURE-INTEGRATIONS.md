@@ -32,6 +32,8 @@ Lệnh pipeline không in Secret vào terminal nhưng truyền giữa hai kubect
 
 Chưa có key: giữ `LLM_PROVIDERS=[]`; không bấm Analyze chỉ để thử kết nối vì RCA claim thất bại không tự reset. Chưa có reset/retry RCA có approval trong UI. Không gắn một key rỗng rồi tuyên bố RCA hoạt động.
 
+VPS ngày 10/11/2026 đã bật Groq `openai/gpt-oss-120b` cho Deployment `aiops-api`, đọc `GROQ_API_KEY` từ Secret `aiops-groq`. API đã rollout và trả HTTP 200 cho `/health` và `/ready`. Gateway dùng giá niêm yết để ước tính chi phí và giới hạn 0,10 USD/ngày, 12.000 ký tự đầu vào, 1.200 token đầu ra. Khi phát hành lại, giữ tham chiếu Secret và cấu hình LLM trên Deployment. [Giá model Groq](https://console.groq.com/docs/model/openai/gpt-oss-120b)
+
 ### Đổi provider về sau
 
 - Claude API: `provider=anthropic`, model được chọn trong cấu hình, `api_key_env=ANTHROPIC_API_KEY`, đơn giá hiện hành; thêm API key vào Secret runtime.
@@ -100,9 +102,19 @@ VPS đã dùng riêng Secret `aiops-telegram`, chỉ chứa token/chat ID, mount
 
 Khi thay giá trị Secret/ConfigMap đang dùng bằng env/envFrom, phải rollout restart API/collector liên quan; cập nhật object không tự đổi env của Pod đang chạy. Không đưa raw token vào lệnh, Git hoặc request log. Muốn tắt, đặt NOTIFICATIONS_ENABLED=false rồi restart; giữ credentials/DB/history nếu không chủ đích thu hồi.
 
+## Kênh cảnh báo Slack
+
+Thêm `{"type":"slack"}` vào danh sách `NOTIFICATION_CHANNELS` và cấp `SLACK_WEBHOOK_URL` qua Secret môi trường cho API/collector. Dùng webhook của một kênh thử nghiệm trên `hooks.slack.com`. Đổi `NOTIFICATION_CONFIG_REVISION` khi đổi đích nhận để hủy delivery còn chờ của cấu hình cũ. Alerts hiển thị trạng thái cấu hình và outbox. Payload chỉ có metadata dạng plain text. Thao tác duyệt tiếp tục dùng SSO ở Approvals. [Tài liệu Slack Incoming Webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/).
+
+## Kênh cảnh báo Microsoft Teams
+
+Tạo workflow trong kênh thử nghiệm với trigger **When a Teams webhook request is received** và bước đăng Adaptive Card vào kênh. Cấu hình trigger nhận yêu cầu bằng URL callback có chữ ký. Cấp URL qua Secret môi trường `TEAMS_WEBHOOK_URL` cho API/collector và thêm `{"type":"teams"}` vào `NOTIFICATION_CHANNELS`. Adapter hỗ trợ URL Power Automate trên `environment.api.powerplatform.com` với đường dẫn `/direct/workflows/` hoặc `/direct/cu/<id>/workflows/`. Đổi `NOTIFICATION_CONFIG_REVISION` khi đổi đích nhận. [Tài liệu trigger Teams](https://learn.microsoft.com/connectors/teams/#when-a-teams-webhook-request-is-received).
+
+Outbox chỉ gửi metadata đã lọc dưới dạng Adaptive Card. Trạng thái `sent` xác nhận HTTP trigger đã nhận yêu cầu. Đối chiếu thêm lịch sử chạy workflow và tin nhắn trong kênh khi nghiệm thu thật. Việc duyệt thao tác vẫn diễn ra ở Approvals qua SSO.
+
 ## Runtime GitOps PR — checkpoint mới 08/11
 
-Adapter GitHub đã có API và UI `/gitops`; chỉ nhận Deployment JSON tại path allowlist, hỗ trợ scale/CPU/memory. Không sửa YAML/Helm tùy ý. Tạo proposal gắn base commit, blob SHA, content hash, UID/spec workload, registry, incident và RCA đã scrub; approval khác người yêu cầu rồi mới tạo branch `codex/aiops-<approval-id>` và PR. Không auto-merge hoặc ghi cluster. Preview chỉ kiểm JSON/typed patch, chưa Kubernetes dry-run từ manifest repo.
+Adapter GitHub nhận Deployment tại path JSON, YAML hoặc YML đã được allowlist và hỗ trợ scale/CPU/memory. YAML giới hạn một tài liệu `apps/v1`; từ chối duplicate keys, anchor/alias, merge key và tag. Với YAML, proposal gắn thêm SHA-256 của nội dung tệp trước và sau, kể cả comment. Tạo proposal gắn base commit, blob SHA, content hash, UID/spec workload, registry, incident và RCA đã scrub. Sau khi người khác duyệt, executor tạo branch `codex/aiops-<approval-id>` và PR. Preview kiểm cú pháp và typed patch, còn Kubernetes server dry-run thuộc đường hot-fix.
 
 Cấu hình mẫu (thay cluster/namespace/name/path bằng đối tượng thật):
 

@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { apiFetch, apiRequest, errorText } from "../../lib/auth";
 import Gate from "../Gate";
+
+const DraftEditor = dynamic(() => import("./DraftEditor"), {
+  ssr: false,
+  loading: () => <p role="status" className="iac-editor">Đang tải trình sửa mã…</p>,
+});
 
 type Template = {
   provider: string;
@@ -39,9 +45,14 @@ function Catalog({ canExport }: { canExport: boolean }) {
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [request, setRequest] = useState("");
+  const [lastRequest, setLastRequest] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({});
   const [suggesting, setSuggesting] = useState(false);
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [suggestionStatus, setSuggestionStatus] = useState("");
+  const [roleDoc, setRoleDoc] = useState<Record<string, unknown> | null>(null);
+  const [roleLoading, setRoleLoading] = useState(false);
+  const [roleError, setRoleError] = useState("");
   const pending = useRef<Suggestion | null>(null);
   const options = items?.filter((item) => item.provider === provider) ?? [];
   const slug = options.find((item) => item.slug === choice)?.slug ?? options[0]?.slug;
@@ -61,6 +72,8 @@ function Catalog({ canExport }: { canExport: boolean }) {
     let active = true;
     setLoading(true);
     setError("");
+    setRoleDoc(null);
+    setRoleError("");
     apiFetch(`/api/iac/templates/${provider}/${slug}`).then((r) => {
       if (!active) return;
       if (r.status !== 200) throw new Error(errorText(r.status, r.body));
@@ -82,8 +95,21 @@ function Catalog({ canExport }: { canExport: boolean }) {
   }, [provider, slug]);
 
   const selected = source?.provider === provider && source.slug === slug ? source : null;
+  const draft = selected ? drafts[selected.digest] : undefined;
+  const hasDraft = !!draft && Object.keys(draft).length > 0;
+
+  function saveDraft(value: string) {
+    if (!selected) return;
+    setDrafts((current) => {
+      const files = { ...current[selected.digest] };
+      if (value === selected.files[file]) delete files[file];
+      else files[file] = value;
+      return { ...current, [selected.digest]: files };
+    });
+  }
 
   async function ask() {
+    setLastRequest(request.trim());
     setSuggesting(true);
     setSuggestion(null);
     setSuggestionStatus("");
@@ -118,7 +144,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
   }
 
   async function download() {
-    if (!selected) return;
+    if (!selected || hasDraft) return;
     setDownloading(true);
     setError("");
     try {
@@ -140,33 +166,66 @@ function Catalog({ canExport }: { canExport: boolean }) {
     }
   }
 
+  async function previewRole() {
+    if (!selected) return;
+    setRoleLoading(true);
+    setRoleError("");
+    setRoleDoc(null);
+    try {
+      const payload: Record<string, string> = {
+        tenant: "aiops",
+        environment: "dev",
+        project: values.project ?? values.resource_group ?? "network",
+        name: values.name ?? "aiops-private",
+      };
+      if (provider === "aws") {
+        payload.account = "111122223333";
+        payload.region = values.region ?? "ap-southeast-1";
+      } else if (provider === "azure") {
+        payload.subscription_id = "00000000-1111-2222-3333-444444444444";
+        payload.resource_group = values.resource_group ?? "aiops-sandbox";
+      } else {
+        payload.project_id = values.project ?? "aiops-sandbox";
+      }
+      const res = await apiFetch(`/api/iac/templates/${provider}/${selected.slug}/role`, "POST", payload);
+      if (res.status !== 200) throw new Error(errorText(res.status, res.body));
+      setRoleDoc(res.body as Record<string, unknown>);
+    } catch (e) {
+      setRoleError(e instanceof Error ? e.message : "Không tạo được chính sách IAM theo mẫu.");
+    } finally {
+      setRoleLoading(false);
+    }
+  }
+
+  const assistant = canExport && <section className="ops-panel">
+      <h2>Trợ lý Terraform</h2>
+      <p className="ops-copy">Mỗi lượt chat dùng yêu cầu hiện tại để chọn mẫu và gợi ý tham số.</p>
+      {lastRequest && <p className="iac-chat-request">{lastRequest}</p>}
+      {suggestionStatus && <p role="status" className="ops-callout">{suggestionStatus}</p>}
+      {suggestion && <div className="ops-callout">
+        <strong>{providers[suggestion.provider]} · {suggestion.slug}</strong>
+        <ul>{Object.entries(suggestion.parameters).map(([key, value]) =>
+          <li key={key}>{fields[key] ?? key} <code>{value}</code></li>)}</ul>
+        <button className="ops-button" disabled={loading || downloading || !items}
+          onClick={() => useSuggestion(suggestion)}>Điền vào mẫu</button>
+      </div>}
+      <form onSubmit={(e) => { e.preventDefault(); void ask(); }}>
+        <div className="iac-chat-input"><label>Nhu cầu hạ tầng
+          <textarea value={request} maxLength={1200} required disabled={suggesting} rows={3}
+            placeholder="Ví dụ: VPC AWS tên lab-net, CIDR 10.40.0.0/16"
+            onChange={(e) => setRequest(e.target.value)} />
+        </label><button className="ops-button" disabled={suggesting || !request.trim()}>
+          {suggesting ? "Đang tìm mẫu…" : "Gợi ý template"}
+        </button></div>
+      </form>
+    </section>;
+
   return <>
     <header className="ops-heading"><div>
       <div className="ops-eyebrow">CLOUD / INFRASTRUCTURE AS CODE</div>
       <h1>Thư viện Terraform</h1>
       <p>Chọn mẫu mạng riêng, xem mã nguồn và chuẩn bị gói cấu hình.</p>
     </div></header>
-    {canExport && <section className="ops-panel">
-      <h2>Gợi ý cấu hình</h2>
-      <p className="ops-copy">Mô tả mạng bạn cần. Trợ lý chọn từ catalog và điền tham số để bạn xem lại.</p>
-      <form onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-        <div className="ops-filters"><label>Nhu cầu hạ tầng
-          <input value={request} maxLength={1200} required disabled={suggesting}
-            placeholder="Ví dụ: VPC AWS tên lab-net, CIDR 10.40.0.0/16"
-            onChange={(e) => { setRequest(e.target.value); setSuggestion(null); setSuggestionStatus(""); }} />
-        </label><button className="ops-button" disabled={suggesting || !request.trim()}>
-          {suggesting ? "Đang tìm mẫu…" : "Gợi ý template"}
-        </button></div>
-      </form>
-      {suggestionStatus && <p role="status" className="ops-callout">{suggestionStatus}</p>}
-      {suggestion && <div className="ops-callout">
-        <strong>{providers[suggestion.provider]} · {suggestion.slug}</strong>
-        <ul>{Object.entries(suggestion.parameters).map(([key, value]) =>
-          <li key={key}>{fields[key] ?? key}: <code>{value}</code></li>)}</ul>
-        <button className="ops-button" disabled={loading || downloading || !items}
-          onClick={() => useSuggestion(suggestion)}>Điền vào mẫu</button>
-      </div>}
-    </section>}
     <section className="ops-panel">
       <h2>Chọn template</h2>
       <div className="ops-filters">
@@ -191,21 +250,37 @@ function Catalog({ canExport }: { canExport: boolean }) {
             <label key={key}>{fields[key] ?? key}<input required maxLength={64} value={value}
               disabled={!canExport || downloading} onChange={(e) => setValues({ ...values, [key]: e.target.value })} /></label>
           )}</div>
-          {canExport && <button className="ops-button" disabled={downloading}>{downloading ? "Đang đóng gói…" : "Tải Terraform ZIP"}</button>}
+          {canExport && <button className="ops-button" disabled={downloading || hasDraft}>{downloading ? "Đang đóng gói…" : "Tải Terraform ZIP"}</button>}
+          {hasDraft && <p className="ops-subtle">Khôi phục các tệp về mã gốc để tải ZIP từ catalog.</p>}
         </form>
         <details><summary>Quyền cloud cần đối chiếu</summary><ul>
           {selected.permissions.map((permission) => <li key={permission}><code>{permission}</code></li>)}
-        </ul></details>
+        </ul>
+        {canExport && <div style={{ marginTop: "0.75rem" }}>
+          <button type="button" className="ops-button" disabled={roleLoading} onClick={() => void previewRole()}>
+            {roleLoading ? "Đang tạo role…" : "Tạo Scoped IAM Role (Least-Privilege)"}
+          </button>
+          {roleError && <p className="ops-callout" role="alert">{roleError}</p>}
+          {roleDoc && <pre className="ops-code" style={{ marginTop: "0.5rem", overflowX: "auto" }}>{JSON.stringify(roleDoc, null, 2)}</pre>}
+        </div>}
+        </details>
       </section>
-      <section className="ops-panel">
+    </>}
+    <div className={canExport && selected && !loading ? "iac-workbench" : undefined}>
+      {assistant}
+      {selected && !loading && <section className="ops-panel">
         <h2>Mã nguồn</h2>
         <div className="ops-tabs" role="group" aria-label="File Terraform">
           {Object.keys(selected.files).map((name) => <button key={name} type="button" aria-pressed={file === name} onClick={() => setFile(name)}>{name}</button>)}
         </div>
-        <pre className="ops-code" style={{ overflowX: "auto" }}><code>{selected.files[file]}</code></pre>
+        <DraftEditor key={selected.digest} filename={file} readOnly={!canExport}
+          value={draft?.[file] ?? selected.files[file]} onChange={saveDraft} />
+        {canExport && <p className="ops-subtle">Bản nháp chỉ tồn tại trong trang này. ZIP dùng mã catalog và tham số đã kiểm tra.</p>}
+        {draft?.[file] !== undefined && <button type="button" className="ops-button"
+          onClick={() => saveDraft(selected.files[file])}>Khôi phục tệp gốc</button>}
         <p className="ops-subtle">Phiên bản {selected.version} · SHA-256 <code>{selected.digest.slice(0, 16)}</code></p>
-      </section>
-    </>}
+      </section>}
+    </div>
   </>;
 }
 

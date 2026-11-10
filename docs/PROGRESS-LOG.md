@@ -102,3 +102,65 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Vault Raft restore drill trên VPS thành công. Node mới đọc được marker từ snapshot nguồn. Container và file tạm đã dọn.
 
 - AWS được chọn làm sandbox đầu tiên. VPS chưa có AWS workload identity và issuer Minikube nội bộ. Đã chuẩn bị [hướng dẫn AWS sandbox](CONNECT-AWS-SANDBOX.md) và workflow preflight chỉ đọc qua GitHub OIDC. Chín ca preflight giả lập đạt. Chưa gọi AWS thật.
+
+## 09/11/2026 15:22 +07 — AWS sandbox qua CloudShell
+
+- Người dùng xác nhận tiếp tục bằng phiên AWS hiện có. Dùng credentials tạm thời trong CloudShell; không tạo access key dài hạn.
+- Xác nhận account `318767730158`, region `ap-southeast-2`; cả hai bucket bật đủ Block Public Access và `BucketOwnerEnforced`. `aiops-state`: versioning Enabled, SSE-KMS key hiện hữu và automatic rotation 365 ngày. `aiops-flow`: SSE-S3. VPC inventory có default `172.31.0.0/16`.
+- CloudShell không cài Terraform; tải tạm Terraform 1.11.4 từ trang release HashiCorp, kiểm SHA-256 theo manifest chính thức. AWS provider 5.100.0 init; `terraform validate` và plan đạt. Dùng cấu hình của VPC template lưu trong commit IaC `c5629da`, CIDR `10.24.0.0/16`, region `ap-southeast-2`; kế hoạch 1 VPC add, không change/destroy. SHA-256 plan `b1086a363166286f5e506f5020ca56b56f27f8383c073371ce197db76b8fa90a`.
+- Bằng chứng: [manual-plan-20261109.md](validation/aws-sandbox/manual-plan-20261109.md). Plan nhị phân chỉ nằm trong `/tmp/aiops-sandbox-plan/plan.tfplan` của CloudShell hiện tại, local backend; chưa ghi state S3 hay tài nguyên AWS.
+- Chưa chạy OPA/Checkov, chưa thử S3 lock, chưa nối đúng plan vào approval/executor; không apply. SCP `p-xj60wscm` tiếp tục chặn IAM OIDC. Tại thời điểm checkpoint, workspace thiếu template Terraform; source đã được phục hồi ở checkpoint 15:39 bên dưới.
+
+## 09/11/2026 15:39 +07 — Tiếp tục workspace sau AWS sandbox plan
+
+- Phục hồi IaC source bị thiếu trong workspace hiện hành từ Git object `c5629da`: catalog/API/policy/tests, ba template provider, verifier và Web `/iac`; gắn router `/api/iac`.
+- Catalog bỏ qua placeholder `.gitkeep` rỗng nhưng vẫn từ chối file lạ và symlink. Thêm fail-closed Checkov gate sau digest-matched Terraform projection + OPA: báo cáo phải hợp lệ, có check đã chạy, zero failed/skipped; scanner error/timeout đều từ chối. Không có `terraform apply` trong verifier.
+- Hai test integration status giờ dùng LLM usage store RAM, tránh kết nối PostgreSQL vận hành. Trang ZIP tải dùng helper fetch bearer-auth cho body nhị phân.
+- Python 3.12 full suite: 661 passed / 175 skipped sau bổ sung case skipped-check. Web Next.js production build đạt. Môi trường Python tạm ở `/tmp`; không cài Docker/container local hay thay đổi VPS.
+- Ghi nhận 2.3 context complete theo metrics Prometheus TLS/HTTP probe lab và evidence đã lưu; không suy rộng thành cấu hình mọi cluster. Chưa đánh dấu các phase hoàn thành: verifier mới cần chạy tích hợp thật, AWS OIDC vẫn bị SCP `p-xj60wscm`, exact-plan approval/apply còn chưa nối, GitHub PR/LLM/email/on-call/Argo-Flux và HA/eval còn thiếu.
+
+## 09/11/2026 — Khôi phục rào chắn, kiểm chứng plan và thêm eval AI
+
+- Khôi phục các phần còn thiếu của bản nghiệm thu trước gồm incident UID binding, catalog trong API image và nav Web, Audit filter/export và Vault restore drill. Runbook kiểm thêm UID của execution nguồn để loại ca thành công trên workload đã được tạo lại.
+- Thêm eval RCA/IaC qua Gateway với năm ca tổng hợp, chạy được bằng provider mô phỏng. Reject lọc bí mật trước khi lưu và khi đọc lý do cũ. Audit phân biệt người yêu cầu tự hủy với reviewer từ chối.
+- Terraform 1.11.4 tạo plan VPC nhị phân với AWS provider 5.100.0, credentials giả và chặn IP sau init. OPA 1.0.0 chấp nhận VPC và từ chối plan có provisioner. Checkov 3.4.0 phát hiện hai finding trên plan VPC và verifier từ chối. Sai SHA-256 bị từ chối trước Terraform. Chi tiết ở [IAC-OPERATIONS.md](IAC-OPERATIONS.md).
+- AWS preflight khóa ARN phiên STS và chủ bucket theo account sandbox. Ba bài test Botocore mô phỏng đạt.
+- Python 688 đạt, 177 skip với OPA binary và kho RAM. OPA 44/44, Web build, 21 Web tests và Compose config đạt. SSH non-interactive không có quyền. Các ca PostgreSQL, provider thật, apply AWS và rollout VPS còn chờ môi trường tương ứng.
+
+## 09/11/2026 — Ưu tiên nghiệm thu Giai đoạn 1–4
+
+- Hoàn thành 4.3. Monaco được đóng gói cùng Web, hỗ trợ HCL/YAML và bản nháp trong trang. Viewer chỉ đọc. Operator khôi phục mã gốc trước khi xuất ZIP của catalog.
+- Nối hành động RCA với preview hot-fix/GitOps và bản ghi đích ở Approvals. Marker GitOps chặn hot-fix. Owner resolver từ chối controller reference sai API group hoặc thiếu name/UID trước khi đọc workload.
+- GitHub PR hỗ trợ Deployment YAML một tài liệu, giữ comment, gắn hash nguồn và hash nội dung sẽ ghi, chặn YAML mơ hồ và không ghi thẳng base branch. Thử nghiệm GitHub hiện dùng transport mô phỏng.
+- Hồi quy 700 Python đạt, 186 skip. OPA 44/44, Web 21/21, production build và audit dependency đạt. Chrome với API mô phỏng kiểm Operator 1280px và Viewer 390px cho IaC, điều hướng proposal và phân quyền.
+- Nghiệm thu live chờ quyền SSH vào VPS hiện tại và các tích hợp được cấu hình. Các mục GĐ2–4 còn mở trong checklist. GĐ5 xếp sau mốc nghiệm thu này.
+
+## 09/11/2026 — Kiểm chứng và triển khai trên VPS
+
+- SSH vào VPS, kiểm RBAC và SSO thật. Chạy 879 bài Python đạt và 7 bỏ qua trên PostgreSQL/pgvector cô lập, OPA 44/44.
+- Lần rollout đầu quay về bản trước do quyền thư mục catalog trong API image. Sửa Dockerfile và thêm smoke check dưới tài khoản API ở bước build. API/Web `phase14-26e6b923-r1` đã rollout, 8 Deployment Ready và 81 bản ghi audit xác minh hợp lệ.
+- Các tích hợp LLM, PR thật, Temporal executor và Slack/Teams–Alertmanager còn chờ cấu hình hoặc triển khai. Giai đoạn 5 xếp sau nghiệm thu Giai đoạn 1–4.
+
+## 09/11/2026 — Slack và backend state AWS sandbox
+
+- Thêm Slack Incoming Webhook vào notifier/outbox. Giới hạn URL cố định, plain-text metadata, retry khi provider báo 429 và trạng thái unknown cho phản hồi không xác định. Kiểm thử mô phỏng bảo vệ webhook và chặn đích sai.
+- Thêm CLI sinh cấu hình backend S3 có native lockfile và IAM policy theo tenant/môi trường/project/template. OPA yêu cầu scope chính xác và SSE-KMS, chỉ cấp xóa cho lock. CLI từ chối wildcard và từ chối khi OPA không sẵn sàng.
+- Hồi quy 708 Python đạt và 186 bỏ qua, chủ yếu là các ca PostgreSQL riêng. OPA đạt 50/50. Slack live, S3 init/lock thật, AWS workload identity và apply vẫn mở.
+
+## 10/11/2026 — Kiểm tra GitHub và ngân sách IaC
+
+- Phiên GitHub đã đăng nhập vào repo AIOps. Environments chưa có `aws-sandbox` và Actions hiển thị màn hình tạo workflow đầu tiên. Chờ đối chiếu lại quyền OIDC phía AWS. [Các bước cần chủ tài khoản thực hiện](ACCEPTANCE-OWNER-STEPS.md).
+- Verifier kiểm ngân sách tùy chọn sau OPA/Checkov, dùng Infracost CLI trên JSON của plan đã gắn hash. Từ chối báo cáo thiếu giá hoặc có tài nguyên chưa được đối soát, so ngưỡng qua OPA theo cent và không truyền cloud credentials vào process Infracost.
+- Hồi quy local 718 Python đạt, 186 bỏ qua. OPA 54/54. Pricing API thật, cấu hình ngân sách dự án và UI còn chờ nghiệm thu.
+
+## 10/11/2026 — AWS OIDC và draft PR preflight
+
+- CloudShell trên account sandbox xác nhận `iam:ListOpenIDConnectProviders` bị explicit deny bởi SCP `p-xj60wscm`. Phiên hiện tại cũng không có quyền `organizations:DescribePolicy`.
+- Mở [draft PR #1](https://github.com/paviliondd/aiops-platform/pull/1) từ worktree riêng. Workflow chỉ chạy thủ công trên `main` trong Environment `aws-sandbox`, ghim commit của ba Actions và kiểm account trước khi dùng phiên AWS. Ba bài test SDK mô phỏng đạt. Còn review/merge, cấu hình Environment và chạy thật sau khi quyền OIDC sẵn sàng.
+
+## 10/11/2026 — Hoàn thiện Scoped IaC Role, FinOps AI Reconciliation, Incident Q&A, Decisions Overview và Rollout `phase15-r1`
+
+- Triển khai mục 4.2 (`packages/policies/iac_role.rego`, `apps/api/app/iac_roles.py`, `scripts/render_iac_role.py`, `POST /api/iac/templates/{provider}/{slug}/role` và nút xem trước trên `/iac`): sinh role triển khai tối thiểu riêng theo từng template/provider/scope và chặn tuyệt đối `*` ở cả action lẫn resource. Bổ sung `aws_default_security_group`, `aws_flow_log` cho mẫu AWS và `google_compute_firewall` cho mẫu GCP cùng rule OPA `iac_plan.rego`.
+- Bổ sung đối soát toán học cho AWS Billing View snapshot (`reconcileAwsSnapshot` trong `apps/web/lib/finops.ts` dùng integer millionths) và trợ lý FinOps chỉ đọc (`POST /api/finops/explain` trong `apps/api/app/routes_finops.py`), bắt buộc `total - previous == delta`, lọc thông tin nhạy cảm và từ chối mọi service ngoài danh sách đầu vào.
+- Bổ sung hỏi đáp điều tra bằng chứng chỉ đọc (`POST /api/incidents/{id}/ask` trong `apps/api/app/incidents.py` & `routes_clusters.py`, đối chiếu `cited_evidence` với các trường bằng chứng thực sự khả dụng) và trang tổng quan `/decisions` (`GET /api/decisions` trong `apps/api/app/routes_decisions.py`) liên kết chuỗi Incident → RCA → Approval → Execution/Watchdog theo đúng ACL cluster/namespace.
+- Chạy kiểm thử trên VPS: OPA `61/61` đạt, Python `903 passed` (`826` trên RAM + PostgreSQL/pgvector `aiops_test` cô lập và `77` cho `sandbox-runner`), Web `22/22` đạt, Next.js build 19 routes đạt. Đã backup DB `aiops` trước rollout, nạp image `aiops-api:phase15-r1` (cho cả `aiops-api` và `aiops-collector`) và `aiops-web:phase15-r1` vào Minikube, xác nhận HTTP 200 trên `/decisions`, `/finops`, `/iac`, `/incidents`, `/now`, HTTP 401 cho request ẩn danh vào API, và `audit.verify()` hợp lệ (`checked=81, ok=True`).

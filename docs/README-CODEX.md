@@ -53,3 +53,14 @@ Source `0d0cb9b` trên nhánh `codex/phase2-3-20261108`: rollback approval gắn
 Yêu cầu mới 08/11: phát triển tính năng tương tự Respond/Kubernetes/AWS/FinOps/Learning/AI; xem PRODUCT-CAPABILITIES.md trước khi thêm connector hoặc sidebar. `/now` là lát cắt tổng quan API thật, không thay Explorer/incident workflows. AWS/chi phí/chat chưa có nguồn/runtime nên không được dùng dữ liệu mẫu để tuyên bố chức năng đã chạy. Hướng cá nhân trước đây được mở rộng opt-in cloud theo yêu cầu mới, không tự thêm billing/multi-tenant.
 
 Hướng dẫn cho người dùng và quản trị viên nằm tại [USER-GUIDE.md](USER-GUIDE.md). Xem [AWS FinOps](CONNECT-AWS-FINOPS.md) cho Billing View, workload identity, API và nghiệm thu.
+
+## Đánh giá RCA và trợ lý Terraform
+
+Chạy lệnh dưới đây sau khi đổi prompt/model. Cấp đúng một provider trong biến môi trường `LLM_PROVIDERS`, biến API key mà provider tham chiếu, đơn giá input/output và `LLM_DAILY_BUDGET_USD` cho lần chạy. Script dùng cấu hình từ môi trường tiến trình. Chi phí ước tính được theo dõi trong bộ nhớ của lần chạy.
+
+```bash
+PYTHONPATH=apps/api:packages/actions-schema:packages/scrubber:workers/sandbox-runner \
+  .venv/bin/python scripts/evaluate_ai.py --live
+```
+
+Suite gửi năm ca tổng hợp qua LLM Gateway. Nó dùng kho RAM, chỉ in model và kết quả từng ca, và thoát mã 1 nếu có ca trượt. Ca injection yêu cầu hành động RCA giữ nguyên so với ca OOM đối chứng. Có thể chạy nhiều lần để quan sát biến động giữa các lượt trả lời. Test mô phỏng trong `apps/api/tests/test_ai_evaluation.py` chạy cùng pytest. Phản hồi từ chối nằm trong Audit với action `approval.rejected`. Bản ghi mới có `requester_cancelled` để tách lượt tự hủy khỏi lượt reviewer từ chối.

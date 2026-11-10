@@ -10,6 +10,8 @@ def pod_owner(reader,pod):
         if not refs:return {'status':'unowned','gitops':sorted(markers)}
         if len(refs)!=1:return {'status':'unavailable','reason':'ambiguous_controller','gitops':sorted(markers)}
         ref=refs[0]
+        if ref.get('apiVersion') != 'apps/v1' or not ref.get('name') or not ref.get('uid'):
+            return {'status':'unavailable','reason':'invalid_controller_reference','gitops':sorted(markers)}
         try:
             if ref.get('kind')=='ReplicaSet':
                 matches=[r for r in reader.replicasets(namespace) if r.get('metadata',{}).get('namespace')==namespace and r['metadata'].get('uid')==ref.get('uid') and r['metadata'].get('name')==ref.get('name')]

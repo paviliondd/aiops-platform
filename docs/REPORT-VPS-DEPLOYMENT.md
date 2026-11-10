@@ -157,3 +157,15 @@ API và Web chạy `c5629da` sau khi kiểm chứng release catalog/Audit `1d48d
 
 
 Vault Raft drill dùng hai container thử nghiệm tắt mạng trên VPS. Snapshot nguồn đã khôi phục sang node mới, unseal bằng key của nguồn và đọc lại đúng marker. Mọi container và file tạm của drill đã dọn. VPS AIOps hiện chưa có Vault runtime để nghiệm thu HA hoặc restore production. Kết quả ở `/opt/aiops/releases/c5629da/vault-restore-lab.log`.
+
+## 09/11/2026 — Rollout nghiệm thu Giai đoạn 1–4
+
+API và Web chạy `phase14-26e6b923-r1`. Tag lấy tiền tố SHA-256 của archive workspace và hậu tố sửa Dockerfile. Source và log rollout nằm trong `/opt/aiops/releases/phase14-26e6b923-r1`. Collector chạy `5036269`. Tám Deployment Ready. Readiness PostgreSQL, Redis và OPA đều đạt.
+
+- 879 bài Python đạt, 7 bỏ qua, trên PostgreSQL/pgvector riêng và OPA binary. OPA đạt 44/44, Web image build đạt. Container, mạng và thư mục thử nghiệm đã được dọn.
+- Rollout đầu tự quay về `c5629da` vì tài khoản API thiếu quyền duyệt thư mục catalog trong image. Dockerfile chuẩn hóa quyền đọc và duyệt thư mục template, rồi chạy `catalog()` dưới tài khoản API trong lúc build. Image sửa đọc được catalog AWS, Azure và GCP trước rollout.
+- HTTPS trả 200 cho IaC, Incidents, Approvals và GitOps. Catalog không có phiên trả 401. Keycloak PKCE Admin, chặn dùng lại authorization code, logout và API đọc Incidents, IaC, GitOps và Audit đạt. Audit xác minh 81 bản ghi sau khi ghi rollout.
+- Reader được đọc Pod, Pod log, Deployment và ReplicaSet trong `aiops-demo`. Kiểm tra từ chối đọc Secret, patch Deployment, xóa Namespace/PV và đọc Pod ở `kube-system` đều đạt.
+- Backup trước rollout tại `/var/backups/aiops/phase14-26e6b923-r1/aiops.dump`, quyền 0600, catalog có 18 bảng. File cấu hình trước rollout nằm trong thư mục release. Để quay lại, đưa image API và Web về `c5629da`, rồi kiểm tra rollout và readiness.
+
+Nghiệm thu LLM, PR thật và watchdog vẫn cần provider, target GitOps và Temporal executor. Slack/Teams–Alertmanager và các mục IaC còn mở được theo dõi trong [checklist](CHECKLIST.md).

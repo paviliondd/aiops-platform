@@ -98,6 +98,8 @@ def catalog(root: Path | None = None) -> dict[tuple[str, str], Template]:
         if folder.is_symlink() or not folder.is_dir():
             raise ValueError("missing provider directory")
         for path in sorted(folder.iterdir()):
+            if path.name == ".gitkeep" and path.is_file() and not path.is_symlink() and path.stat().st_size == 0:
+                continue
             if not re.fullmatch(SLUG, path.name) or not path.is_dir() or path.is_symlink():
                 raise ValueError("invalid template directory")
             files = {}

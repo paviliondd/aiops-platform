@@ -174,3 +174,17 @@ def test_runbook_reuse_checks_live_workload_uid(runbooks):
     FakeReader.current["metadata"]["uid"] = "recreated-after-incident"
     with pytest.raises(ClusterError, match="incident_workload_changed"):
         service.reuse(row["id"], ROW, OP)
+
+
+def test_legacy_hotfix_bound_to_recreated_workload_cannot_train_runbooks(runbooks):
+    service, _ = runbooks
+    execution = service.execution
+    FakeReader.current["metadata"]["uid"] = "recreated-after-incident"
+    # Historical callers could bind an incident without checking its controller UID.
+    legacy = execution.propose("local", ACTION, OP, incident_id=ROW["id"])
+    execution.approvals.approve(legacy.id, user=AP.username, role=AP.role)
+    result = execution.execute(legacy.id, legacy.action_hash, AP)
+    result["recovery"] = {"verdict": "healthy"}
+    execution.store.save(legacy.id, result)
+    with pytest.raises(ClusterError, match="runbook_source_workload_changed"):
+        service.propose(legacy.id, ADMIN)

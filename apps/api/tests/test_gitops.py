@@ -1,24 +1,42 @@
 import base64
 import copy
 import json
+from hashlib import sha256
 from types import SimpleNamespace
 import httpx
 import pytest
-from app.gitops import GitHub,GitOpsService,targets
+from app.gitops import GitHub,GitOpsService,load_yaml_manifest,targets
 from app.clusters import ClusterError
 from .test_execution import svc,execution_store,FakeReader,ACTION,OP,AP,CURRENT
 
 TARGET={'id':'shop-web','cluster_id':'local','namespace':'shop','kind':'Deployment','name':'web','path':'deploy/gitops/shop/web.json','base_branch':'main'}
 MANIFEST={'apiVersion':'apps/v1','kind':'Deployment','metadata':{'namespace':'shop','name':'web'},'spec':copy.deepcopy(CURRENT['spec'])}
 HEAD='a'*40;BLOB='b'*40
+YAML_MANIFEST = b"""# Managed by the platform team
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: shop
+  name: "web"
+spec:
+  replicas: 1 # keep this explanation
+  template:
+    spec:
+      containers:
+        - name: web
+          image: "nginx:1.27"
+          resources:
+            limits:
+              memory: 64Mi
+"""
 
 class Network:
-    def __init__(self):self.calls=[];self.head=HEAD;self.manifest=copy.deepcopy(MANIFEST);self.lose=False
+    def __init__(self):self.calls=[];self.head=HEAD;self.manifest=copy.deepcopy(MANIFEST);self.lose=False;self.raw=None
     def __call__(self,request):
         self.calls.append(request)
         assert request.url.host=='api.github.com' and request.headers['Authorization']=='Bearer test-private-key'
         if request.method=='GET' and '/git/ref/' in request.url.path:return httpx.Response(200,json={'object':{'sha':self.head}})
-        if request.method=='GET':return httpx.Response(200,json={'type':'file','sha':BLOB,'encoding':'base64','content':base64.b64encode(json.dumps(self.manifest).encode()).decode()})
+        if request.method=='GET':return httpx.Response(200,json={'type':'file','sha':BLOB,'encoding':'base64','content':base64.b64encode(self.raw if self.raw is not None else json.dumps(self.manifest).encode()).decode()})
         if self.lose:raise httpx.ReadTimeout('test-private-key',request=request)
         if request.url.path.endswith('/pulls'):return httpx.Response(201,json={'number':7,'html_url':'https://github.com/owner/repo/pull/7'})
         return httpx.Response(201,json={})
@@ -86,8 +104,8 @@ def test_sensitive_manifest_refused_without_approval(gitops):
     with pytest.raises(ClusterError):service.propose('shop-web',ACTION,{'id':'incident','cluster_id':'local','namespace':'shop'},OP)
     assert service.approvals.store.list(200)==[]
 
-@pytest.mark.parametrize('path',['../secret.json','/absolute.json','deploy/../../secret.json','deploy/file.yaml'])
-def test_gitops_paths_are_allowlisted_json_only(path):
+@pytest.mark.parametrize('path',['../secret.json','/absolute.yaml','deploy/../../secret.yml','deploy/file.toml'])
+def test_gitops_paths_require_an_allowed_relative_manifest(path):
     with pytest.raises(ClusterError):targets(json.dumps([{**TARGET,'path':path}]))
 
 
@@ -103,3 +121,52 @@ def test_gitops_rejects_replaced_incident_workload_before_github_reads(gitops):
         service.propose("shop-web", ACTION, incident, OP)
     assert not network.calls
     assert hotfix.approvals.store.list(200) == []
+
+
+def test_gitops_yaml_preserves_comments_and_binds_exact_pr_content(gitops):
+    service, network, _ = gitops
+    target = {**TARGET, "path": "deploy/gitops/shop/web.yml"}
+    service.targets = targets(json.dumps([target]))
+    network.raw = YAML_MANIFEST
+    approval = proposal(gitops)
+    binding = approval.doc()["binding"]
+    assert binding["source"]["file_sha256"] == sha256(YAML_MANIFEST).hexdigest()
+    service.execute(approval.id, approval.action_hash, AP)
+    write = next(request for request in network.calls if request.method == "PUT")
+    body = json.loads(write.content)
+    raw = base64.b64decode(body["content"])
+    assert write.url.path.endswith("/contents/" + target["path"])
+    assert body["branch"] == "codex/aiops-" + approval.id
+    assert sha256(raw).hexdigest() == binding["proposed_file_sha256"]
+    assert raw == YAML_MANIFEST.replace(b"replicas: 1", b"replicas: 2")
+    assert load_yaml_manifest(raw)["spec"]["replicas"] == 2
+
+
+def test_gitops_yaml_source_comment_changes_invalidate_approval(gitops):
+    service, network, _ = gitops
+    service.targets["shop-web"] = {**TARGET, "path": "deploy/gitops/shop/web.yaml"}
+    network.raw = YAML_MANIFEST
+    approval = proposal(gitops)
+    network.raw += b"# new comment\n"
+    with pytest.raises(ClusterError, match="gitops_source_changed"):
+        service.execute(approval.id, approval.action_hash, AP)
+    assert all(request.method == "GET" for request in network.calls)
+
+
+@pytest.mark.parametrize("extra", [
+    b"---\napiVersion: v1\nkind: Secret\n",
+    b"kind: Service\n",
+    b"extra: &anchor 1\ncopy: *anchor\n",
+    b"extra: !custom thing\n",
+    b"<<: {other: value}\n",
+    b"123: numeric mapping key\n",
+    b"# password=synthetic-secret\n",
+])
+def test_gitops_refuses_ambiguous_or_sensitive_yaml_before_approval(gitops, extra):
+    service, network, hotfix = gitops
+    service.targets["shop-web"] = {**TARGET, "path": "deploy/gitops/shop/web.yaml"}
+    network.raw = YAML_MANIFEST + extra
+    with pytest.raises(ClusterError, match="gitops_manifest_invalid_or_sensitive"):
+        proposal(gitops)
+    assert hotfix.approvals.store.list(200) == []
+    assert all(request.method == "GET" for request in network.calls)

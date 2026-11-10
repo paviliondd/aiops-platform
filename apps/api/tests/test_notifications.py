@@ -1,5 +1,8 @@
 import json
+from io import BytesIO
+from urllib.error import HTTPError
 import pytest
+from app import notifications
 from app.notifications import Notifier
 from app.incidents import IncidentService
 from app.audit import AuditService, InMemoryAuditStore
@@ -66,3 +69,107 @@ def test_status_never_exposes_delivery_credentials_or_destinations():
     status=n.status()
     assert status['channels']==[{'type':'telegram','configured':True}]
     assert 'private_token' not in str(status) and 'CHAT_ID' not in str(status)
+
+
+SLACK_URL = 'https://hooks.slack.com/services/T00000000/B00000000/synthetic-key-123456789'
+
+
+def test_slack_uses_only_plain_metadata_and_queue_records_exclude_webhook():
+    calls = []
+    notifier = Notifier([{'type':'slack'}], True, {'SLACK_WEBHOOK_URL': SLACK_URL},
+                        slack=lambda *args: calls.append(args), outbox_enabled=True)
+    assert notifier.send(ROW, only='slack', detailed=True) == [{'channel':'slack','status':'sent'}]
+    url, body = calls[0]
+    assert url == SLACK_URL
+    assert body['blocks'][0]['text']['type'] == 'plain_text'
+    assert 'OOMKilled' in body['blocks'][0]['text']['text'] and 'NEVER_SEND' not in str(body)
+    assert SLACK_URL not in str(notifier.status()) + str(notifier.plan(ROW))
+
+
+@pytest.mark.parametrize('url', [
+    SLACK_URL.replace('https://', 'http://'),
+    SLACK_URL.replace('hooks.slack.com', 'hooks.slack.com.evil.example'),
+    SLACK_URL.replace('hooks.slack.com', 'hooks.slack.com@evil.example'),
+    SLACK_URL + '?target=other',
+])
+def test_slack_refuses_non_allowlisted_destinations(url):
+    notifier = Notifier([{'type':'slack'}], True, {'SLACK_WEBHOOK_URL':url},
+                        slack=lambda *_: pytest.fail('sent to a rejected URL'))
+    assert notifier.status()['channels'] == [{'type':'slack','configured':False}]
+    assert notifier.send(ROW) == [{'channel':'slack','status':'failed'}]
+
+
+@pytest.mark.parametrize(('code', 'expected'), [
+    (429, {'status':'retryable','retry_after':12}),
+    (403, {'status':'failed'}),
+    (500, {'status':'unknown'}),
+])
+def test_slack_delivery_only_retries_explicit_throttling(monkeypatch, code, expected):
+    def respond(url, _):
+        raise HTTPError(url, code, 'test', {'Retry-After':'12'}, BytesIO(b'private response'))
+
+    monkeypatch.setattr(notifications, 'json_post', respond)
+    notifier = Notifier([{'type':'slack'}], True, {'SLACK_WEBHOOK_URL': SLACK_URL})
+    assert notifier.send(ROW, detailed=True) == [{'channel':'slack', **expected}]
+
+
+TEAMS_URL = (
+    'https://defaultabcdef.34.environment.api.powerplatform.com:443'
+    '/powerautomate/automations/direct/cu/20/workflows/01234567/triggers/manual/paths/invoke'
+    '?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=synthetic-signature'
+)
+
+
+@pytest.mark.parametrize('url', [TEAMS_URL, TEAMS_URL.replace('/cu/20', '')])
+def test_teams_workflow_gets_one_card_without_incident_evidence(url):
+    calls = []
+    notifier = Notifier([{'type': 'teams'}], True, {'TEAMS_WEBHOOK_URL': url},
+                        teams=lambda *args: calls.append(args), outbox_enabled=True)
+
+    assert notifier.status()['channels'] == [{'type': 'teams', 'configured': True}]
+    assert notifier.send(ROW, only='teams', detailed=True) == [{'channel': 'teams', 'status': 'sent'}]
+    [(destination, payload)] = calls
+    assert destination == url and payload['type'] == 'message'
+    [attachment] = payload['attachments']
+    assert attachment['contentType'] == 'application/vnd.microsoft.card.adaptive'
+    assert 'OOMKilled' in attachment['content']['body'][0]['text']
+    assert 'NEVER_SEND' not in json.dumps(payload)
+    assert 'synthetic-signature' not in json.dumps([notifier.status(), notifier.plan(ROW)])
+
+
+@pytest.mark.parametrize('url', [
+    '',
+    TEAMS_URL.replace('https://', 'http://'),
+    TEAMS_URL.replace('.com:443', '.com.evil.example:443'),
+    TEAMS_URL.replace('.com:443', '.com@evil.example:443'),
+    TEAMS_URL.replace(':443', ':8443'),
+    TEAMS_URL.replace('/triggers/manual/', '/triggers/other/'),
+    TEAMS_URL.replace('&sig=synthetic-signature', ''),
+    TEAMS_URL + '&sig=duplicate',
+    TEAMS_URL + '#fragment',
+])
+def test_teams_workflow_rejects_unconfigured_or_untrusted_endpoint(url):
+    notifier = Notifier([{'type': 'teams'}], True, {'TEAMS_WEBHOOK_URL': url},
+                        teams=lambda *_: pytest.fail('sent to a rejected URL'))
+    assert notifier.status()['channels'] == [{'type': 'teams', 'configured': False}]
+    assert notifier.send(ROW) == [{'channel': 'teams', 'status': 'failed'}]
+
+
+@pytest.mark.parametrize(('code', 'expected'), [
+    (202, {'status': 'sent'}),
+    (302, {'status': 'unknown'}),
+    (403, {'status': 'failed'}),
+    (429, {'status': 'retryable', 'retry_after': 12}),
+    (500, {'status': 'unknown'}),
+])
+def test_teams_classifies_trigger_admission_and_http_failures(monkeypatch, code, expected):
+    def respond(url, _):
+        if code == 202:
+            response = BytesIO(b'')
+            response.status = code
+            return response
+        raise HTTPError(url, code, 'test', {'Retry-After': '12'}, BytesIO(b'private response'))
+
+    monkeypatch.setattr(notifications, 'json_post', respond)
+    notifier = Notifier([{'type': 'teams'}], True, {'TEAMS_WEBHOOK_URL': TEAMS_URL})
+    assert notifier.send(ROW, detailed=True) == [{'channel': 'teams', **expected}]

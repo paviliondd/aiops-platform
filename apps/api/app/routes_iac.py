@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapte
 from .auth import User, require_role
 from .deps import get_audit_service, get_llm_gateway
 from .iac_catalog import catalog
+from .iac_roles import RoleScopeRequest, render_template_role
 from .llm import LLMError
 
 router = APIRouter(prefix="/api/iac/templates")
@@ -66,6 +67,21 @@ def export_template(provider: str, slug: str, body: ExportRequest,
         "Content-Disposition": f'attachment; filename="{provider}-{slug}-{item.manifest.version}.zip"',
         "Cache-Control": "no-store",
     })
+
+
+@router.post("/{provider}/{slug}/role")
+def render_role(provider: str, slug: str, body: RoleScopeRequest, response: Response,
+                user: User = Depends(require_role("operator")), audit=Depends(get_audit_service)):
+    item = selected(provider, slug)
+    try:
+        bundle = render_template_role(item, body)
+    except ValueError:
+        audit.record(user.username, "iac.role_rejected", f"{provider}/{slug}", {"code": "iac_role_scope_invalid"})
+        raise HTTPException(422, detail={"code": "iac_role_scope_invalid"}) from None
+    audit.record(user.username, "iac.role_rendered", f"{provider}/{slug}",
+                 {"role_name": bundle["role_name"], "template_digest": item.digest})
+    response.headers["Cache-Control"] = "no-store"
+    return bundle
 
 
 class SuggestRequest(BaseModel):

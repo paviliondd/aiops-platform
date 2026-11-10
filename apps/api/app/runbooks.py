@@ -96,6 +96,8 @@ class RunbookService:
         incident=self.incidents.get(binding['incident_id'])
         if not incident or incident['cluster_id']!=cfg.id or incident['namespace'] not in cfg.namespaces:raise ClusterError('runbook_incident_scope_mismatch',403)
         context,vector=signature(incident)
+        if require_healthy and (binding.get('target') or {}).get('uid') != context['workload_uid']:
+            raise ClusterError('runbook_source_workload_changed',409)
         for action in a.doc()['actions']:
             if any(action[k]!=context[k] for k in ('kind','name','namespace')):raise ClusterError('runbook_action_context_mismatch',409)
         return a,cfg,context,vector,row

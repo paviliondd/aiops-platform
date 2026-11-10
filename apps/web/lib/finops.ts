@@ -1,9 +1,20 @@
 /** Local CSV analysis only. Amounts are integer millionths, never binary float sums. */
 export type CostRow={date:string;account:string;region:string;service:string;team:string;currency:string;units:number};
 export type Scope={month:string;compare:string;currency:string;account:string;region:string;team:string};
+export type AwsPeriod={month:string;total:string|null;estimated:boolean;services:{service:string;amount:string}[]};
+export type AwsSnapshotInput={currency:string|null;periods:AwsPeriod[]};
 const SCALE=1_000_000;
 function safe(value:number){if(!Number.isSafeInteger(value))throw new Error('Tổng chi phí vượt giới hạn xử lý an toàn.');return value;}
 function add(a:number,b:number){return safe(a+b);}
+export function parseUnits(amount:string):number{
+ const trimmed=amount.trim();if(!/^-?\d{1,10}(\.\d{1,6})?$/.test(trimmed))throw new Error('Số tiền không hợp lệ.');
+ const sign=trimmed.startsWith('-')?-1:1;const [whole,fraction='']=trimmed.replace(/^-/,'').split('.');
+ return safe(sign*(Number(whole)*SCALE+Number(fraction.padEnd(6,'0'))));
+}
+export function formatUnits(units:number):string{
+ const sign=units<0?'-':'';const abs=Math.abs(safe(units));const whole=Math.floor(abs/SCALE);const frac=String(abs%SCALE).padStart(6,'0').replace(/0+$/,'');
+ return frac?`${sign}${whole}.${frac}`:`${sign}${whole}`;
+}
 function fields(line:string):string[]{const out:string[]=[];let value='',quoted=false,closed=false;
  for(let i=0;i<line.length;i++){const c=line[i];if(quoted){if(c==='"'){if(line[i+1]==='"'){value+='"';i++;}else{quoted=false;closed=true;}}else value+=c;}else if(c===','){out.push(value);value='';closed=false;}else if(c==='"'){if(value||closed)throw new Error('CSV có dấu ngoặc kép không hợp lệ.');quoted=true;}else{if(closed)throw new Error('Có ký tự sau dấu đóng ngoặc kép.');value+=c;}}
  if(quoted)throw new Error('CSV chưa đóng ngoặc kép; mỗi record phải nằm trên một dòng.');out.push(value);return out;
@@ -28,3 +39,20 @@ export function analyzeCosts(rows:CostRow[],scope:Scope){if(scope.month===scope.
  return {total:current.length?total:null,previous:before.length?previous:null,delta:comparable?delta:null,change_percent:comparable&&previous>0?delta/previous*100:null,current_rows:current.length,previous_rows:before.length,accounts:breakdown('account'),teams:breakdown('team'),drivers:drivers.map(r=>({...r,delta:comparable?r.delta:null}))};
 }
 export function displayCost(units:number,currency:string){return new Intl.NumberFormat('vi-VN',{style:'currency',currency,maximumFractionDigits:6}).format(units/SCALE);}
+export function reconcileAwsSnapshot(snapshot:AwsSnapshotInput){
+ if(snapshot.periods.length!==2)throw new Error('Snapshot cần đúng 2 kỳ để đối chiếu.');
+ const [currentPeriod,beforePeriod]=snapshot.periods;
+ const total=currentPeriod.total!==null?parseUnits(currentPeriod.total):null;
+ const previous=beforePeriod.total!==null?parseUnits(beforePeriod.total):null;
+ const services=new Map<string,{service:string;current:number;before:number}>();
+ let sumCurrent=0,sumBefore=0;
+ for(const item of currentPeriod.services){const u=parseUnits(item.amount);sumCurrent=add(sumCurrent,u);const g=services.get(item.service)??{service:item.service,current:0,before:0};g.current=add(g.current,u);services.set(item.service,g);}
+ for(const item of beforePeriod.services){const u=parseUnits(item.amount);sumBefore=add(sumBefore,u);const g=services.get(item.service)??{service:item.service,current:0,before:0};g.before=add(g.before,u);services.set(item.service,g);}
+ if(total!==null&&sumCurrent!==total)throw new Error('Tổng service kỳ hiện tại không khớp total.');
+ if(previous!==null&&sumBefore!==previous)throw new Error('Tổng service kỳ so sánh không khớp total.');
+ const comparable=total!==null&&previous!==null;
+ const delta=comparable?safe(total-previous):null;
+ const drivers=[...services.values()].map(r=>({...r,delta:comparable?safe(r.current-r.before):null})).sort((a,b)=>Math.abs((b.delta??b.current))-Math.abs((a.delta??a.current))||a.service.localeCompare(b.service));
+ if(comparable&&drivers.reduce((s,r)=>add(s,r.delta??0),0)!==delta)throw new Error('Không đối soát được delta AWS.');
+ return {month:currentPeriod.month,compare:beforePeriod.month,currency:snapshot.currency??'USD',total,previous,delta,change_percent:comparable&&previous>0?delta!/previous*100:null,estimated:currentPeriod.estimated||beforePeriod.estimated,drivers};
+}

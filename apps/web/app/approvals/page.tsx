@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, errorText } from "../../lib/auth";
 import { atLeast, Me } from "../../lib/useMe";
 import { badge, btn, btnDanger, btnPrimary, card, fmtTime, h2, input, mono, muted } from "../../lib/ui";
@@ -44,12 +44,21 @@ function ApprovalsView({ me }: { me: Me }) {
   const [msgs, setMsgs] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const [execArgv, setExecArgv] = useState<Record<string, string[][]>>({});
+  const initialFocus = useRef("");
 
   const load = useCallback(async () => {
     const r = await apiFetch("/api/approvals");
     if (r.status === 200) {
-      setItems((r.body as { items: Approval[] }).items);
-      setErr(null);
+      const recent = (r.body as { items: Approval[] }).items;
+      const focusedId = window.location.hash.slice(1);
+      if (/^[0-9a-f-]{36}$/.test(focusedId) && !recent.some((item) => item.id === focusedId)) {
+        const focused = await apiFetch(`/api/approvals/${focusedId}`);
+        setItems(focused.status === 200 ? [focused.body as Approval, ...recent] : recent);
+        setErr(focused.status === 200 ? null : errorText(focused.status, focused.body));
+      } else {
+        setItems(recent);
+        setErr(null);
+      }
     } else setErr(errorText(r.status, r.body));
   }, []);
 
@@ -58,6 +67,14 @@ function ApprovalsView({ me }: { me: Me }) {
     const t = setInterval(() => load().catch(() => {}), 8000);
     return () => clearInterval(t);
   }, [load]);
+
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id && id !== initialFocus.current && items.some((item) => item.id === id)) {
+      initialFocus.current = id;
+      document.getElementById(id)?.scrollIntoView({ block: "start" });
+    }
+  }, [items]);
 
   async function create() {
     let actions: unknown;
@@ -85,10 +102,11 @@ function ApprovalsView({ me }: { me: Me }) {
   }
 
   const canApprove = atLeast(me.role, "approver");
+  const canCreate = atLeast(me.role, "operator");
 
   return (
     <>
-      <section style={card}>
+      {canCreate && <section style={card}>
         <h2 style={h2}>Tạo yêu cầu hành động (operator trở lên)</h2>
         <p style={{ ...muted, marginTop: 0 }}>
           Hành động chỉ chạy sau khi người KHÁC bạn duyệt. Production cần 2 người duyệt. Hết hạn sau 10 phút.
@@ -104,7 +122,7 @@ function ApprovalsView({ me }: { me: Me }) {
         </details>
         <button style={{ ...btnPrimary, marginTop: 10 }} onClick={create}>Gửi yêu cầu</button>
         {createMsg && <p style={{ color: createMsg.startsWith("Đã") ? "#7ee2a0" : "#ff8a8a" }}>{createMsg}</p>}
-      </section>
+      </section>}
 
       <section style={card}>
         <h2 style={h2}>Yêu cầu gần đây</h2>
@@ -118,7 +136,7 @@ function ApprovalsView({ me }: { me: Me }) {
           const open = a.status === "pending" || a.status === "approved";
           const iVoted = a.approvals.includes(me.username);
           return (
-            <div key={a.id} style={{ padding: 14, marginBottom: 12, borderRadius: 10, border: "1px solid #232c4d", background: "#0e1428" }}>
+            <div id={a.id} key={a.id} style={{ padding: 14, marginBottom: 12, borderRadius: 10, border: "1px solid #232c4d", background: "#0e1428" }}>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <span style={badge(STATUS_COLOR[a.status] ?? "gray")}>{a.status}</span>
                 <span style={badge(a.environment === "production" ? "red" : "gray")}>{a.environment}</span>
@@ -151,7 +169,8 @@ function ApprovalsView({ me }: { me: Me }) {
                 {canApprove && a.status === "approved" && (a.binding?.route!=="runbook_save" || me.role==="admin") && (
                   <button style={btnPrimary} onClick={() => act(a, "execute")}>{a.binding?.route==="runbook_save"?"Thực hiện quản lý runbook đã duyệt":a.binding?.route==="gitops_pr"?"Tạo GitOps PR đã duyệt":a.binding ? "Execute trong Sandbox" : "Validate legacy (không chạy thật)"}</button>
                 )}
-                {open && <button style={btnDanger} onClick={() => act(a, "reject")}>Từ chối / Hủy</button>}
+                {open && (canApprove || (canCreate && a.requested_by === me.username)) &&
+                  <button style={btnDanger} onClick={() => act(a, "reject")}>Từ chối / Hủy</button>}
                 {a.requested_by === me.username && a.status === "pending" && (
                   <span style={muted}>Bạn là người yêu cầu nên không thể tự duyệt.</span>
                 )}
