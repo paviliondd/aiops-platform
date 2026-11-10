@@ -280,6 +280,38 @@ class ApprovalService:
         )
         return approval
 
+    def create_bound(self, *, requested_by: str, role: str | None, environment: str, binding: dict[str, Any]) -> Approval:
+        env = environment.lower()
+        if env not in ("dev", "staging", "production"):
+            raise ApprovalError("invalid_environment", "Environment khong hop le", 422)
+        doc = {"environment": env, "actions": [], "binding": binding}
+        now = self._now()
+        approval = Approval(
+            id=str(uuid.uuid4()),
+            payload=canonical_json(doc),
+            action_hash=content_hash(doc),
+            environment=env,
+            requested_by=requested_by,
+            required_approvals=required_approvals_for(env),
+            status=PENDING,
+            created_at=now,
+            expires_at=now + self.ttl,
+        )
+        with self.store.transaction() as tx:
+            tx.insert(approval)
+        self.audit.record(
+            requested_by,
+            "approval.created",
+            approval.id,
+            {
+                "environment": env,
+                "action_hash": approval.action_hash,
+                "required_approvals": approval.required_approvals,
+                "route": binding.get("route"),
+            },
+        )
+        return approval
+
     # ---------------------------------------------------------------- duyet
     def approve(self, approval_id: str, *, user: str, role: str | None) -> Approval:
         if role not in APPROVER_ROLES:
@@ -369,6 +401,30 @@ class ApprovalService:
             tx.save(a)
         self.audit.record(user, "approval.executed", a.id, {"action_hash": a.action_hash, "environment": a.environment, "argv": argvs, "mode": "dry-validated (sandbox runner o muc 2.8)"})
         return a, argvs
+
+    def consume_bound(self, approval_id: str, *, user: str, role: str | None, expected_hash: str) -> Approval:
+        if role not in APPROVER_ROLES:
+            raise ApprovalError("role_forbidden", "Chi approver/admin moi duoc thuc thi", 403)
+        now = self._now()
+        with self.store.transaction() as tx:
+            a = tx.get(approval_id)
+            if a is None:
+                raise ApprovalError("not_found", "Khong tim thay phe duyet", 404)
+            if a.status == EXECUTED:
+                self._deny_audit(user, "approval.execute_denied", a, "already_executed")
+                raise ApprovalError("already_executed", "Phe duyet nay da duoc thuc thi", 409)
+            self._require_open(a, now, expect=APPROVED)
+            doc = a.doc()
+            recomputed = content_hash(doc)
+            if recomputed != a.action_hash or expected_hash != a.action_hash:
+                self._deny_audit(user, "approval.execute_denied", a, "hash_mismatch")
+                raise ApprovalError("hash_mismatch", "Noi dung khong khop hash da duyet -> tu choi thuc thi", 409)
+            a.status = EXECUTED
+            a.executed_at = now
+            a.decided_by = user
+            tx.save(a)
+        self.audit.record(user, "approval.executed", a.id, {"action_hash": a.action_hash, "environment": a.environment, "route": (doc.get("binding") or {}).get("route")})
+        return a
 
     # ---------------------------------------------------------------- doc
     def list(self, limit: int = 50) -> list[Approval]:

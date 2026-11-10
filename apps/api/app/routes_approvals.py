@@ -41,7 +41,7 @@ def view(a: Approval) -> dict[str, Any]:
         argv = [build_argv(parse_action(x)) for x in doc.get("actions", [])]
     except Exception:
         argv = []
-    if (doc.get("binding") or {}).get("route") in ("gitops_pr","runbook_save"):argv=[]
+    if (doc.get("binding") or {}).get("route") in ("gitops_pr","runbook_save","iac_permission_expansion","iac_apply","iac_publish"):argv=[]
     return {
         "id": a.id,
         "status": a.effective_status(now),
@@ -64,7 +64,7 @@ def view(a: Approval) -> dict[str, Any]:
 
 def _scope(a, user, registry):
     binding = a.doc().get("binding")
-    if binding:
+    if binding and binding.get("cluster_id"):
         try: registry.get(binding["cluster_id"], user)
         except ClusterError as e: raise HTTPException(e.status, detail={"code": e.code}) from None
     return a

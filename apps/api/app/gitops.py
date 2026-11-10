@@ -27,6 +27,15 @@ def yaml_manifest(path):
     return path.endswith((".yaml", ".yml"))
 
 
+def is_helm_values(path):
+    return path.endswith(("values.yaml", "values.yml"))
+
+
+def _helm_containers(document):
+    return [{"name": "default", "image": str(document.get("image", {}).get("repository", "chart")),
+             "resources": document.get("resources", {})}]
+
+
 def load_yaml_manifest(raw):
     text = raw.decode("utf-8")
     if scrub_text(text) != text:
@@ -113,15 +122,20 @@ class GitHub:
             raw=base64.b64decode(''.join(item['content'].split()),validate=True)
             if len(raw)>64000:raise ValueError()
             is_yaml=yaml_manifest(target['path'])
+            helm_vals=is_helm_values(target['path'])
             document=load_yaml_manifest(raw) if is_yaml else json.loads(raw)
             if not isinstance(document,dict):raise ValueError()
-            if is_yaml and document.get('apiVersion')!='apps/v1':raise ValueError()
+            if helm_vals:
+                if not isinstance(document.get('replicaCount'),int):raise ValueError()
+            else:
+                if is_yaml and document.get('apiVersion')!='apps/v1':raise ValueError()
             serialized=json.dumps(document,allow_nan=False)
             if scrub_text(serialized)!=serialized:raise ValueError()
-            pod_spec = document['spec']['template']['spec']
-            for container in pod_spec['containers'] + (pod_spec.get('initContainers') or []):
-                for env in container.get('env',[]):
-                    if 'value' in env and re.search(r'PASS|SECRET|TOKEN|CREDENTIAL|API.?KEY',env.get('name',''),re.I):raise ValueError()
+            if not helm_vals:
+                pod_spec = document['spec']['template']['spec']
+                for container in pod_spec['containers'] + (pod_spec.get('initContainers') or []):
+                    for env in container.get('env',[]):
+                        if 'value' in env and re.search(r'PASS|SECRET|TOKEN|CREDENTIAL|API.?KEY',env.get('name',''),re.I):raise ValueError()
             if not re.fullmatch(r'[0-9a-f]{40,64}',item['sha']):raise ValueError()
         except Exception:raise ClusterError('gitops_manifest_invalid_or_sensitive',409) from None
         source={'base_commit':head,'file_sha':item['sha'],'content_hash':content_hash(document)}
@@ -147,6 +161,16 @@ def apply_action(action,document,target):
     parsed=parse_action(action)
     if parsed.type not in ('scale','patch_resource') or parsed.kind!='Deployment':raise ClusterError('gitops_action_not_supported',422)
     if any(getattr(parsed,k)!=target[k] for k in ('kind','namespace','name')):raise ClusterError('gitops_target_mismatch',409)
+    if is_helm_values(target['path']):
+        proposed=copy.deepcopy(document)
+        if parsed.type=='scale':
+            proposed['replicaCount']=parsed.replicas
+        else:
+            updates=[c.resources.model_dump(mode='json',exclude_none=True) for c in parsed.patch.spec.template.spec.containers]
+            for res_patch in updates:
+                for category,value in res_patch.items():
+                    proposed.setdefault('resources',{}).setdefault(category,{}).update(value)
+        return proposed
     if document.get('kind')!=target['kind'] or document.get('metadata',{}).get('namespace')!=target['namespace'] or document.get('metadata',{}).get('name')!=target['name']:raise ClusterError('gitops_manifest_target_mismatch',409)
     proposed=copy.deepcopy(document)
     if parsed.type=='scale':proposed['spec']['replicas']=parsed.replicas
@@ -157,6 +181,75 @@ def apply_action(action,document,target):
         for container in proposed['spec']['template']['spec']['containers']:
             for category,value in updates.get(container['name'],{}).items():container.setdefault('resources',{}).setdefault(category,{}).update(value)
     return proposed
+
+
+class GitLab:
+    def __init__(self, repository, token_env='GITLAB_TOKEN', transport=None, env=None):
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+', repository):
+            raise ClusterError('gitops_not_configured', 503)
+        if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}', token_env):
+            raise ClusterError('gitops_not_configured', 503)
+        self.repository, self.token_env, self.env = repository, token_env, os.environ if env is None else env
+        self.client = httpx.Client(timeout=15, trust_env=False, follow_redirects=False, transport=transport)
+
+    def _project_path(self):
+        return quote(self.repository, safe='')
+
+    def request(self, method, path, body=None):
+        token = self.env.get(self.token_env)
+        if not token:
+            raise ClusterError('gitlab_credential_not_configured', 503)
+        try:
+            url = f"https://gitlab.com/api/v4/projects/{self._project_path()}{path}"
+            with self.client.stream(method, url, headers={'PRIVATE-TOKEN': token}, json=body) as response:
+                if response.status_code >= 300:
+                    raise ValueError()
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    data.extend(chunk)
+                    if len(data) > 400000:
+                        raise ValueError()
+            return json.loads(data)
+        except Exception:
+            raise ClusterError('gitlab_request_failed', 502) from None
+
+    def read(self, target):
+        branch_info = self.request('GET', '/repository/branches/' + quote(target['base_branch'], safe=''))
+        head = branch_info.get('commit', {}).get('id', '')
+        item = self.request('GET', '/repository/files/' + quote(target['path'], safe='') + '?ref=' + quote(head, safe=''))
+        if item.get('encoding') != 'base64' or not re.fullmatch(r'[0-9a-f]{40,64}', head):
+            raise ClusterError('gitops_manifest_invalid', 409)
+        raw = base64.b64decode(''.join(item['content'].split()), validate=True)
+        is_yaml = yaml_manifest(target['path'])
+        document = load_yaml_manifest(raw) if is_yaml else json.loads(raw)
+        blob_id = item.get('blob_id') or sha256(raw).hexdigest()[:40]
+        source = {'base_commit': head, 'file_sha': blob_id, 'content_hash': content_hash(document)}
+        if is_yaml:
+            source['file_sha256'] = sha256(raw).hexdigest()
+        return source, document
+
+    def create_pr(self, target, source, raw, approval, incident_url, rca):
+        branch = 'codex/aiops-' + approval.id
+        self.request('POST', '/repository/branches', {'branch': branch, 'ref': source['base_commit']})
+        self.request('PUT', '/repository/files/' + quote(target['path'], safe=''), {
+            'branch': branch,
+            'commit_message': 'AIOps approved change ' + approval.id,
+            'encoding': 'base64',
+            'content': base64.b64encode(raw).decode(),
+            'last_commit_id': source['base_commit'],
+        })
+        explanation = '\n'.join('    ' + line for line in scrub_text(rca).splitlines())
+        mr = self.request('POST', '/merge_requests', {
+            'source_branch': branch,
+            'target_branch': target['base_branch'],
+            'title': 'AIOps: approved ' + approval.doc()['actions'][0]['type'] + ' for ' + target['name'],
+            'description': 'Incident: ' + incident_url + '\n\nApproval hash: ' + approval.action_hash + '\n\nRCA (untrusted evidence summary):\n\n' + explanation,
+        })
+        iid = mr.get('iid')
+        web_url = mr.get('web_url')
+        if type(iid) is not int or iid <= 0 or web_url != f"https://gitlab.com/{self.repository}/-/merge_requests/{iid}":
+            raise ClusterError('gitlab_mr_response_invalid', 502)
+        return {'branch': branch, 'number': iid, 'url': web_url}
 
 
 class GitOpsService:
@@ -177,11 +270,16 @@ class GitOpsService:
         check_incident_target(incident.get("evidence", {}), current, target["kind"], target["name"])
         source,document=self.github.read(target);proposed=apply_action(action,document,target)
         is_yaml=yaml_manifest(target['path'])
+        helm_vals=is_helm_values(target['path'])
+        c_before = _helm_containers(document) if helm_vals else containers(document)
+        c_after = _helm_containers(proposed) if helm_vals else containers(proposed)
+        r_before = document.get('replicaCount') if helm_vals else document['spec'].get('replicas')
+        r_after = proposed.get('replicaCount') if helm_vals else proposed['spec'].get('replicas')
         binding={'route':'gitops_pr','cluster_id':cfg.id,'registry_hash':content_hash(cfg.model_dump(mode='json')),'target':target_identity(current),
                  'incident_id':incident['id'],'gitops_target_id':target_id,'target_config_hash':content_hash(target), 'repository':self.github.repository,'public_url':self.public_url,
                  'source':source,'proposed_hash':content_hash(proposed),'preview':{'validation':('YAML' if is_yaml else 'JSON')+' syntax and typed patch only; no Kubernetes dry-run',
-                 'before_hash':content_hash(document),'after_hash':content_hash(proposed),'containers_before':containers(document),'containers_after':containers(proposed),
-                 'replicas_before':document['spec'].get('replicas'),'replicas_after':proposed['spec'].get('replicas')},
+                 'before_hash':content_hash(document),'after_hash':content_hash(proposed),'containers_before':c_before,'containers_after':c_after,
+                 'replicas_before':r_before,'replicas_after':r_after},
                  'rca':scrub_text(json.dumps(incident.get('plan') or {'root_cause':'RCA not available'},ensure_ascii=False))[:4000]}
         if is_yaml:
             binding['proposed_file_sha256']=sha256(manifest_bytes(target,proposed)).hexdigest()

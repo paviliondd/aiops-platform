@@ -53,6 +53,9 @@ function Catalog({ canExport }: { canExport: boolean }) {
   const [roleDoc, setRoleDoc] = useState<Record<string, unknown> | null>(null);
   const [roleLoading, setRoleLoading] = useState(false);
   const [roleError, setRoleError] = useState("");
+  const [estimateDoc, setEstimateDoc] = useState<{ monthly_usd: string; within_budget: boolean; breakdown: { resource_type: string; monthly_usd: string }[] } | null>(null);
+  const [validateDoc, setValidateDoc] = useState<{ passed: boolean; rounds_used: number } | null>(null);
+  const [checkLoading, setCheckLoading] = useState(false);
   const pending = useRef<Suggestion | null>(null);
   const options = items?.filter((item) => item.provider === provider) ?? [];
   const slug = options.find((item) => item.slug === choice)?.slug ?? options[0]?.slug;
@@ -74,6 +77,8 @@ function Catalog({ canExport }: { canExport: boolean }) {
     setError("");
     setRoleDoc(null);
     setRoleError("");
+    setEstimateDoc(null);
+    setValidateDoc(null);
     apiFetch(`/api/iac/templates/${provider}/${slug}`).then((r) => {
       if (!active) return;
       if (r.status !== 200) throw new Error(errorText(r.status, r.body));
@@ -197,6 +202,33 @@ function Catalog({ canExport }: { canExport: boolean }) {
     }
   }
 
+  async function runCostAndValidate() {
+    if (!selected) return;
+    setCheckLoading(true);
+    setRoleError("");
+    try {
+      const est = await apiFetch(`/api/iac/templates/${provider}/${selected.slug}/estimate`, "POST", {
+        budget_usd: "500.00",
+      });
+      if (est.status === 200) {
+        setEstimateDoc(est.body as { monthly_usd: string; within_budget: boolean; breakdown: { resource_type: string; monthly_usd: string }[] });
+      }
+      if (canExport) {
+        const val = await apiFetch(`/api/iac/templates/${provider}/${selected.slug}/validate-loop`, "POST", {
+          parameters: values,
+          max_rounds: 3,
+        });
+        if (val.status === 200) {
+          setValidateDoc(val.body as { passed: boolean; rounds_used: number });
+        }
+      }
+    } catch (e) {
+      setRoleError(e instanceof Error ? e.message : "Không chạy được kiểm định chi phí & bảo mật.");
+    } finally {
+      setCheckLoading(false);
+    }
+  }
+
   const assistant = canExport && <section className="ops-panel">
       <h2>Trợ lý Terraform</h2>
       <p className="ops-copy">Mỗi lượt chat dùng yêu cầu hiện tại để chọn mẫu và gợi ý tham số.</p>
@@ -256,13 +288,20 @@ function Catalog({ canExport }: { canExport: boolean }) {
         <details><summary>Quyền cloud cần đối chiếu</summary><ul>
           {selected.permissions.map((permission) => <li key={permission}><code>{permission}</code></li>)}
         </ul>
-        {canExport && <div style={{ marginTop: "0.75rem" }}>
+        {canExport && <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           <button type="button" className="ops-button" disabled={roleLoading} onClick={() => void previewRole()}>
             {roleLoading ? "Đang tạo role…" : "Tạo Scoped IAM Role (Least-Privilege)"}
           </button>
-          {roleError && <p className="ops-callout" role="alert">{roleError}</p>}
-          {roleDoc && <pre className="ops-code" style={{ marginTop: "0.5rem", overflowX: "auto" }}>{JSON.stringify(roleDoc, null, 2)}</pre>}
+          <button type="button" className="ops-button" disabled={checkLoading} onClick={() => void runCostAndValidate()}>
+            {checkLoading ? "Đang kiểm định…" : "Dự phóng Chi phí (Infracost) & Quét Bảo mật"}
+          </button>
         </div>}
+        {roleError && <p className="ops-callout" role="alert">{roleError}</p>}
+        {estimateDoc && <div className="ops-callout" style={{ marginTop: "0.5rem" }}>
+          <strong>Dự phóng Infracost: ${estimateDoc.monthly_usd}/tháng</strong> ({estimateDoc.within_budget ? "Trong ngân sách OPA" : "Vượt ngân sách"})
+          {validateDoc && <span> · Quét Checkov + OPA: <strong>{validateDoc.passed ? `PASS (${validateDoc.rounds_used} vòng)` : "FAIL"}</strong></span>}
+        </div>}
+        {roleDoc && <pre className="ops-code" style={{ marginTop: "0.5rem", overflowX: "auto" }}>{JSON.stringify(roleDoc, null, 2)}</pre>}
         </details>
       </section>
     </>}

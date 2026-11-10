@@ -26,6 +26,8 @@ from .routes_aws_costs import router as aws_costs_router
 from .routes_decisions import router as decisions_router
 from .routes_finops import router as finops_router
 from .routes_iac import router as iac_router
+from .routes_iac_cloud import router as iac_cloud_router
+from .routes_ops import router as ops_router
 
 
 @asynccontextmanager
@@ -63,6 +65,8 @@ app.include_router(aws_costs_router)
 app.include_router(decisions_router)
 app.include_router(finops_router)
 app.include_router(iac_router)
+app.include_router(iac_cloud_router)
+app.include_router(ops_router)
 
 
 @app.get("/health")

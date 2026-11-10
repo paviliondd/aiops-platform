@@ -9,9 +9,15 @@ network_providers := {
     "aws_vpc": "registry.terraform.io/hashicorp/aws",
     "aws_default_security_group": "registry.terraform.io/hashicorp/aws",
     "aws_flow_log": "registry.terraform.io/hashicorp/aws",
+    "aws_instance": "registry.terraform.io/hashicorp/aws",
+    "aws_db_instance": "registry.terraform.io/hashicorp/aws",
     "azurerm_virtual_network": "registry.terraform.io/hashicorp/azurerm",
+    "azurerm_linux_virtual_machine": "registry.terraform.io/hashicorp/azurerm",
+    "azurerm_postgresql_flexible_server": "registry.terraform.io/hashicorp/azurerm",
     "google_compute_network": "registry.terraform.io/hashicorp/google",
     "google_compute_firewall": "registry.terraform.io/hashicorp/google",
+    "google_compute_instance": "registry.terraform.io/hashicorp/google",
+    "google_sql_database_instance": "registry.terraform.io/hashicorp/google",
 }
 safe_actions := {["no-op"], ["create"], ["update"]}
 
@@ -97,4 +103,39 @@ private_network("google_compute_firewall", values, unknown) if {
     values.direction == "INGRESS"
     object.get(values, "allow", []) == []
     count(object.get(values, "deny", [])) > 0
+}
+
+private_network("aws_instance", values, unknown) if {
+    object.get(unknown, "associate_public_ip_address", false) == false
+    values.associate_public_ip_address == false
+}
+
+private_network("aws_db_instance", values, unknown) if {
+    object.get(unknown, "publicly_accessible", false) == false
+    values.publicly_accessible == false
+    values.storage_encrypted == true
+}
+
+private_network("azurerm_linux_virtual_machine", values, unknown) if {
+    object.get(unknown, "disable_password_authentication", false) == false
+    values.disable_password_authentication == true
+}
+
+private_network("azurerm_postgresql_flexible_server", values, unknown) if {
+    object.get(unknown, "public_network_access_enabled", false) == false
+    values.public_network_access_enabled == false
+}
+
+private_network("google_compute_instance", values, _unknown) if {
+    every nic in object.get(values, "network_interface", []) {
+        object.get(nic, "access_config", []) == []
+    }
+}
+
+private_network("google_sql_database_instance", values, _unknown) if {
+    every setting in object.get(values, "settings", []) {
+        every ip_cfg in object.get(setting, "ip_configuration", []) {
+            object.get(ip_cfg, "ipv4_enabled", false) == false
+        }
+    }
 }
