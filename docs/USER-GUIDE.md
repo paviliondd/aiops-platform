@@ -194,11 +194,13 @@ Xem [triển khai và backup VPS](DEPLOY-VPS-MINIKUBE.md).
 | Tiến độ và bằng chứng | [Checklist](CHECKLIST.md), [log tiến độ](PROGRESS-LOG.md), [lộ trình dashboard](PRODUCT-CAPABILITIES.md) |
 
 
-## 19. Terraform, Đám mây và Báo cáo Audit
+## 19. Terraform, CloudFormation, Đám mây và Báo cáo Audit
 
-1. Mở **Cloud → Terraform (`/iac`)** để chọn nhà cung cấp (**AWS**, **Azure**, **GCP**) và mẫu hạ tầng (`private-network` hoặc ngăn xếp 3 tầng `vpc-app-db`), xem mã nguồn trên **Monaco Editor** và tải gói `.zip` với tham số đã kiểm tra.
-2. Operator có thể dùng:
-   - **Gợi ý template**: Trợ lý AI chọn mẫu từ catalog và gợi ý tham số từ nhu cầu ngôn ngữ tự nhiên.
+1. Mở **Cloud → Terraform (`/iac`)** để sử dụng **Trình Sinh Mã Tự Động Terraform (HCL) & AWS CloudFormation (YAML/JSON)** hoặc chọn mẫu từ Catalog:
+   - Chọn **Công cụ IaC (Engine)**: **Terraform (HCL - Multi-Cloud)** (hỗ trợ AWS, Azure, GCP) hoặc **AWS CloudFormation (YAML/JSON)**.
+   - Nhập yêu cầu hạ tầng bằng ngôn ngữ tự nhiên (ví dụ: *"Tạo stack payment-prod CIDR 10.60.0.0/16 tại ap-southeast-1 gồm VPC riêng, EC2 t3.medium, RDS PostgreSQL Multi-AZ và S3 bucket lưu trữ"*) rồi bấm **Tự động sinh Terraform HCL** hoặc **Tự động sinh CloudFormation YAML**.
+   - Hệ thống sẽ tự động sinh toàn bộ các tệp cấu hình (`main.tf`, `variables.tf`, `outputs.tf`, `terraform.tfvars.json`, `manifest.yaml`, `scoped-iam-role.json` đối với Terraform; hoặc `template.yaml`, `parameters.json`, `manifest.yaml`, `scoped-iam-role.json` đối với CloudFormation), hiển thị trực tiếp trên **Monaco Editor**, chạy quét bảo mật **Checkov / cfn-nag + OPA**, dự phóng chi phí **Infracost ($/tháng)** và cho phép tải gói `.zip` sau khi máy chủ kiểm định lại toàn bộ nội dung tệp.
+2. Ngoài tính năng tự động sinh mã, Operator vẫn có thể chọn mẫu chuẩn từ Catalog (`private-network`, `vpc-app-db`) và dùng:
    - **Tạo Scoped IAM Role (Least-Privilege)**: Sinh chính sách IAM/RBAC riêng theo từng template và scope, đảm bảo không có ký tự `*`.
    - **Dự phóng Chi phí (Infracost) & Quét Bảo mật**: Hiển thị chi phí USD/tháng, kiểm tra hạn mức ngân sách OPA và chạy vòng lặp tự sửa 3–5 vòng với Checkov + OPA.
 3. Mở **Decisions (`/decisions`)** để xem bảng tổng hợp toàn bộ quyết định vận hành (kết quả phân tích RCA của AI, hàng đợi phê duyệt đang mở, lịch sử thực thi và Runbook Memory).

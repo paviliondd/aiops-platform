@@ -101,7 +101,8 @@ flowchart TB
 │   │   │   ├── runbooks.py         # Runbook Memory trên PostgreSQL + pgvector (chỉ gợi ý, cần Approve)
 │   │   │   ├── iac_catalog.py      # Quản lý catalog Terraform đa đám mây & kiểm tra tham số nghiêm ngặt
 │   │   │   ├── iac_roles.py        # Sinh Scoped IAM Role quyền tối thiểu theo từng template (cấm '*')
-│   │   │   ├── iac_cloud.py        # Vòng lặp tự sửa IaC, dự phóng Infracost, Ephemeral Creds & Drift
+│   │   │   ├── iac_cloud.py        # Tự động sinh file Terraform HCL & AWS CloudFormation YAML,
+│   │   │   │                       #   quét Checkov/cfn-nag + OPA, dự phóng Infracost, Ephemeral Creds & Drift
 │   │   │   ├── aws_costs.py        # Kết nối AWS Cost Explorer chỉ đọc qua STS AssumeRole & Billing View
 │   │   │   ├── routes_*.py         # 18 module định tuyến REST API theo từng phân hệ
 │   │   └── tests/                  # Hơn 680 bài kiểm thử tích hợp API & PostgreSQL

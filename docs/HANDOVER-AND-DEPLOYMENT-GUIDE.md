@@ -122,9 +122,10 @@ sequenceDiagram
   - Tính toán chi phí USD/tháng theo từng loại tài nguyên và đối chiếu hạn mức ngân sách dự án (`iac_budget.rego`, `iac_deploy.rego`).
 - **Triển khai Cloud (`apps/api/app/routes_iac_cloud.py`):**
   - Xin mở rộng quyền IAM riêng (`POST /api/iac/templates/{provider}/{slug}/permission-requests`).
+  - **Trình Sinh Mã Tự Động Terraform & AWS CloudFormation (`POST /api/iac/generate` & `POST /api/iac/generate/export`):** Khi người dùng nhập yêu cầu hạ tầng bằng ngôn ngữ tự nhiên (ví dụ: *"Tạo stack payment-prod CIDR 10.60.0.0/16 tại ap-southeast-1 gồm VPC riêng, EC2 t3.medium, RDS PostgreSQL Multi-AZ và S3 bucket mã hóa"*), hệ thống tự động tổng hợp trực tiếp toàn bộ bộ file `main.tf`, `variables.tf`, `outputs.tf`, `terraform.tfvars.json`, `manifest.yaml`, `scoped-iam-role.json` (cho **Terraform HCL** trên AWS/Azure/GCP) hoặc `template.yaml`, `parameters.json`, `manifest.yaml`, `scoped-iam-role.json` (cho **AWS CloudFormation YAML**), quét bảo mật phía máy chủ (Checkov / `cfn-nag` + OPA, cấm comment bỏ qua check), tính toán chi phí Infracost và nạp thẳng lên **Monaco Editor** để chỉnh sửa & tải gói `.zip`.
   - Cấp Credentials liên kết tạm thời (`POST /api/iac/cloud/credentials`, TTL 60–900 giây).
-  - Tạo Plan & khóa SHA-256 vào Approval (`POST /api/iac/cloud/plans`) → Duyệt → Thực thi Apply (`POST /api/iac/cloud/plans/{approval_id}/apply`), chặn mọi hành vi sửa đổi plan sau khi duyệt (`409 iac_plan_tampered`).
-  - Xuất bản template có chữ ký SHA-256 (`POST /api/iac/templates/publish`) và kiểm tra Drift / TTL môi trường (`POST /api/iac/cloud/drift-check`).
+  - Tạo Plan & khóa đồng thời `plan_sha256` + `plan_binary_sha256` vào Approval bắt buộc quyền Admin (`POST /api/iac/cloud/plans`, từ chối lưu dữ liệu nhạy cảm `422 sensitive_binding_rejected`) → Admin Duyệt → Admin Thực thi Apply (`POST /api/iac/cloud/plans/{approval_id}/apply`), chặn mọi hành vi sửa đổi plan sau khi duyệt (`409 iac_plan_tampered`).
+  - Xuất bản template có chữ ký SHA-256 kèm quét bảo mật phía server (`POST /api/iac/templates/publish`) và kiểm tra Drift / TTL môi trường (`POST /api/iac/cloud/drift-check`).
 
 ### 3.5. Giai Đoạn 6 & 7 — Vận Hành Đa Cluster/Tenant, Quan Sát, Helm HA & Kiểm Thử Chaos
 - **Vận hành & Quan sát (`apps/api/app/routes_ops.py`):**

@@ -22,7 +22,8 @@ export default function DraftEditor({ filename, value, readOnly, onChange }: Pro
 
   useEffect(() => {
     if (!host.current) return;
-    const model = editor.createModel("", filename.endsWith(".yaml") ? "yaml" : "hcl");
+    const lang = filename.endsWith(".yaml") || filename.endsWith(".json") ? "yaml" : "hcl";
+    const model = editor.createModel("", lang);
     const view = editor.create(host.current, {
       model,
       automaticLayout: true,

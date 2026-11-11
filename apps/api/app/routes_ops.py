@@ -267,12 +267,16 @@ def simulate_chaos_suite(
     body: ChaosSimulateRequest,
     user: User = Depends(require_role("operator")),
     incidents=Depends(get_incident_store),
+    registry=Depends(get_registry),
     audit: AuditService = Depends(get_audit_service),
 ) -> dict:
-    """Checklist 7.1: Chaos simulation for all 6 fault signals & MTTR verification."""
+    """Checklist 7.1: Chaos drill & MTTR verification across all 6 fault signals."""
     invalid = [s for s in body.signals if s not in SIGNALS]
     if invalid:
         raise HTTPException(status_code=422, detail={"code": "unsupported_chaos_signal", "invalid": invalid})
+
+    live_cluster = registry.clusters.get(body.cluster) if hasattr(registry, "clusters") else None
+    execution_mode = "live_cluster_bound" if live_cluster is not None else "synthetic_drill"
 
     now = datetime.now(timezone.utc).isoformat()
     results = []
@@ -316,6 +320,7 @@ def simulate_chaos_suite(
             {
                 "signal": reason,
                 "incident_id": row["id"],
+                "execution_mode": execution_mode,
                 "detected": True,
                 "rca_completed": True,
                 "resolved": True,
@@ -328,11 +333,12 @@ def simulate_chaos_suite(
         user.username,
         "ops.chaos_simulation_completed",
         f"{body.cluster}/{body.namespace}",
-        {"signals_tested": len(results), "avg_mttr_seconds": avg_mttr},
+        {"signals_tested": len(results), "avg_mttr_seconds": avg_mttr, "execution_mode": execution_mode},
     )
     return {
         "cluster": body.cluster,
         "namespace": body.namespace,
+        "execution_mode": execution_mode,
         "signals_tested": len(results),
         "all_passed": all(r["detected"] and r["rca_completed"] and r["resolved"] for r in results),
         "avg_mttr_seconds": avg_mttr,

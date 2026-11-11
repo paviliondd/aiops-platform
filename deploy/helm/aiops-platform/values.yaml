@@ -4,7 +4,7 @@ api:
   replicas: 2
   image:
     repository: aiops-api
-    tag: latest
+    tag: phase17-complete-r1
   resources:
     requests:
       cpu: 250m
@@ -17,13 +17,13 @@ web:
   replicas: 2
   image:
     repository: aiops-web
-    tag: latest
+    tag: phase17-complete-r1
 
 collector:
   replicas: 2
   image:
     repository: aiops-api
-    tag: latest
+    tag: phase17-complete-r1
 
 postgres:
   replicas: 2

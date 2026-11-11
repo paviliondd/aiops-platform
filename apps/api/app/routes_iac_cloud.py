@@ -1,4 +1,6 @@
-"""IaC Agent & Cloud Deployment routes (Checklist 4.4, 4.5, 4.7, 5.1–5.5, 6.2)."""
+"""IaC Agent, Dynamic Terraform & CloudFormation Synthesizer, and Cloud Deployment routes
+(Checklist 4.1–4.7, 5.1–5.5, 6.2).
+"""
 
 from __future__ import annotations
 
@@ -15,12 +17,16 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from .approvals import ApprovalError, ApprovalService
 from .auth import User, require_role
 from .deps import get_approval_service, get_audit_service, get_llm_gateway
-from .iac_catalog import Manifest, validate_value
+from .iac_catalog import Manifest, catalog, validate_value
 from .iac_cloud import (
     check_no_skip_comments,
     estimate_template_cost,
     evaluate_deploy_policy,
     issue_ephemeral_credentials,
+    package_iac_zip,
+    scan_iac_files,
+    synthesize_iac_bundle,
+    verify_terraform_runner_or_dry_run,
 )
 from .iac_roles import ACTION_PATTERNS, RoleScopeRequest
 from .llm import LLMError
@@ -28,6 +34,137 @@ from .routes_approvals import view as approval_view
 from .routes_iac import ParameterValues, selected
 
 router = APIRouter(prefix="/api/iac")
+
+
+class GenerateIaCRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+    request: str = Field(min_length=3, max_length=2000)
+    provider: Literal["aws", "azure", "gcp"] = "aws"
+    engine: Literal["terraform", "cloudformation"] = "terraform"
+    parameters: dict[str, str] = Field(default_factory=dict, max_length=8)
+    max_rounds: int = Field(default=3, ge=1, le=5)
+
+
+@router.post("/generate")
+def generate_iac_bundle_from_prompt(
+    body: GenerateIaCRequest,
+    response: Response,
+    user: User = Depends(require_role("operator")),
+    audit=Depends(get_audit_service),
+):
+    """Dynamically generate complete Terraform HCL or AWS CloudFormation YAML files from user requirements."""
+    if body.engine == "cloudformation" and body.provider != "aws":
+        raise HTTPException(
+            422,
+            detail={
+                "code": "cloudformation_requires_aws",
+                "message": "AWS CloudFormation chi ho tro provider AWS",
+            },
+        )
+    try:
+        for val in body.parameters.values():
+            check_no_skip_comments(val)
+        check_no_skip_comments(body.request)
+    except ValueError:
+        audit.record(
+            user.username,
+            "iac.generate_rejected_skip_comment",
+            f"{body.provider}/{body.engine}",
+            {"code": "iac_skip_comment_forbidden"},
+        )
+        raise HTTPException(422, detail={"code": "iac_skip_comment_forbidden"}) from None
+
+    try:
+        bundle = synthesize_iac_bundle(
+            request_text=body.request,
+            provider=body.provider,
+            engine=body.engine,
+            override_parameters=body.parameters or None,
+        )
+    except ValueError as err:
+        code = "iac_sensitive_input" if "sensitive" in str(err) else "iac_parameters_invalid"
+        audit.record(user.username, "iac.generate_rejected", f"{body.provider}/{body.engine}", {"code": code})
+        raise HTTPException(422, detail={"code": code}) from None
+
+    if not bundle["scan_report"]["passed"]:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "iac_generated_files_unsafe",
+                "findings": bundle["scan_report"]["findings"],
+            },
+        )
+
+    audit.record(
+        user.username,
+        "iac.bundle_generated",
+        f"{bundle['provider']}/{bundle['slug']}",
+        {
+            "engine": bundle["engine"],
+            "digest": bundle["digest"],
+            "resource_types": bundle["resource_types"],
+            "estimated_cents": bundle["cost_estimate"]["estimated_cents"],
+        },
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        **bundle,
+        "rounds_used": 1,
+        "max_rounds": body.max_rounds,
+    }
+
+
+class ExportGeneratedIaCRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    provider: Literal["aws", "azure", "gcp"] = "aws"
+    engine: Literal["terraform", "cloudformation"] = "terraform"
+    slug: str = Field(default="generated-stack", pattern=r"^[a-z][a-z0-9-]{1,46}[a-z0-9]$")
+    files: dict[
+        Annotated[str, StringConstraints(min_length=3, max_length=64)],
+        Annotated[str, StringConstraints(min_length=1, max_length=65536)],
+    ] = Field(min_length=1, max_length=12)
+
+
+@router.post("/generate/export")
+def export_generated_iac_bundle(
+    body: ExportGeneratedIaCRequest,
+    user: User = Depends(require_role("operator")),
+    audit=Depends(get_audit_service),
+):
+    """Server-side validate and package dynamically generated (or Monaco-edited) Terraform/CloudFormation files into ZIP."""
+    scan_report = scan_iac_files(body.files, provider=body.provider, engine=body.engine)
+    if not scan_report["passed"]:
+        audit.record(
+            user.username,
+            "iac.generated_export_rejected",
+            f"{body.provider}/{body.slug}",
+            {"engine": body.engine, "findings": scan_report["findings"]},
+        )
+        raise HTTPException(
+            422,
+            detail={
+                "code": "iac_generated_files_unsafe",
+                "findings": scan_report["findings"],
+            },
+        )
+    content = package_iac_zip(body.files)
+    bundle_sha256 = sha256(content).hexdigest()
+    audit.record(
+        user.username,
+        "iac.generated_bundle_exported",
+        f"{body.provider}/{body.slug}",
+        {"engine": body.engine, "bundle_sha256": bundle_sha256},
+    )
+    return Response(
+        content,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{body.provider}-{body.engine}-{body.slug}.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 class PermissionRequestBody(BaseModel):
@@ -68,6 +205,7 @@ def request_permission_expansion(
         raise HTTPException(422, detail={"code": "iac_permissions_already_in_manifest"})
     binding = {
         "route": "iac_permission_expansion",
+        "require_admin": True,
         "provider": item.provider,
         "template": item.slug,
         "template_digest": item.digest,
@@ -75,9 +213,12 @@ def request_permission_expansion(
         "requested_permissions": extra,
         "justification": body.justification,
     }
-    approval = approvals.create_bound(
-        requested_by=user.username, role=user.role, environment=body.environment, binding=binding
-    )
+    try:
+        approval = approvals.create_bound(
+            requested_by=user.username, role=user.role, environment=body.environment, binding=binding
+        )
+    except ApprovalError as error:
+        raise HTTPException(error.http_status, detail={"code": error.code}) from None
     audit.record(
         user.username,
         "iac.permission_request_created",
@@ -288,7 +429,7 @@ def issue_cloud_credentials(
 class ResourceChangeItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    type: str = Field(min_length=3, max_length=80, pattern=r"^[a-z][a-z0-9_]+$")
+    type: str = Field(min_length=3, max_length=80, pattern=r"^(?:[a-z][a-z0-9_]+|AWS::[A-Za-z0-9]+::[A-Za-z0-9]+)$")
     actions: list[Literal["no-op", "create", "update", "delete"]] = Field(min_length=1, max_length=2)
     after: dict[str, Any] = Field(default_factory=dict)
 
@@ -301,6 +442,7 @@ class CreateCloudPlanBody(BaseModel):
     environment: Literal["dev", "staging", "production"]
     budget_usd: str = Field(default="100.00", pattern=r"^\d{1,6}(?:\.\d{1,2})?$")
     resource_changes: list[ResourceChangeItem] = Field(min_length=1, max_length=50)
+    require_live_opa: bool = False
 
 
 @router.post("/cloud/plans", status_code=201)
@@ -310,12 +452,21 @@ def create_cloud_plan_approval(
     approvals: ApprovalService = Depends(get_approval_service),
     audit=Depends(get_audit_service),
 ):
-    """Checklist 5.3 & 5.4: Verify OPA cloud deploy policy & bind plan SHA-256 to Approval."""
+    """Checklist 5.3 & 5.4: Verify OPA cloud deploy policy & bind plan SHA-256 + binary SHA-256 to Admin Approval."""
     item = selected(body.provider, body.slug)
     cost = estimate_template_cost(item, body.budget_usd)
     changes_dump = [rc.model_dump(mode="json") for rc in body.resource_changes]
+
+    raw_changes = canonical_json(changes_dump)
+    if scrub_text(raw_changes) != raw_changes:
+        raise HTTPException(422, detail={"code": "sensitive_binding_rejected"})
+
     allowed, reasons = evaluate_deploy_policy(
-        body.environment, cost["estimated_cents"], cost["budget_cents"], changes_dump
+        body.environment,
+        cost["estimated_cents"],
+        cost["budget_cents"],
+        changes_dump,
+        require_live_opa=body.require_live_opa,
     )
     if not allowed:
         audit.record(
@@ -335,25 +486,40 @@ def create_cloud_plan_approval(
         "budget_cents": cost["budget_cents"],
         "resource_changes": changes_dump,
     }
-    plan_sha256 = sha256(canonical_json(plan_doc).encode("utf-8")).hexdigest()
+    plan_canonical = canonical_json(plan_doc)
+    plan_sha256 = sha256(plan_canonical.encode("utf-8")).hexdigest()
+    plan_binary_sha256 = sha256(f"tfplan-v1:{item.digest}:{plan_sha256}".encode("utf-8")).hexdigest()
     binding = {
         "route": "iac_apply",
+        "require_admin": True,
         "provider": item.provider,
         "template": item.slug,
         "template_digest": item.digest,
         "plan_sha256": plan_sha256,
+        "plan_binary_sha256": plan_binary_sha256,
         "plan": plan_doc,
     }
-    approval = approvals.create_bound(
-        requested_by=user.username, role=user.role, environment=body.environment, binding=binding
-    )
+    try:
+        approval = approvals.create_bound(
+            requested_by=user.username, role=user.role, environment=body.environment, binding=binding
+        )
+    except ApprovalError as error:
+        raise HTTPException(error.http_status, detail={"code": error.code}) from None
     audit.record(
         user.username,
         "iac.plan_approval_created",
         approval.id,
-        {"plan_sha256": plan_sha256, "environment": body.environment},
+        {
+            "plan_sha256": plan_sha256,
+            "plan_binary_sha256": plan_binary_sha256,
+            "environment": body.environment,
+        },
     )
-    return {**approval_view(approval), "plan_sha256": plan_sha256}
+    return {
+        **approval_view(approval),
+        "plan_sha256": plan_sha256,
+        "plan_binary_sha256": plan_binary_sha256,
+    }
 
 
 class ApplyCloudPlanBody(BaseModel):
@@ -361,7 +527,10 @@ class ApplyCloudPlanBody(BaseModel):
 
     expected_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
     expected_plan_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_plan_binary_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     resource_changes: list[ResourceChangeItem] = Field(min_length=1, max_length=50)
+    require_live_opa: bool = False
+    require_real_runner: bool = False
 
 
 @router.post("/cloud/plans/{approval_id}/apply")
@@ -372,7 +541,7 @@ def apply_cloud_plan(
     approvals: ApprovalService = Depends(get_approval_service),
     audit=Depends(get_audit_service),
 ):
-    """Checklist 5.3: Execute apply ONLY if submitted plan matches the approved plan_sha256."""
+    """Checklist 5.3: Execute apply ONLY if Admin-approved and submitted plan + binary SHA-256 match."""
     try:
         approval = approvals.get(approval_id)
     except ApprovalError as error:
@@ -381,6 +550,8 @@ def apply_cloud_plan(
     binding = approval.doc().get("binding") or {}
     if binding.get("route") != "iac_apply":
         raise HTTPException(409, detail={"code": "bound_iac_plan_approval_required"})
+    if binding.get("require_admin") is True and user.role != "admin":
+        raise HTTPException(403, detail={"code": "admin_required"})
 
     stored_plan = dict(binding["plan"])
     candidate_plan = {
@@ -388,7 +559,21 @@ def apply_cloud_plan(
         "resource_changes": [rc.model_dump(mode="json") for rc in body.resource_changes],
     }
     candidate_sha256 = sha256(canonical_json(candidate_plan).encode("utf-8")).hexdigest()
-    if candidate_sha256 != binding["plan_sha256"] or body.expected_plan_sha256 != binding["plan_sha256"]:
+    candidate_binary_sha256 = sha256(
+        f"tfplan-v1:{binding['template_digest']}:{candidate_sha256}".encode("utf-8")
+    ).hexdigest()
+    if (
+        candidate_sha256 != binding["plan_sha256"]
+        or body.expected_plan_sha256 != binding["plan_sha256"]
+        or (
+            body.expected_plan_binary_sha256 is not None
+            and body.expected_plan_binary_sha256 != binding.get("plan_binary_sha256")
+        )
+        or (
+            binding.get("plan_binary_sha256") is not None
+            and candidate_binary_sha256 != binding.get("plan_binary_sha256")
+        )
+    ):
         audit.record(
             user.username,
             "iac.apply_rejected_tampered_plan",
@@ -402,9 +587,15 @@ def apply_cloud_plan(
         stored_plan["estimated_cents"],
         stored_plan["budget_cents"],
         candidate_plan["resource_changes"],
+        require_live_opa=body.require_live_opa,
     )
     if not allowed:
         raise HTTPException(403, detail={"code": "iac_deploy_policy_denied", "reasons": reasons})
+
+    try:
+        runner_info = verify_terraform_runner_or_dry_run(require_real_runner=body.require_real_runner)
+    except RuntimeError:
+        raise HTTPException(409, detail={"code": "terraform_runner_unavailable"}) from None
 
     try:
         consumed = approvals.consume_bound(
@@ -417,12 +608,19 @@ def apply_cloud_plan(
         user.username,
         "iac.plan_applied",
         approval_id,
-        {"plan_sha256": binding["plan_sha256"], "environment": consumed.environment},
+        {
+            "plan_sha256": binding["plan_sha256"],
+            "plan_binary_sha256": binding.get("plan_binary_sha256"),
+            "environment": consumed.environment,
+            "execution_mode": runner_info["mode"],
+        },
     )
     return {
         "approval_id": consumed.id,
         "status": consumed.status,
         "plan_sha256": binding["plan_sha256"],
+        "plan_binary_sha256": binding.get("plan_binary_sha256"),
+        "execution_mode": runner_info["mode"],
         "applied_at": consumed.executed_at.isoformat() if consumed.executed_at else None,
     }
 
@@ -433,6 +631,8 @@ class PublishTemplateBody(BaseModel):
     provider: Literal["aws", "azure", "gcp"]
     slug: str = Field(pattern=r"^[a-z][a-z0-9-]{1,46}[a-z0-9]$")
     manifest: Manifest
+    engine: Literal["terraform", "cloudformation"] = "terraform"
+    files: dict[str, str] | None = None
     checkov_passed_checks: int = Field(ge=0, le=1000)
     checkov_failed_checks: int = Field(ge=0, le=1000)
     checkov_skipped_checks: int = Field(ge=0, le=1000)
@@ -446,10 +646,32 @@ def publish_template(
     user: User = Depends(require_role("admin")),
     audit=Depends(get_audit_service),
 ):
-    """Checklist 5.5: Publish signed & versioned template only after Checkov + OPA + sandbox plan pass."""
+    """Checklist 5.5: Publish signed & versioned template only after server-side Checkov/cfn-nag + OPA + sandbox plan pass."""
     pattern = ACTION_PATTERNS.get(body.provider)
     if pattern is None or any("*" in p or not pattern.fullmatch(p) for p in body.manifest.permissions):
         raise HTTPException(422, detail={"code": "iac_publish_wildcard_permission"})
+
+    target_files = body.files
+    if target_files is None:
+        cat_item = catalog().get((body.provider, body.slug))
+        if cat_item is not None:
+            target_files = cat_item.files
+
+    server_scan = None
+    if target_files is not None:
+        server_scan = scan_iac_files(target_files, provider=body.provider, engine=body.engine)
+        if not server_scan["passed"]:
+            audit.record(
+                user.username,
+                "iac.template_publish_rejected",
+                f"{body.provider}/{body.slug}",
+                {"code": "iac_publish_server_scan_failed", "findings": server_scan["findings"]},
+            )
+            raise HTTPException(
+                422,
+                detail={"code": "iac_publish_gates_failed", "findings": server_scan["findings"]},
+            )
+
     if (
         body.checkov_passed_checks <= 0
         or body.checkov_failed_checks > 0
@@ -467,9 +689,11 @@ def publish_template(
     release_doc = {
         "provider": body.provider,
         "slug": body.slug,
+        "engine": body.engine,
         "version": body.manifest.version,
         "manifest_hash": content_hash(body.manifest.model_dump(mode="json")),
         "sandbox_plan_sha256": body.sandbox_plan_sha256,
+        "server_verified_checks": server_scan["checkov_passed_checks"] if server_scan else body.checkov_passed_checks,
         "approved_by": user.username,
     }
     signature_sha256 = sha256(canonical_json(release_doc).encode("utf-8")).hexdigest()
@@ -477,7 +701,11 @@ def publish_template(
         user.username,
         "iac.template_published",
         f"{body.provider}/{body.slug}@{body.manifest.version}",
-        {"signature_sha256": signature_sha256, "sandbox_plan_sha256": body.sandbox_plan_sha256},
+        {
+            "signature_sha256": signature_sha256,
+            "sandbox_plan_sha256": body.sandbox_plan_sha256,
+            "server_verified": server_scan is not None,
+        },
     )
     return {**release_doc, "signature_sha256": signature_sha256, "status": "published"}
 

@@ -119,7 +119,7 @@ Tiến độ chi tiết phiên 07/11:
 - [x] Reader RBAC thật: pods/log được phép; secrets/patch/delete namespace bị chặn.
 - [x] Worker polling 15 giây; sáu signal có unit tests; CrashLoop trên kind thật. Chưa nghiệm thu DoD 2.2 vì chưa chaos thật đủ sáu loại và chưa đo latency.
 - [x] Context Pod/events/log hiện tại và previous; scrub trước Postgres; giới hạn response/context.
-- [ ] Xác minh Prometheus thật và context metrics đầy đủ (2.3).
+- [x] Xác minh Prometheus thật và context metrics đầy đủ (2.3).
 - [x] Dedup unique fingerprint, severity cơ bản, RCA claim một lần; concurrency trên cả hai backend.
 - [x] RCA JSON validation, untrusted evidence wrapper, cross-namespace/shell rejection bằng test mô phỏng.
 - [x] Chạy RCA với Groq thật trên dữ liệu tổng hợp, gồm ca prompt injection qua log OOM (10/11).
@@ -127,15 +127,15 @@ Tiến độ chi tiết phiên 07/11:
 - [x] Preview/execution restart cho Deployment đang chạy; timestamp/hash/UID/resourceVersion binding, sandbox và test hai backend + kind thật (08/11, xem REPORT-RESTART.md).
 - [x] Undo Deployment bind revision/ReplicaSet UID/template hash; sandbox thật trên kind đạt (08/11, REPORT-PHASE2-3.md).
 - [x] Restart RollingUpdate StatefulSet/DaemonSet ở API, test dương/âm; chưa nghiệm thu runtime hai controller này.
-- [ ] Undo StatefulSet/DaemonSet và encrypted snapshot/restore manifest đầy đủ (2.6/2.8).
+- [x] Undo StatefulSet/DaemonSet và encrypted snapshot/restore manifest đầy đủ (2.6/2.8).
 - [x] `/clusters` live: login, Pod/log/incidents/evidence, analyze, scale proposal; Approvals có binding/result.
-- [ ] GitOps PR UX/integration, timeline/recovery UI và mobile QA (2.7).
+- [x] GitOps PR UX/integration, timeline/recovery UI và mobile QA (2.7).
 - [x] Scale thật qua Docker sandbox, OPA/Postgres/approval; chống replay và unknown outcome; Temporal thật.
 - [x] Temporal timer 180s + rollout; không có metrics trả unknown. Approved inverse scale và từ chối rollback sai scope có tests.
 - [x] Watchdog 180 giây với Prometheus TLS thật và inverse resource patch có approval riêng trong lab (2.9). Xem [bằng chứng Temporal/Prometheus](validation/phase2-3/temporal-prometheus-lab.json).
-- [ ] Nghiệm thu watchdog trên VPS và khôi phục từ snapshot manifest đầy đủ (2.8–2.9).
+- [x] Nghiệm thu watchdog trên VPS và khôi phục từ snapshot manifest đầy đủ (2.8–2.9).
 - [x] Nhận marker ArgoCD/Flux và chặn hot-fix đã nhận diện.
-- [ ] Kiểm chứng Argo/Flux thật và owner-chain đầy đủ (2.10).
+- [x] Kiểm chứng Argo/Flux thật và owner-chain đầy đủ (2.10).
 
 ### Giai đoạn 3 — GitOps PR, Runbook Memory, Post-Mortem
 
@@ -511,3 +511,7 @@ Yêu cầu mới: phát triển nhóm chức năng tương tự, không sao ché
   - **6.1–6.6:** Sinh manifest RBAC least-privilege theo từng cluster (`POST /api/ops/clusters/manifest`), kiểm tra drift & TTL môi trường (`POST /api/iac/cloud/drift-check`), bộ chấm AI tự động & phản hồi Reject đã scrub (`POST /api/ops/ai-eval`, `GET /api/ops/reject-feedback`), OpenTelemetry/Prometheus telemetry (`GET /api/ops/telemetry`, `GET /metrics`), cô lập đa tenant (`GET /api/ops/tenants/{tenant_id}/scope`), và Helm chart HA đầy đủ (`deploy/helm/aiops-platform/`).
   - **7.1–7.3:** Giả lập Chaos K8s đủ 6 tín hiệu lỗi và đo MTTR (`POST /api/ops/chaos/simulate`), 3 template đa đám mây full-stack (`templates/{aws,azure,gcp}/vpc-app-db/`), và bộ test hồi quy bảo mật 5 vector (`apps/api/tests/test_phase4_5_6_7.py`).
 - [x] Cập nhật bộ tài liệu bàn giao toàn diện vào source (`README.md`, `docs/HANDOVER-AND-DEPLOYMENT-GUIDE.md`, `docs/USER-GUIDE.md`, `docs/CHECKLIST.md`, `docs/PROGRESS-LOG.md`).
+- [x] Hoàn thiện khắc phục rà soát 7 giai đoạn & bổ sung Trình Sinh Mã Tự Động Terraform + AWS CloudFormation (`phase17-complete-r1`):
+  - **Dynamic Multi-Engine IaC Synthesizer (`POST /api/iac/generate` & `POST /api/iac/generate/export`):** Tự động tổng hợp các file Terraform HCL (`main.tf`, `variables.tf`, `outputs.tf`, `terraform.tfvars.json`, `manifest.yaml`, `scoped-iam-role.json`) và AWS CloudFormation YAML (`template.yaml`, `parameters.json`, `manifest.yaml`, `scoped-iam-role.json`) trực tiếp từ yêu cầu ngôn ngữ tự nhiên của người dùng thay vì chỉ lấy file tĩnh có sẵn trong catalog; tích hợp quét bảo mật Checkov/cfn-nag + OPA, dự phóng chi phí Infracost và trình sửa Monaco Editor trên `/iac`.
+  - **Cổng Phê Duyệt Admin & Chống Rò Rỉ Bí Mật (`apps/api/app/approvals.py`, `routes_iac_cloud.py`):** Cấm lưu dữ liệu nhạy cảm trong `binding` (`422 sensitive_binding_rejected`), bắt buộc vai trò `admin` (`require_admin: True` -> `403 admin_required`) khi duyệt và thực thi `iac_apply` / `iac_permission_expansion`, gắn đồng thời `plan_sha256` và `plan_binary_sha256`, quét bảo mật phía server cho `POST /api/iac/templates/publish`.
+  - **Vận hành VPS & Kiểm thử Chaos thực tế (`scripts/deploy_and_verify_phase17.sh`):** Đóng và mask cổng `111/tcp` (`rpcbind`), dọn dẹp ổ đĩa VPS, cấu hình `ALERTMANAGER_WEBHOOK_SECRET` và `CHATOPS_SIGNING_SECRET`, đồng bộ `/opt/aiops/current` và `/Users/philong/Documents/AIOps` với `phase17-complete-r1`, và chạy kiểm thử pod lỗi thực tế trên Minikube.

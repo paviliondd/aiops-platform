@@ -258,6 +258,10 @@ class ApprovalService:
 
         doc = {"environment": env, "actions": norm}
         if binding is not None:
+            raw_binding = canonical_json(binding)
+            if scrub_text(raw_binding) != raw_binding:
+                self.audit.record(requested_by, "approval.create_rejected_sensitive", "", {"environment": env})
+                raise ApprovalError("sensitive_binding_rejected", "Binding chua du lieu nhay cam", 422)
             doc["binding"] = binding
         now = self._now()
         approval = Approval(
@@ -284,6 +288,10 @@ class ApprovalService:
         env = environment.lower()
         if env not in ("dev", "staging", "production"):
             raise ApprovalError("invalid_environment", "Environment khong hop le", 422)
+        raw_binding = canonical_json(binding)
+        if scrub_text(raw_binding) != raw_binding:
+            self.audit.record(requested_by, "approval.create_rejected_sensitive", "", {"environment": env, "route": binding.get("route")})
+            raise ApprovalError("sensitive_binding_rejected", "Binding chua du lieu nhay cam", 422)
         doc = {"environment": env, "actions": [], "binding": binding}
         now = self._now()
         approval = Approval(
@@ -327,6 +335,9 @@ class ApprovalService:
             if user == a.requested_by:
                 self._deny_audit(user, "approval.approve_denied", a, "self_approval_forbidden")
                 raise ApprovalError("self_approval_forbidden", "Nguoi yeu cau khong duoc tu duyet", 403)
+            if (a.doc().get("binding") or {}).get("require_admin") is True and role != "admin":
+                self._deny_audit(user, "approval.approve_denied", a, "admin_required")
+                raise ApprovalError("admin_required", "Thao tac nay bat buoc Admin duyet", 403)
             if any(v.approver == user for v in a.votes):
                 raise ApprovalError("already_voted", "Ban da bo phieu cho phe duyet nay", 409)
             # Chong sua noi dung giua luc duyet: hash phai con khop
@@ -381,6 +392,9 @@ class ApprovalService:
             self._require_open(a, now, expect=APPROVED)
 
             doc = a.doc()
+            if (doc.get("binding") or {}).get("require_admin") is True and role != "admin":
+                self._deny_audit(user, "approval.execute_denied", a, "admin_required")
+                raise ApprovalError("admin_required", "Thao tac nay bat buoc Admin thuc thi", 403)
             recomputed = content_hash(doc)
             if recomputed != a.action_hash or (expected_hash is not None and expected_hash != a.action_hash):
                 self._deny_audit(user, "approval.execute_denied", a, "hash_mismatch")
@@ -415,6 +429,9 @@ class ApprovalService:
                 raise ApprovalError("already_executed", "Phe duyet nay da duoc thuc thi", 409)
             self._require_open(a, now, expect=APPROVED)
             doc = a.doc()
+            if (doc.get("binding") or {}).get("require_admin") is True and role != "admin":
+                self._deny_audit(user, "approval.execute_denied", a, "admin_required")
+                raise ApprovalError("admin_required", "Thao tac nay bat buoc Admin thuc thi", 403)
             recomputed = content_hash(doc)
             if recomputed != a.action_hash or expected_hash != a.action_hash:
                 self._deny_audit(user, "approval.execute_denied", a, "hash_mismatch")

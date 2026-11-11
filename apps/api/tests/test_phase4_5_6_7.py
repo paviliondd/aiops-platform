@@ -372,7 +372,7 @@ def test_5_1_to_5_5_ephemeral_creds_plan_approve_apply_tamper_and_publish():
     approver = bearer(make_token(["approver"], sub="ap-1"))
     admin = bearer(make_token(["admin"], sub="adm-1"))
 
-    # 5.3 Create plan & bind SHA256 approval
+    # 5.3 Create plan & bind SHA256 + binary SHA256 approval
     changes = [
         {"type": "aws_vpc", "actions": ["create"], "after": {"cidr_block": "10.40.0.0/16"}},
         {"type": "aws_instance", "actions": ["create"], "after": {"associate_public_ip_address": False}},
@@ -391,9 +391,16 @@ def test_5_1_to_5_5_ephemeral_creds_plan_approve_apply_tamper_and_publish():
     approval_id = plan_data["id"]
     action_hash = plan_data["action_hash"]
     plan_sha256 = plan_data["plan_sha256"]
+    plan_binary_sha256 = plan_data["plan_binary_sha256"]
 
-    # Approve the plan as a distinct approver
-    approvals.approve(approval_id, user="ap-1", role="approver")
+    # Principle P1: Non-admin approver is forbidden from approving a cloud plan (403 admin_required)
+    from app.approvals import ApprovalError
+    with pytest.raises(ApprovalError) as exc_info:
+        approvals.approve(approval_id, user="ap-1", role="approver")
+    assert exc_info.value.code == "admin_required"
+
+    # Admin approves the plan
+    approvals.approve(approval_id, user="adm-1", role="admin")
 
     # 5.1 Issue short-lived ephemeral credentials bound to the approved plan
     cred_res = client.post(
@@ -418,23 +425,38 @@ def test_5_1_to_5_5_ephemeral_creds_plan_approve_apply_tamper_and_publish():
     assert cred_res.json()["ttl_seconds"] == 600
     assert cred_res.json()["role_name"] == "aiops-team-a-dev-core-app-aws-vpc-app-db"
 
-    # 5.3 Negative: Tampering with plan after approval is strictly blocked (409)
-    tampered_res = client.post(
+    # Principle P1: Non-admin approver is blocked from executing /apply (403 admin_required)
+    non_admin_apply = client.post(
         f"/api/iac/cloud/plans/{approval_id}/apply",
         headers=approver,
+        json={"expected_hash": action_hash, "expected_plan_sha256": plan_sha256, "resource_changes": changes},
+    )
+    assert non_admin_apply.status_code == 403
+    assert non_admin_apply.json()["detail"]["code"] == "admin_required"
+
+    # 5.3 Negative: Tampering with plan or binary plan SHA256 after approval is strictly blocked (409)
+    tampered_res = client.post(
+        f"/api/iac/cloud/plans/{approval_id}/apply",
+        headers=admin,
         json={"expected_hash": action_hash, "expected_plan_sha256": "f" * 64, "resource_changes": changes},
     )
     assert tampered_res.status_code == 409
     assert tampered_res.json()["detail"]["code"] == "iac_plan_tampered"
 
-    # 5.3 Positive: Apply with exact plan_sha256 succeeds and consumes approval one-time
+    # 5.3 Positive: Admin apply with exact plan_sha256 + plan_binary_sha256 succeeds and consumes approval one-time
     apply_res = client.post(
         f"/api/iac/cloud/plans/{approval_id}/apply",
-        headers=approver,
-        json={"expected_hash": action_hash, "expected_plan_sha256": plan_sha256, "resource_changes": changes},
+        headers=admin,
+        json={
+            "expected_hash": action_hash,
+            "expected_plan_sha256": plan_sha256,
+            "expected_plan_binary_sha256": plan_binary_sha256,
+            "resource_changes": changes,
+        },
     )
     assert apply_res.status_code == 200
     assert apply_res.json()["status"] == "executed"
+    assert apply_res.json()["plan_binary_sha256"] == plan_binary_sha256
 
     # 5.4 OPA deploy policy blocks destroy in production, over-budget, and public resources
     allowed, reasons = evaluate_deploy_policy(
@@ -446,8 +468,26 @@ def test_5_1_to_5_5_ephemeral_creds_plan_approve_apply_tamper_and_publish():
     assert allowed is False
     assert "production_destroy_forbidden" in reasons
 
-    # 5.5 Publish signed template
+    # 5.5 Publish signed template (server-side verified) and reject unsafe files even if client lies
     tpl = catalog()["aws", "vpc-app-db"]
+    bad_pub = client.post(
+        "/api/iac/templates/publish",
+        headers=admin,
+        json={
+            "provider": "aws",
+            "slug": "vpc-app-db",
+            "manifest": tpl.manifest.model_dump(mode="json"),
+            "files": {"main.tf": 'resource "aws_db_instance" "x" {\n  publicly_accessible = true\n}\n'},
+            "checkov_passed_checks": 18,
+            "checkov_failed_checks": 0,
+            "checkov_skipped_checks": 0,
+            "opa_plan_allowed": True,
+            "sandbox_plan_sha256": plan_sha256,
+        },
+    )
+    assert bad_pub.status_code == 422
+    assert bad_pub.json()["detail"]["code"] == "iac_publish_gates_failed"
+
     pub_res = client.post(
         "/api/iac/templates/publish",
         headers=admin,
@@ -464,6 +504,126 @@ def test_5_1_to_5_5_ephemeral_creds_plan_approve_apply_tamper_and_publish():
     )
     assert pub_res.status_code == 201
     assert pub_res.json()["status"] == "published"
+
+
+def test_dynamic_terraform_and_cloudformation_generator_and_export():
+    import io
+    from zipfile import ZipFile
+
+    audit = AuditService(InMemoryAuditStore())
+    approvals = _make_approval_service(audit)
+    app.dependency_overrides[get_approval_service] = lambda: approvals
+    app.dependency_overrides[get_audit_service] = lambda: audit
+
+    client = TestClient(app)
+    operator = bearer(make_token(["operator"], sub="op-1"))
+
+    # 1. Dynamically generate Terraform HCL stack from requirement
+    tf_gen = client.post(
+        "/api/iac/generate",
+        headers=operator,
+        json={
+            "request": "Tạo stack tên payment-prod CIDR 10.60.0.0/16 tại ap-southeast-1 gồm VPC riêng, EC2 t3.medium, RDS PostgreSQL Multi-AZ và S3 bucket lưu trữ",
+            "provider": "aws",
+            "engine": "terraform",
+        },
+    )
+    assert tf_gen.status_code == 200
+    tf_data = tf_gen.json()
+    assert tf_data["engine"] == "terraform"
+    assert tf_data["slug"] == "payment-prod"
+    assert tf_data["parameters"]["cidr"] == "10.60.0.0/16"
+    assert "aws_instance" in tf_data["resource_types"]
+    assert "aws_db_instance" in tf_data["resource_types"]
+    assert "aws_s3_bucket" in tf_data["resource_types"]
+    assert set(tf_data["files"].keys()) == {
+        "main.tf",
+        "variables.tf",
+        "outputs.tf",
+        "terraform.tfvars.json",
+        "manifest.yaml",
+        "scoped-iam-role.json",
+    }
+    assert tf_data["scan_report"]["passed"] is True
+
+    # Export generated Terraform bundle to ZIP
+    tf_zip_res = client.post(
+        "/api/iac/generate/export",
+        headers=operator,
+        json={
+            "provider": "aws",
+            "engine": "terraform",
+            "slug": tf_data["slug"],
+            "files": tf_data["files"],
+        },
+    )
+    assert tf_zip_res.status_code == 200
+    with ZipFile(io.BytesIO(tf_zip_res.content)) as zf:
+        assert "main.tf" in zf.namelist()
+        assert "scoped-iam-role.json" in zf.namelist()
+
+    # 2. Dynamically generate AWS CloudFormation YAML stack from requirement
+    cfn_gen = client.post(
+        "/api/iac/generate",
+        headers=operator,
+        json={
+            "request": "Triển khai stack tên billing-cfn CIDR 10.70.0.0/16 tại ap-southeast-1 gồm VPC riêng, EC2 t3.small, RDS PostgreSQL Multi-AZ mã hóa, S3 bucket và ALB nội bộ",
+            "provider": "aws",
+            "engine": "cloudformation",
+        },
+    )
+    assert cfn_gen.status_code == 200
+    cfn_data = cfn_gen.json()
+    assert cfn_data["engine"] == "cloudformation"
+    assert cfn_data["slug"] == "billing-cfn"
+    assert "AWS::EC2::VPC" in cfn_data["resource_types"]
+    assert "AWS::EC2::Instance" in cfn_data["resource_types"]
+    assert "AWS::RDS::DBInstance" in cfn_data["resource_types"]
+    assert "AWS::S3::Bucket" in cfn_data["resource_types"]
+    assert "AWS::ElasticLoadBalancingV2::LoadBalancer" in cfn_data["resource_types"]
+    assert set(cfn_data["files"].keys()) == {
+        "template.yaml",
+        "parameters.json",
+        "manifest.yaml",
+        "scoped-iam-role.json",
+    }
+    assert 'AWSTemplateFormatVersion: "2010-09-09"' in cfn_data["files"]["template.yaml"]
+    assert "cloudformation:CreateStack" in cfn_data["permissions"]
+    assert cfn_data["scan_report"]["passed"] is True
+
+    # Export generated CloudFormation bundle to ZIP
+    cfn_zip_res = client.post(
+        "/api/iac/generate/export",
+        headers=operator,
+        json={
+            "provider": "aws",
+            "engine": "cloudformation",
+            "slug": cfn_data["slug"],
+            "files": cfn_data["files"],
+        },
+    )
+    assert cfn_zip_res.status_code == 200
+    with ZipFile(io.BytesIO(cfn_zip_res.content)) as zf:
+        assert "template.yaml" in zf.namelist()
+        assert "parameters.json" in zf.namelist()
+
+    # 3. Negative: Tampering with CloudFormation file to expose RDS publicly or add cfn_nag skip is rejected (422)
+    tampered_cfn = dict(cfn_data["files"])
+    tampered_cfn["template.yaml"] = tampered_cfn["template.yaml"].replace(
+        "PubliclyAccessible: false", "PubliclyAccessible: true"
+    )
+    bad_cfn_export = client.post(
+        "/api/iac/generate/export",
+        headers=operator,
+        json={
+            "provider": "aws",
+            "engine": "cloudformation",
+            "slug": cfn_data["slug"],
+            "files": tampered_cfn,
+        },
+    )
+    assert bad_cfn_export.status_code == 422
+    assert bad_cfn_export.json()["detail"]["code"] == "iac_generated_files_unsafe"
 
 
 def test_6_1_to_6_6_and_7_1_to_7_3_ops_chaos_multicloud_and_security_suite():
@@ -565,3 +725,24 @@ def test_6_1_to_6_6_and_7_1_to_7_3_ops_chaos_multicloud_and_security_suite():
     assert bypass_res.status_code == 404
     scrubbed = scrub_text("Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.sig")
     assert "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" not in scrubbed
+
+    # Reject sensitive secret in cloud plan resource_changes / approval binding (422 sensitive_binding_rejected)
+    secret_plan = client.post(
+        "/api/iac/cloud/plans",
+        headers=operator,
+        json={
+            "provider": "aws",
+            "slug": "vpc-app-db",
+            "environment": "dev",
+            "budget_usd": "500.00",
+            "resource_changes": [
+                {
+                    "type": "aws_db_instance",
+                    "actions": ["create"],
+                    "after": {"password": "super-secret-password-123"},
+                }
+            ],
+        },
+    )
+    assert secret_plan.status_code == 422
+    assert secret_plan.json()["detail"]["code"] == "sensitive_binding_rejected"
