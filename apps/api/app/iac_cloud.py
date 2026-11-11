@@ -412,7 +412,8 @@ def synthesize_iac_bundle(
       ResourceType: VPC
       TrafficType: ALL
       LogDestinationType: s3
-      LogDestination: !Sub "arn:aws:s3:::${{StackName}}-flow-logs""""
+      LogDestination: !Sub "arn:aws:s3:::${{StackName}}-flow-logs"
+"""
         ]
 
         cfn_outputs: list[str] = [
@@ -449,7 +450,8 @@ def synthesize_iac_bundle(
             VolumeType: gp3
       Tags:
         - Key: Name
-          Value: !Sub "${{StackName}}-app-node""""
+          Value: !Sub "${{StackName}}-app-node"
+"""
             )
             cfn_outputs.append(
                 """  AppInstanceId:
