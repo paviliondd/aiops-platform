@@ -240,7 +240,9 @@ def _extract_requirements(prompt: str, default_provider: str = "aws") -> dict[st
         except ValueError:
             cidr = "10.40.0.0/16"
 
-    name_match = re.search(r"(?:tên|name|stack|vpc|network)\s*[:=]?\s*([a-z][a-z0-9-]{2,28}[a-z0-9])\b", lower)
+    name_match = re.search(r"(?:tên|name)\s*[:=]?\s*([a-z][a-z0-9-]{2,28}[a-z0-9])\b", lower) or re.search(
+        r"(?:stack|vpc|network)\s*[:=]?\s*([a-z][a-z0-9-]{2,28}[a-z0-9])\b", lower
+    )
     reserved = {"trong", "rieng", "private", "cloud", "terraform", "cloudformation", "stack", "network", "ung", "dung"}
     if name_match and name_match.group(1) not in reserved:
         name = name_match.group(1)
@@ -576,9 +578,8 @@ Outputs:
             indent=2,
         ) + "\n"
 
+        slug = name[:46]
         manifest_obj = Manifest(
-            provider="aws",
-            slug=name[:46],
             title=f"CloudFormation Dynamic Stack ({name})",
             description=f"Tự động sinh CloudFormation YAML theo yêu cầu: {request_text.strip()[:140]}",
             version="1.0.0",
@@ -772,9 +773,8 @@ variable "region" {{
   description = "AWS deployment region"
 }}
 """
+        slug = name[:46]
         manifest_obj = Manifest(
-            provider="aws",
-            slug=name[:46],
             title=f"Terraform Dynamic AWS Stack ({name})",
             description=f"Tự động sinh Terraform HCL theo yêu cầu: {request_text.strip()[:140]}",
             version="1.0.0",
@@ -891,9 +891,8 @@ variable "resource_group" {{
   default = "{spec['resource_group']}"
 }}
 """
+        slug = name[:46]
         manifest_obj = Manifest(
-            provider="azure",
-            slug=name[:46],
             title=f"Terraform Dynamic Azure Stack ({name})",
             description=f"Tự động sinh Terraform Azure HCL theo yêu cầu: {request_text.strip()[:140]}",
             version="1.0.0",
@@ -1004,9 +1003,8 @@ variable "project" {{
   default = "{spec['project']}"
 }}
 """
+        slug = name[:46]
         manifest_obj = Manifest(
-            provider="gcp",
-            slug=name[:46],
             title=f"Terraform Dynamic GCP Stack ({name})",
             description=f"Tự động sinh Terraform GCP HCL theo yêu cầu: {request_text.strip()[:140]}",
             version="1.0.0",
@@ -1025,10 +1023,9 @@ variable "project" {{
     # Build a synthetic Template object to render its scoped least-privilege IAM role
     synthetic_template = Template(
         provider=provider,
-        slug=manifest_obj.slug,
+        slug=slug,
         manifest=manifest_obj,
         files=files,
-        digest=sha256(canonical_json(files).encode("utf-8")).hexdigest(),
     )
     scope_kwargs: dict[str, Any] = {
         "tenant": "aiops",
@@ -1049,12 +1046,12 @@ variable "project" {{
     files["scoped-iam-role.json"] = json.dumps(scoped_role["policy_document"], indent=2) + "\n"
     digest = sha256(canonical_json(files).encode("utf-8")).hexdigest()
     scan_report = scan_iac_files(files, provider=provider, engine=engine)
-    cost_estimate = estimate_resource_types_cost(provider, manifest_obj.slug, resource_types, budget_usd="500.00")
+    cost_estimate = estimate_resource_types_cost(provider, slug, resource_types, budget_usd="500.00")
 
     return {
         "engine": engine,
         "provider": provider,
-        "slug": manifest_obj.slug,
+        "slug": slug,
         "title": manifest_obj.title,
         "description": manifest_obj.description,
         "version": manifest_obj.version,

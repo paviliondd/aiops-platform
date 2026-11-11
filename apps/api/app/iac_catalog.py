@@ -53,7 +53,7 @@ class Manifest(BaseModel):
             validate_value(key, value)
         if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9.:/_]{2,127}", permission) for permission in self.permissions):
             raise ValueError("invalid or wildcard permission")
-        if any(not re.fullmatch(r"[a-z][a-z0-9_]{2,79}", resource) for resource in self.resource_types):
+        if any(not re.fullmatch(r"(?:[a-z][a-z0-9_]{2,79}|AWS::[A-Za-z0-9]+::[A-Za-z0-9]+)", resource) for resource in self.resource_types):
             raise ValueError("invalid resource type")
         return self
 

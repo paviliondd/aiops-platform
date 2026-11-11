@@ -19,11 +19,6 @@ echo "--- Disk before cleanup ---"
 df -h /
 journalctl --vacuum-size=100M 2>/dev/null || true
 apt-get clean 2>/dev/null || true
-# Remove dangling/old build cache and unused images on host
-docker builder prune -af 2>/dev/null || true
-for old_tag in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^aiops-(api|web):' | grep -v "$TAG" || true); do
-  docker rmi "$old_tag" 2>/dev/null || true
-done
 docker image prune -f 2>/dev/null || true
 echo "--- Disk after host cleanup ---"
 df -h /
@@ -34,7 +29,7 @@ docker run --rm -v "$REPO:/src" openpolicyagent/opa:0.70.0-static test /src/pack
 echo "=== [3/7] Build aiops-api:$TAG and Run Full Python Test Suite ==="
 docker build -t "aiops-api:$TAG" -f apps/api/Dockerfile .
 docker run --rm -v "$REPO:/src" -w /src "aiops-api:$TAG" \
-  pytest apps/api/tests/test_phase4_5_6_7.py apps/api/tests/test_approvals.py apps/api/tests/test_iac_catalog.py apps/api/tests/test_iac_roles.py -q
+  pytest -o cache_dir=/tmp/pytest_cache apps/api/tests/test_phase4_5_6_7.py apps/api/tests/test_approvals.py apps/api/tests/test_iac_catalog.py apps/api/tests/test_iac_roles.py -q
 
 echo "=== [4/7] Build aiops-web:$TAG (includes 22/22 Web Unit Tests + Next.js Production Build) ==="
 docker build \
@@ -48,43 +43,53 @@ ln -sfn /opt/aiops/shared "$REPO/.local"
 ln -sfn "$REPO" /opt/aiops/current
 ls -ld /opt/aiops/current "$REPO/.local"
 
-runuser -u k8s -- minikube -p minikube image load "aiops-api:$TAG"
-runuser -u k8s -- minikube -p minikube image load "aiops-web:$TAG"
+if ! runuser -u k8s -- minikube -p minikube image ls | grep -q "aiops-api:$TAG"; then
+  runuser -u k8s -- minikube -p minikube image load "aiops-api:$TAG"
+fi
+if ! runuser -u k8s -- minikube -p minikube image ls | grep -q "aiops-web:$TAG"; then
+  runuser -u k8s -- minikube -p minikube image load "aiops-web:$TAG"
+fi
 
 echo "=== [6/7] Configure Alertmanager & ChatOps Secrets + Roll Out $TAG on Minikube ==="
-# Generate or preserve webhook/signing secrets in aiops-api secret
-AM_SEC=$(runuser -u k8s -- kubectl --context minikube -n aiops get secret aiops-api -o jsonpath='{.data.ALERTMANAGER_WEBHOOK_SECRET}' 2>/dev/null || true)
+# Generate or preserve webhook/signing secrets in aiops-integrations secret
+AM_SEC=$(runuser -u k8s -- kubectl --context minikube -n aiops get secret aiops-integrations -o jsonpath='{.data.ALERTMANAGER_WEBHOOK_SECRET}' 2>/dev/null || true)
 if [ -z "$AM_SEC" ]; then
   NEW_AM=$(openssl rand -hex 24)
   NEW_CO=$(openssl rand -hex 24)
-  runuser -u k8s -- kubectl --context minikube -n aiops patch secret aiops-api \
-    --type merge -p "{\"stringData\":{\"ALERTMANAGER_WEBHOOK_SECRET\":\"$NEW_AM\",\"CHATOPS_SIGNING_SECRET\":\"$NEW_CO\"}}"
+  runuser -u k8s -- kubectl --context minikube -n aiops create secret generic aiops-integrations \
+    --from-literal="ALERTMANAGER_WEBHOOK_SECRET=$NEW_AM" \
+    --from-literal="CHATOPS_SIGNING_SECRET=$NEW_CO" \
+    --dry-run=client -o yaml | runuser -u k8s -- kubectl --context minikube -n aiops apply -f -
 fi
 
 # Ensure env vars are wired into deployment/aiops-api
 runuser -u k8s -- kubectl --context minikube -n aiops set env deployment/aiops-api \
-  --from=secret/aiops-api --keys=ALERTMANAGER_WEBHOOK_SECRET,CHATOPS_SIGNING_SECRET --overwrite=true
+  --from=secret/aiops-integrations --keys=ALERTMANAGER_WEBHOOK_SECRET,CHATOPS_SIGNING_SECRET --overwrite=true
 
-# Update OPA policies configmap in cluster soiac_plan.rego & iac_deploy.rego are live
-runuser -u k8s -- kubectl --context minikube -n aiops create configmap aiops-opa-policies \
-  --from-file=packages/policies --dry-run=client -o yaml | runuser -u k8s -- kubectl --context minikube -n aiops apply -f - || true
-runuser -u k8s -- kubectl --context minikube -n aiops rollout restart deployment/aiops-opa || true
+# Update OPA policies configmap in cluster (only runtime .rego files, no *_test.rego)
+runuser -u k8s -- kubectl --context minikube -n aiops create configmap aiops-policy \
+  --from-file=packages/policies/aiops.rego \
+  --from-file=packages/policies/iac_plan.rego \
+  --from-file=packages/policies/iac_deploy.rego \
+  --from-file=packages/policies/iac_role.rego \
+  --from-file=packages/policies/iac_budget.rego \
+  --from-file=packages/policies/iac_state.rego \
+  --dry-run=client -o yaml | runuser -u k8s -- kubectl --context minikube -n aiops apply -f -
+runuser -u k8s -- kubectl --context minikube -n aiops rollout restart deployment/aiops-opa
 
-runuser -u k8s -- kubectl --context minikube -n aiops set image \
-  deployment/aiops-api "api=aiops-api:$TAG" \
-  deployment/aiops-collector "collector=aiops-api:$TAG" \
-  deployment/aiops-web "web=aiops-web:$TAG"
+runuser -u k8s -- kubectl --context minikube -n aiops set image deployment/aiops-api "aiops-api=aiops-api:$TAG"
+runuser -u k8s -- kubectl --context minikube -n aiops set image deployment/aiops-collector "aiops-collector=aiops-api:$TAG"
+runuser -u k8s -- kubectl --context minikube -n aiops set image deployment/aiops-web "aiops-web=aiops-web:$TAG"
 
+runuser -u k8s -- kubectl --context minikube -n aiops rollout status deployment/aiops-opa --timeout=180s
 runuser -u k8s -- kubectl --context minikube -n aiops rollout status deployment/aiops-api --timeout=180s
 runuser -u k8s -- kubectl --context minikube -n aiops rollout status deployment/aiops-collector --timeout=180s
 runuser -u k8s -- kubectl --context minikube -n aiops rollout status deployment/aiops-web --timeout=180s
 
-# Prune old images inside minikube containerd/docker after rollout
-runuser -u k8s -- minikube -p minikube ssh -- "docker image prune -f" 2>/dev/null || true
-
 echo "=== [7/7] Live End-to-End Verification & Real Kubernetes Chaos Drill on Minikube ==="
 runuser -u k8s -- kubectl --context minikube -n aiops get deployments -o wide
-curl -fsS https://aiops.linuxunity.com/api/ready | head -c 300; echo ""
+curl -fsS http://192.168.49.2:31800/ready; echo ""
+curl -fsSI https://aiops.linuxunity.com/iac | head -n 5
 
 # Live Chaos Drill in aiops-demo namespace: create a real failing pod, verify K8s detects CrashLoopBackOff/Error, then clean up
 runuser -u k8s -- kubectl --context minikube get ns aiops-demo >/dev/null 2>&1 || runuser -u k8s -- kubectl --context minikube create ns aiops-demo
