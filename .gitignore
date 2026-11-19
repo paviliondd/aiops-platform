@@ -15,3 +15,15 @@
 aiops-platform.zip
 **/*.tsbuildinfo
 .DS_Store
+
+# Terraform runtime data and exported inputs may contain sensitive values.
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+
+# Browser sessions and local visual validation output
+.playwright-cli/
+output/

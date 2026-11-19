@@ -90,10 +90,26 @@ def verify_chain(entries: Iterable[AuditEntry]) -> VerifyResult:
     return VerifyResult(True, checked, prev if checked else None)
 
 
+@dataclass(frozen=True)
+class AuditFilter:
+    actor: str | None = None
+    action: str | None = None
+    since: str | None = None
+    until: str | None = None
+
+    def matches(self, entry: AuditEntry) -> bool:
+        return (
+            (self.actor is None or entry.actor == self.actor)
+            and (self.action is None or entry.action == self.action)
+            and (self.since is None or entry.ts >= self.since)
+            and (self.until is None or entry.ts < self.until)
+        )
+
+
 class AuditStore(Protocol):
     def append(self, ts: str, actor: str, action: str, target: str, details: str) -> AuditEntry: ...
 
-    def list(self, limit: int, before_seq: int | None = None) -> list[AuditEntry]: ...
+    def list(self, limit: int, before_seq: int | None = None, filters: AuditFilter = AuditFilter()) -> list[AuditEntry]: ...
 
     def iter_all(self) -> Iterator[AuditEntry]: ...
 
@@ -112,9 +128,9 @@ class InMemoryAuditStore:
             self._rows.append(e)
             return e
 
-    def list(self, limit: int, before_seq: int | None = None) -> list[AuditEntry]:
+    def list(self, limit: int, before_seq: int | None = None, filters: AuditFilter = AuditFilter()) -> list[AuditEntry]:
         with self._lock:
-            rows = [r for r in self._rows if before_seq is None or r.seq < before_seq]
+            rows = [r for r in self._rows if (before_seq is None or r.seq < before_seq) and filters.matches(r)]
         return list(reversed(rows))[:limit]
 
     def iter_all(self) -> Iterator[AuditEntry]:
@@ -148,16 +164,21 @@ class PostgresAuditStore:
             )
             return AuditEntry(seq, ts, actor, action, target, details, prev, h)
 
-    def list(self, limit: int, before_seq: int | None = None) -> list[AuditEntry]:
+    def list(self, limit: int, before_seq: int | None = None, filters: AuditFilter = AuditFilter()) -> list[AuditEntry]:
         db.ensure_schema(self.url)
+        predicates = (
+            ("seq < %s", before_seq), ("actor = %s", filters.actor),
+            ("action = %s", filters.action), ("ts >= %s", filters.since),
+            ("ts < %s", filters.until),
+        )
+        where = " AND ".join(sql for sql, value in predicates if value is not None)
+        args = [value for _, value in predicates if value is not None]
+        query = "SELECT * FROM audit_log"
+        if where:
+            query += " WHERE " + where
         with db.connect(self.url) as conn:
-            if before_seq is None:
-                cur = conn.execute("SELECT * FROM audit_log ORDER BY seq DESC LIMIT %s", (limit,))
-            else:
-                cur = conn.execute(
-                    "SELECT * FROM audit_log WHERE seq < %s ORDER BY seq DESC LIMIT %s", (before_seq, limit)
-                )
-            return [_row(r) for r in cur.fetchall()]
+            rows = conn.execute(query + " ORDER BY seq DESC LIMIT %s", (*args, limit)).fetchall()
+            return [_row(row) for row in rows]
 
     def iter_all(self) -> Iterator[AuditEntry]:
         db.ensure_schema(self.url)
@@ -190,8 +211,8 @@ class AuditService:
         clean = scrub_obj(details or {})
         return self.store.append(_utc_iso(self._clock()), actor, action, target, _canon(clean))
 
-    def list(self, limit: int = 50, before_seq: int | None = None) -> list[AuditEntry]:
-        return self.store.list(max(1, min(limit, 200)), before_seq)
+    def list(self, limit: int = 50, before_seq: int | None = None, filters: AuditFilter = AuditFilter()) -> list[AuditEntry]:
+        return self.store.list(max(1, min(limit, 200)), before_seq, filters)
 
     def verify(self) -> VerifyResult:
         return verify_chain(self.store.iter_all())

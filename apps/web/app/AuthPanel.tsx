@@ -6,29 +6,12 @@ import { apiFetch, getAccessToken, logout, startLogin } from "../lib/auth";
 type Me = { username: string; email: string | null; roles: string[]; role: string | null };
 type Result = { status: number; body: unknown } | null;
 
-const card = {
-  marginTop: 24,
-  padding: 20,
-  borderRadius: 12,
-  background: "#141b34",
-  border: "1px solid #232c4d",
-} as const;
-
-const btn = {
-  padding: "8px 14px",
-  borderRadius: 8,
-  border: "1px solid #3a4780",
-  background: "#1d2750",
-  color: "#e6e9f2",
-  cursor: "pointer",
-  marginRight: 8,
-  marginBottom: 8,
-} as const;
+import { card, btn, btnPrimary } from "../lib/ui";
 
 const TESTS: { label: string; need: string; path: string; method: "GET" | "POST" }[] = [
-  { label: "Đọc dữ liệu", need: "viewer", path: "/api/secure/read", method: "GET" },
-  { label: "Hành động GHI (Approve)", need: "approver", path: "/api/secure/write", method: "POST" },
-  { label: "Quản trị hệ thống", need: "admin", path: "/api/secure/admin", method: "GET" },
+  { label: "Read data", need: "viewer", path: "/api/secure/read", method: "GET" },
+  { label: "Approve changes", need: "approver", path: "/api/secure/write", method: "POST" },
+  { label: "System administration", need: "admin", path: "/api/secure/admin", method: "GET" },
 ];
 
 export default function AuthPanel() {
@@ -45,13 +28,13 @@ export default function AuthPanel() {
     }
     const r = await apiFetch("/api/me");
     if (r.status === 200) setMe(r.body as Me);
-    else setErr(`Không lấy được thông tin người dùng (HTTP ${r.status})`);
+    else setErr(`Could not load your account (HTTP ${r.status})`);
     setReady(true);
   }, []);
 
   useEffect(() => {
     load().catch(() => {
-      setErr("Không gọi được API. Kiểm tra container api và CORS.");
+      setErr("Could not reach the API.");
       setReady(true);
     });
   }, [load]);
@@ -61,20 +44,19 @@ export default function AuthPanel() {
       const r = await apiFetch(t.path, t.method);
       setResults((p) => ({ ...p, [t.path]: r }));
     } catch {
-      setResults((p) => ({ ...p, [t.path]: { status: 0, body: "Không gọi được API" } }));
+      setResults((p) => ({ ...p, [t.path]: { status: 0, body: "Could not reach the API" } }));
     }
   }
 
-  if (!ready) return <section style={card}>Đang tải...</section>;
+  if (!ready) return <section className="connection-card" style={card}>Loading…</section>;
 
   if (!me) {
     return (
-      <section style={card}>
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Đăng nhập</h2>
+      <section className="connection-card" style={card}>
+        <h2>Account</h2>
         {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
-        <p style={{ opacity: 0.8 }}>Đăng nhập bằng SSO (Keycloak) để sử dụng hệ thống.</p>
-        <button style={btn} onClick={() => startLogin()}>
-          Đăng nhập SSO
+        <button style={btnPrimary} onClick={() => { void startLogin().catch(() => setErr("Unable to start SSO. Check the public endpoint configuration.")); }}>
+          Sign in with SSO
         </button>
       </section>
     );
@@ -82,13 +64,13 @@ export default function AuthPanel() {
 
   return (
     <>
-      <section style={card}>
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Người dùng</h2>
+      <section className="connection-card" style={card}>
+        <h2 style={{ marginTop: 0, fontSize: 18 }}>Account</h2>
         <p style={{ margin: "4px 0" }}>
           <b>{me.username}</b> {me.email ? `(${me.email})` : ""}
         </p>
         <p style={{ margin: "4px 0" }}>
-          Vai trò cao nhất:{" "}
+          Highest role:{" "}
           <span
             style={{
               padding: "2px 10px",
@@ -97,19 +79,16 @@ export default function AuthPanel() {
               border: "1px solid #3a4780",
             }}
           >
-            {me.role ?? "không có vai trò"}
+            {me.role ?? "no assigned role"}
           </span>
         </p>
         <button style={{ ...btn, marginTop: 12 }} onClick={() => logout()}>
-          Đăng xuất
+          Sign out
         </button>
       </section>
 
-      <section style={card}>
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Thử phân quyền</h2>
-        <p style={{ opacity: 0.8, marginTop: 0 }}>
-          Bấm từng nút để xem API cho phép (200) hay từ chối (403) theo vai trò của bạn.
-        </p>
+      <details className="connection-card connection-diagnostics" style={card}>
+        <summary>Permission diagnostics</summary>
         {TESTS.map((t) => {
           const r = results[t.path];
           const ok = r?.status === 200;
@@ -118,7 +97,7 @@ export default function AuthPanel() {
               <button style={btn} onClick={() => run(t)}>
                 {t.label}
               </button>
-              <span style={{ opacity: 0.7 }}>cần vai trò ≥ {t.need}</span>
+              <span style={{ opacity: 0.7 }}>requires role ≥ {t.need}</span>
               {r && (
                 <div
                   style={{
@@ -137,7 +116,7 @@ export default function AuthPanel() {
             </div>
           );
         })}
-      </section>
+      </details>
     </>
   );
 }

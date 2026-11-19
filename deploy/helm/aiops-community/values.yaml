@@ -1,0 +1,35 @@
+images:
+  api: ""
+  web: ""
+  pullPolicy: IfNotPresent
+
+runtime:
+  # Secret must already exist in the release namespace.
+  # Required keys: DATABASE_URL and REDIS_URL.
+  connectionSecret: ""
+  opaUrl: ""
+  oidcIssuer: ""
+  oidcJwksUrl: ""
+  oidcClientId: aiops-web
+  webOrigin: ""
+
+web:
+  # Browser-facing endpoints. Leave empty to use the image's build defaults.
+  publicApiUrl: ""
+  keycloakUrl: ""
+  keycloakRealm: ""
+  keycloakClientId: ""
+
+reader:
+  enabled: false
+  clusterID: local
+  namespace: ""
+  # The exact OIDC subject strings permitted to browse this cluster.
+  subjects: []
+  pollSeconds: 5
+
+awsFinOps:
+  enabled: false
+  # Existing Secret in the release namespace, with key AWS_BILLING_SCOPES.
+  billingScopesSecret: ""
+  dailyLimit: 1

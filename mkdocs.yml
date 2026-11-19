@@ -1,0 +1,34 @@
+site_name: AIOps Community
+site_description: Tài liệu vận hành Kubernetes và AWS cho đội SRE và DevOps
+docs_dir: docs
+site_dir: .local/community-docs
+theme:
+  name: readthedocs
+  locale: vi
+  highlightjs: false
+plugins:
+  - search
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+hooks:
+  - scripts/community_docs.py
+nav:
+  - Giới thiệu: README.md
+  - Bắt đầu:
+      - Mục lục: INDEX.md
+      - Chạy thử cục bộ: QUICKSTART.md
+      - Cài trên Kubernetes: COMMUNITY-HELM.md
+      - Phạm vi hỗ trợ: COMMUNITY-COMPATIBILITY.md
+  - Kết nối dữ liệu:
+      - Kubernetes: CONNECT-NEW-K8S-CLUSTER.md
+      - AWS FinOps: CONNECT-AWS-FINOPS.md
+  - Sử dụng:
+      - Điều tra sự cố: COMMUNITY-INVESTIGATION.md
+      - Vận hành và khắc phục lỗi: COMMUNITY-OPERATIONS.md
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn

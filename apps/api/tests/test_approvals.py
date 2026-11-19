@@ -306,6 +306,20 @@ def test_requester_can_cancel_own_but_other_operator_cannot(ctx):
     assert svc.reject(a.id, user="operator1", role="operator").status == "rejected"
 
 
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_rejection_feedback_redacts_secrets_before_storage_and_audit(ctx, cancelled):
+    svc, _, _, audit = ctx
+    a = new(svc)
+    actor, role = ("operator1", "operator") if cancelled else ("approver1", "approver")
+    svc.reject(a.id, user=actor, role=role, reason="Wrong limit. password=synthetic-secret")
+    reason = svc.get(a.id).decided_reason
+    assert reason == "Wrong limit. password=***REDACTED***"
+    entry = audit.list(1)[0].to_dict()
+    assert entry["action"] == "approval.rejected" and entry["target"] == a.id
+    assert entry["details"]["requester_cancelled"] is cancelled
+    assert "synthetic-secret" not in entry["details"]["reason"]
+
+
 def test_approved_request_can_still_be_rejected_before_execution(ctx):
     svc = ctx[0]
     a = new(svc)

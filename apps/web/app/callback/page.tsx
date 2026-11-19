@@ -19,14 +19,14 @@ export default function Callback() {
     <main style={{ maxWidth: 720, margin: "64px auto", padding: "0 24px" }}>
       {error ? (
         <>
-          <h2>Dang nhap that bai</h2>
+          <h2>Sign-in failed</h2>
           <p style={{ color: "#ff8a8a" }}>{error}</p>
           <a href="/" style={{ color: "#8ab4ff" }}>
-            Ve trang chu
+            Return home
           </a>
         </>
       ) : (
-        <p>Dang hoan tat dang nhap...</p>
+        <p>Completing sign-in…</p>
       )}
     </main>
   );

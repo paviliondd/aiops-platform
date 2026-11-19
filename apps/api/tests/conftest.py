@@ -25,7 +25,7 @@ def _isolate_app(monkeypatch):
 
 def _reset_pg() -> None:
     with psycopg.connect(TEST_DB_URL, autocommit=True) as c:
-        c.execute("DROP TABLE IF EXISTS executions, incidents, approval_votes, approvals, audit_log, llm_usage CASCADE")
+        c.execute("DROP TABLE IF EXISTS aws_cost_reads, notification_outbox, runbooks, executions, incidents, approval_votes, approvals, audit_log, llm_usage CASCADE")
     db.reset_initialized_cache()
     db.ensure_schema(TEST_DB_URL)
 

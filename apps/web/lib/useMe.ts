@@ -26,7 +26,7 @@ export function useMe(): State {
         else if (r.status === 401) setState({ status: "anon", me: null });
         else setState({ status: "error", me: null, error: `HTTP ${r.status}` });
       } catch {
-        if (alive) setState({ status: "error", me: null, error: "Không gọi được API (kiểm tra container api)" });
+        if (alive) setState({ status: "error", me: null, error: "Could not reach the API." });
       }
     })();
     return () => {

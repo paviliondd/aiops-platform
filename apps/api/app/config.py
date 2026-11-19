@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,10 +8,26 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://aiops:aiops_dev_only@localhost:5432/aiops"
     redis_url: str = "redis://localhost:6379/0"
     temporal_address: str = "localhost:7233"
+    execution_task_queue: str = Field(default="aiops-execution",pattern=r"^[a-z][a-z0-9-]{1,63}$")
     vault_addr: str = "http://localhost:8200"
     cors_origins: str = "http://localhost:3000"
 
     k8s_clusters: str = "[]"
+    aws_billing_scopes: str = "[]"
+    aws_cost_transport_enabled: bool = False
+    aws_cost_token_file: str = ""
+    aws_cost_daily_limit: int = Field(default=1, ge=1, le=10)
+    public_url: str = ""
+    runbooks_enabled: bool = False
+    gitops_targets: str = "[]"
+    gitops_token_env: str = Field(default="GITHUB_APP_TOKEN",pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
+    gitops_repository: str = Field(default="", pattern=r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$")
+    notifications_enabled: bool = False
+    notification_outbox_enabled: bool = False
+    notification_config_revision: str = Field(default='initial',pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$')
+    notification_channels: str = "[]"
+
+    watcher_poll_seconds: int = Field(default=5, ge=1, le=60)
 
     opa_url: str = "http://localhost:8181"
 

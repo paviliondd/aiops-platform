@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aiops-api
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      app: aiops-api
+  template:
+    metadata:
+      labels:
+        app: aiops-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: "{{ .Values.api.image.repository }}:{{ .Values.api.image.tag }}"
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aiops-api-pdb
+  namespace: {{ .Values.namespace }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: aiops-api
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: aiops-postgres-ha
+  namespace: {{ .Values.namespace }}
+spec:
+  serviceName: aiops-postgres
+  replicas: {{ .Values.postgres.replicas }}
+  selector:
+    matchLabels:
+      app: aiops-postgres
+  template:
+    metadata:
+      labels:
+        app: aiops-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports:
+            - containerPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: aiops-vault-ha
+  namespace: {{ .Values.namespace }}
+spec:
+  serviceName: aiops-vault
+  replicas: {{ .Values.vault.replicas }}
+  selector:
+    matchLabels:
+      app: aiops-vault
+  template:
+    metadata:
+      labels:
+        app: aiops-vault
+    spec:
+      containers:
+        - name: vault
+          image: {{ .Values.vault.image }}
+          ports:
+            - containerPort: 8200
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aiops-ha-backup
+  namespace: {{ .Values.namespace }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pg-vault-backup
+              image: {{ .Values.postgres.image }}
+              command:
+                - /bin/sh
+                - -c
+                - pg_dump -Fc "$DATABASE_URL" > /backups/aiops-$(date +%F).dump

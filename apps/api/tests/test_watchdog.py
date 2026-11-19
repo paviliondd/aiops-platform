@@ -24,7 +24,7 @@ def test_metrics_good_and_bad(tmp_path):
 def test_recovery_needs_both_rollout_and_metrics(tmp_path):
     cfg=config(tmp_path)
     current=copy.deepcopy(CURRENT);current['metadata']['generation']=2
-    current['status']={'observedGeneration':2,'availableReplicas':1}
+    current['status']={'observedGeneration':2,'availableReplicas':1,'readyReplicas':1,'updatedReplicas':1,'replicas':1}
     assert recovery_verdict(current,{'status':'unavailable'},cfg)=='unknown'
     good={'status':'available','error_rate':0.01,'latency_seconds':0.1}
     assert recovery_verdict(current,good,cfg)=='healthy'
@@ -35,9 +35,9 @@ def test_recovery_needs_both_rollout_and_metrics(tmp_path):
 
 def test_watchdog_no_implicit_rollback(svc):
     a=approve(svc);svc.execute(a.id,a.action_hash,AP)
-    # No metrics and no availableReplicas => degraded, but only records verdict.
+    # Missing generation/metrics is unknown; it never grants rollback authority.
     result=verify_execution(svc,a.id)
-    assert result['recovery']['verdict']=='degraded'
+    assert result['recovery']['verdict']=='unknown'
     assert len(svc.sandbox_factory.calls)==1
 
 
@@ -76,3 +76,59 @@ def test_rollback_cannot_cross_registry_configuration_versions(svc):
     rollback=approve(svc,{**ACTION,'replicas':1})
     with pytest.raises(ClusterError):approved_rollback(svc,a.id,rollback.id,AP)
     assert len(svc.sandbox_factory.calls)==1
+
+
+def test_resource_rollback_requires_exact_old_values(svc):
+    action={'type':'patch_resource','kind':'Deployment','namespace':'shop','name':'web',
+            'patch':{'spec':{'template':{'spec':{'containers':[{'name':'web','resources':{'limits':{'memory':'128Mi'}}}]}}}}}
+    forward=approve(svc,action);svc.execute(forward.id,forward.action_hash,AP)
+    FakeReader.current['spec']['template']['spec']['containers'][0]['resources']['limits']['memory']='128Mi'
+    wrong=copy.deepcopy(action);wrong['patch']['spec']['template']['spec']['containers'][0]['resources']['limits']['memory']='256Mi'
+    bad=approve(svc,wrong)
+    with pytest.raises(ClusterError):approved_rollback(svc,forward.id,bad.id,AP)
+    inverse=copy.deepcopy(action);inverse['patch']['spec']['template']['spec']['containers'][0]['resources']['limits']['memory']='64Mi'
+    good=approve(svc,inverse)
+    assert approved_rollback(svc,forward.id,good.id,AP)['state']=='succeeded'
+
+
+def test_resource_rollback_cannot_approximate_missing_original_field(svc):
+    action={'type':'patch_resource','kind':'Deployment','namespace':'shop','name':'web',
+            'patch':{'spec':{'template':{'spec':{'containers':[{'name':'web','resources':{'limits':{'cpu':'100m'}}}]}}}}}
+    forward=approve(svc,action);svc.execute(forward.id,forward.action_hash,AP)
+    rollback=approve(svc,action)
+    with pytest.raises(ClusterError) as error:approved_rollback(svc,forward.id,rollback.id,AP)
+    assert error.value.code=='rollback_resource_deletion_not_supported'
+
+
+def test_rollback_requires_successful_forward_execution(svc):
+    forward=approve(svc)
+    rollback=approve(svc,{**ACTION,'replicas':1})
+    with pytest.raises(ClusterError) as error:approved_rollback(svc,forward.id,rollback.id,AP)
+    assert error.value.code=='forward_execution_required'
+
+
+@pytest.mark.parametrize('change',[{'replicas':2},{'updatedReplicas':0},{'readyReplicas':0},{'observedGeneration':1}, {'conditions':[{'type':'Progressing','status':'False'}]}])
+def test_old_available_pods_cannot_mask_failed_new_rollout(tmp_path,change):
+    cfg=config(tmp_path);current=copy.deepcopy(CURRENT);current['metadata']['generation']=2
+    current['status']={'observedGeneration':2,'availableReplicas':1,'readyReplicas':1,'updatedReplicas':1,'replicas':1,**change}
+    assert recovery_verdict(current,{'status':'available','error_rate':0.01,'latency_seconds':0.1},cfg)=='degraded'
+
+
+def test_missing_generation_never_healthy(tmp_path):
+    assert recovery_verdict(copy.deepcopy(CURRENT),{'status':'available','error_rate':0.01,'latency_seconds':0.1},config(tmp_path))=='unknown'
+
+
+def test_rollback_attachment_validation_is_non_consuming_and_hash_bound(svc):
+    from app.watchdog import validate_rollback
+    forward=approve(svc);svc.execute(forward.id,forward.action_hash,AP)
+    FakeReader.current['spec']['replicas']=2
+    inverse=approve(svc,{**ACTION,'replicas':1})
+    assert validate_rollback(svc,forward.id,inverse.id,AP,inverse.action_hash).status=='approved'
+    assert svc.approvals.get(inverse.id).status=='approved'
+    with pytest.raises(ClusterError):validate_rollback(svc,forward.id,inverse.id,AP,'0'*64)
+    with pytest.raises(ClusterError):validate_rollback(svc,forward.id,inverse.id,OP,inverse.action_hash)
+
+
+def test_prometheus_private_ca_missing_fails_closed(tmp_path):
+    cfg=config(tmp_path).model_copy(update={'prometheus_url':'https://metrics.example','error_rate_query':'errors','latency_query':'latency','prometheus_ca_file':str(tmp_path/'not-found-ca')})
+    assert prometheus_values(cfg,'shop','web')['status']=='unavailable'

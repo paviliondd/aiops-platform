@@ -55,3 +55,25 @@ personal-status: ## Xem trang thai cac dich vu local
 
 personal-execution-up: ## Bat them Temporal; worker va credential thuc thi phai cau hinh rieng
 	docker compose up -d temporal
+
+COMMUNITY_DEMO_PROJECT ?= aiops-community-demo
+export COMMUNITY_DEMO_PROJECT COMMUNITY_IMAGE_TAG
+COMMUNITY_DEMO_COMPOSE = docker compose --env-file deploy/community-demo.env -p "$$COMMUNITY_DEMO_PROJECT" -f docker-compose.yml -f deploy/compose.community-demo.yml
+COMMUNITY_IMAGE_COMPOSE = $(COMMUNITY_DEMO_COMPOSE) -f deploy/compose.community-images.yml
+
+.PHONY: community-demo-up community-demo-images-up community-demo-status community-demo-logs community-demo-down
+community-demo-up: ## Bat demo Community tren localhost
+	$(COMMUNITY_DEMO_COMPOSE) up -d --build postgres redis opa keycloak api web
+
+community-demo-images-up: ## Bat demo Community bang image OCI da nap
+	$(COMMUNITY_IMAGE_COMPOSE) pull --policy missing postgres redis opa keycloak
+	$(COMMUNITY_IMAGE_COMPOSE) up -d --no-build --pull never postgres redis opa keycloak api web
+
+community-demo-status: ## Xem trang thai demo Community
+	$(COMMUNITY_DEMO_COMPOSE) ps
+
+community-demo-logs: ## Xem log gan nhat cua demo Community
+	$(COMMUNITY_DEMO_COMPOSE) logs --tail 100 api web keycloak
+
+community-demo-down: ## Dung demo Community, giu du lieu Postgres
+	$(COMMUNITY_DEMO_COMPOSE) down

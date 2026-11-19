@@ -67,12 +67,24 @@ CREATE TABLE IF NOT EXISTS executions (
     approval_id TEXT PRIMARY KEY REFERENCES approvals(id),
     document JSONB NOT NULL
 );
+CREATE INDEX IF NOT EXISTS executions_runbook_origin_idx
+ON executions ((document->'runbook_origin'->>'id'), (document->'runbook_origin'->>'revision'));
 
 CREATE TABLE IF NOT EXISTS incidents (
     id TEXT PRIMARY KEY,
     fingerprint TEXT NOT NULL UNIQUE,
     document JSONB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS notification_outbox (
+    id TEXT PRIMARY KEY,
+    incident_id TEXT NOT NULL REFERENCES incidents(id),
+    document JSONB NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending','sending','sent','failed','unknown','canceled')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at TIMESTAMPTZ NOT NULL,
+    lease_until TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS notification_outbox_due_idx ON notification_outbox(state,next_at);
 
 CREATE INDEX IF NOT EXISTS incidents_scope_seen_idx
 ON incidents ((document->>'cluster_id'), (document->>'namespace'), (document->>'last_seen'));
@@ -91,6 +103,25 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     error         TEXT
 );
 CREATE INDEX IF NOT EXISTS llm_usage_at_idx ON llm_usage (at);
+CREATE TABLE IF NOT EXISTS aws_cost_reads (
+    id TEXT PRIMARY KEY,
+    day DATE NOT NULL,
+    request_key TEXT NOT NULL,
+    snapshot JSONB,
+    collected_at TIMESTAMPTZ,
+    UNIQUE (day, request_key)
+);
+CREATE INDEX IF NOT EXISTS aws_cost_reads_snapshot_idx
+    ON aws_cost_reads (request_key, collected_at DESC)
+    WHERE collected_at IS NOT NULL;
+-- Optional extension is installed by a database administrator, never runtime.
+DO $runbooks$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') THEN
+        EXECUTE 'CREATE TABLE IF NOT EXISTS runbooks (
+            id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+            document JSONB NOT NULL, embedding vector(64) NOT NULL)';
+    END IF;
+END $runbooks$;
 """
 
 _init_lock = threading.Lock()

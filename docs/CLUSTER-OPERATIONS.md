@@ -100,3 +100,8 @@ Body dispatch có thể kèm `rollback_approval_id` **riêng**. Khi degraded, wa
 Execution có claim bền vững trước khi consume approval. Mất phản hồi/crash giữ claim, không tự retry ghi. `claimed`/`running` tồn tại sau crash là trạng thái cần đối soát; `unknown` không được diễn giải là thất bại rồi chạy lại. Chưa có công cụ reconciliation tự động hoặc transactional outbox; ưu tiên fail closed, có thể cần phê duyệt mới sau điều tra.
 
 RCA `running` hoặc `failed` không tự retry để tránh tốn token lặp. Chưa có UI reset claim; cần quy trình quản trị có audit trước khi bổ sung. LLM chưa cấu hình trả lỗi, không sinh RCA giả.
+
+
+## Restart Deployment — 08/11/2026
+
+Proposal hỗ trợ `{"type":"rollout_restart","kind":"Deployment","namespace":"aiops-lab","name":"web"}` theo namespace/target đã được cấp quyền. UI `/clusters` có Scale/Restart. Restart từ chối paused hoặc replicas=0; chưa hỗ trợ StatefulSet/DaemonSet/undo. Preview bind timestamp annotation cùng spec hash; execution dùng đúng timestamp và resourceVersion hiện tại. Approval, OPA và sandbox vẫn bắt buộc. VPS chưa cấu hình executor thì proposal vẫn fail closed, không fallback credential admin. Xem [REPORT-RESTART.md](REPORT-RESTART.md).

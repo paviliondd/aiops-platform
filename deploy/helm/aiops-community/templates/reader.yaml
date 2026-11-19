@@ -1,0 +1,50 @@
+{{- if .Values.reader.enabled }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .Values.reader.clusterID) }}
+{{- fail "reader.clusterID must be a DNS label" }}
+{{- end }}
+{{- if or (lt (int .Values.reader.pollSeconds) 1) (gt (int .Values.reader.pollSeconds) 60) }}
+{{- fail "reader.pollSeconds must be between 1 and 60" }}
+{{- end }}
+{{- $namespace := required "reader.namespace is required when reader.enabled is true" .Values.reader.namespace }}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $namespace)) (has $namespace (list "kube-system" "kube-public" "kube-node-lease")) }}
+{{- fail "reader.namespace must be a valid non-system namespace" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-reader
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-reader
+  namespace: {{ $namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-reader
+  namespace: {{ $namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-reader
+    namespace: {{ .Release.Namespace }}
+  {{- if .Values.awsFinOps.enabled }}
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-finops
+    namespace: {{ .Release.Namespace }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-reader
+{{- end }}

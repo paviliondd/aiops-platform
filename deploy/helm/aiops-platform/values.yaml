@@ -1,0 +1,39 @@
+namespace: aiops
+
+api:
+  replicas: 2
+  image:
+    repository: aiops-api
+    tag: phase17-complete-r1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+web:
+  replicas: 2
+  image:
+    repository: aiops-web
+    tag: phase17-complete-r1
+
+collector:
+  replicas: 2
+  image:
+    repository: aiops-api
+    tag: phase17-complete-r1
+
+postgres:
+  replicas: 2
+  image: pgvector/pgvector:pg16
+  storageSize: 20Gi
+
+vault:
+  replicas: 3
+  image: hashicorp/vault:1.17
+
+backup:
+  schedule: "0 2 * * *"
+  retentionDays: 14

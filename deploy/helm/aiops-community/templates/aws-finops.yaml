@@ -1,0 +1,11 @@
+{{- if .Values.awsFinOps.enabled }}
+{{- if not (regexMatch "^([1-9]|10)$" (toString .Values.awsFinOps.dailyLimit)) }}
+{{- fail "awsFinOps.dailyLimit must be an integer between 1 and 10" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-finops
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
+{{- end }}

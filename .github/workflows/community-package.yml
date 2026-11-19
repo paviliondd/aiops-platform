@@ -1,0 +1,42 @@
+name: Verify Community package
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r docs-requirements.txt
+      - run: python scripts/package_community.py --ref HEAD --version v0.1.0-ci --output "$RUNNER_TEMP/community"
+      - name: Verify the extracted candidate
+        working-directory: ${{ runner.temp }}/community
+        run: |
+          sha256sum -c aiops-community-v0.1.0-ci.tar.gz.sha256
+          tar -xzf aiops-community-v0.1.0-ci.tar.gz
+          cd aiops-community-v0.1.0-ci
+          python -m mkdocs build --strict
+          docker compose --env-file deploy/community-demo.env -f docker-compose.yml -f deploy/compose.community-demo.yml config -q
+          make community-demo-up
+          curl --fail --silent --retry 12 --retry-delay 2 --retry-all-errors http://localhost:8000/ready
+          curl --fail --silent --retry 12 --retry-delay 2 --retry-all-errors http://localhost:8080/realms/aiops/.well-known/openid-configuration --output /dev/null
+          curl --fail --silent http://localhost:3000/now --output /dev/null
+          curl --fail --silent http://localhost:3000/demo --output /dev/null
+      - name: Stop the isolated demo
+        if: always()
+        run: |
+          if test -d "$RUNNER_TEMP/community/aiops-community-v0.1.0-ci"; then
+            cd "$RUNNER_TEMP/community/aiops-community-v0.1.0-ci"
+            make community-demo-down
+          fi

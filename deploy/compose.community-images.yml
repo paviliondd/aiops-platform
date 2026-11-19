@@ -1,0 +1,8 @@
+# Add after the Community demo override to run images already loaded into Docker.
+services:
+  api:
+    build: !reset null
+    image: aiops-community-api:${COMMUNITY_IMAGE_TAG:?Set COMMUNITY_IMAGE_TAG to the downloaded image tag}
+  web:
+    build: !reset null
+    image: aiops-community-web:${COMMUNITY_IMAGE_TAG:?Set COMMUNITY_IMAGE_TAG to the downloaded image tag}

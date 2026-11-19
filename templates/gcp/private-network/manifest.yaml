@@ -1,0 +1,25 @@
+{
+  "version": "1.0.0",
+  "title": "VPC GCP",
+  "description": "A basic private network for validating Terraform and starting an infrastructure configuration.",
+  "parameters": {
+    "name": "aiops-private",
+    "project": "aiops-sandbox"
+  },
+  "permissions": [
+    "compute.networks.create",
+    "compute.networks.get",
+    "compute.networks.update",
+    "compute.networks.delete",
+    "compute.networks.updatePolicy",
+    "compute.firewalls.create",
+    "compute.firewalls.get",
+    "compute.firewalls.update",
+    "compute.firewalls.delete",
+    "compute.globalOperations.get"
+  ],
+  "resource_types": [
+    "google_compute_network",
+    "google_compute_firewall"
+  ]
+}

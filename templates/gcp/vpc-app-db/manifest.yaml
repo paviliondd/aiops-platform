@@ -1,0 +1,25 @@
+{
+  "version": "1.0.0",
+  "title": "GCP Private VPC + Compute + Cloud SQL",
+  "description": "Custom-mode GCP VPC with default-deny firewall, Shielded VM without external IP, and private-IP Regional Cloud SQL.",
+  "parameters": {
+    "name": "aiops-gcp-stack",
+    "project": "aiops-sandbox-01"
+  },
+  "permissions": [
+    "compute.networks.create",
+    "compute.networks.get",
+    "compute.firewalls.create",
+    "compute.firewalls.get",
+    "compute.instances.create",
+    "compute.instances.get",
+    "cloudsql.instances.create",
+    "cloudsql.instances.get"
+  ],
+  "resource_types": [
+    "google_compute_network",
+    "google_compute_firewall",
+    "google_compute_instance",
+    "google_sql_database_instance"
+  ]
+}

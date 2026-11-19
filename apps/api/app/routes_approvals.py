@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from aiops_actions import build_argv, content_hash, parse_action
+from aiops_scrubber import scrub_text
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -40,6 +41,7 @@ def view(a: Approval) -> dict[str, Any]:
         argv = [build_argv(parse_action(x)) for x in doc.get("actions", [])]
     except Exception:
         argv = []
+    if (doc.get("binding") or {}).get("route") in ("gitops_pr","runbook_save","iac_permission_expansion","iac_apply","iac_publish"):argv=[]
     return {
         "id": a.id,
         "status": a.effective_status(now),
@@ -51,7 +53,7 @@ def view(a: Approval) -> dict[str, Any]:
         "expires_at": _iso(a.expires_at),
         "executed_at": _iso(a.executed_at),
         "decided_by": a.decided_by,
-        "decided_reason": a.decided_reason,
+        "decided_reason": None if a.decided_reason is None else scrub_text(a.decided_reason),
         "action_hash": a.action_hash,
         "hash_ok": content_hash(doc) == a.action_hash,  # false = noi dung trong DB khong khop hash
         "actions": doc.get("actions", []),
@@ -62,7 +64,7 @@ def view(a: Approval) -> dict[str, Any]:
 
 def _scope(a, user, registry):
     binding = a.doc().get("binding")
-    if binding:
+    if binding and binding.get("cluster_id"):
         try: registry.get(binding["cluster_id"], user)
         except ClusterError as e: raise HTTPException(e.status, detail={"code": e.code}) from None
     return a

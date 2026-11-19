@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "title": "Virtual Network Azure",
+  "description": "A basic private network for validating Terraform and starting an infrastructure configuration.",
+  "parameters": {
+    "name": "aiops-private",
+    "cidr": "10.25.0.0/16",
+    "location": "southeastasia",
+    "resource_group": "aiops-sandbox"
+  },
+  "permissions": [
+    "Microsoft.Network/virtualNetworks/read",
+    "Microsoft.Network/virtualNetworks/write",
+    "Microsoft.Network/virtualNetworks/delete"
+  ],
+  "resource_types": [
+    "azurerm_virtual_network"
+  ]
+}

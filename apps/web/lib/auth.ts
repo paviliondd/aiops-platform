@@ -1,12 +1,43 @@
 // Dang nhap OIDC (Keycloak) bang Authorization Code + PKCE, khong dung thu vien ngoai.
 // Chi chay phia trinh duyet. Token luu sessionStorage (mat khi dong tab) - phu hop MVP/dev.
 
-export const KEYCLOAK_URL = process.env.NEXT_PUBLIC_KEYCLOAK_URL ?? "http://localhost:8080";
-export const REALM = process.env.NEXT_PUBLIC_KEYCLOAK_REALM ?? "aiops";
-export const CLIENT_ID = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? "aiops-web";
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+type PublicConfig = {
+  apiUrl: string;
+  keycloakUrl: string;
+  realm: string;
+  clientId: string;
+};
 
-const OIDC = `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect`;
+declare global {
+  interface Window {
+    aiopsPublicConfig?: Partial<PublicConfig>;
+  }
+}
+
+const buildConfig: PublicConfig = {
+  apiUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000",
+  keycloakUrl: process.env.NEXT_PUBLIC_KEYCLOAK_URL ?? "http://localhost:8080",
+  realm: process.env.NEXT_PUBLIC_KEYCLOAK_REALM ?? "aiops",
+  clientId: process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? "aiops-web",
+};
+
+function publicConfig(): PublicConfig {
+  return { ...buildConfig, ...(typeof window === "undefined" ? undefined : window.aiopsPublicConfig) };
+}
+
+function publicBase(value: string): string {
+  const url = new URL(value);
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("Invalid public endpoint in AIOps configuration.");
+  }
+  return url.href.replace(/\/+$/, "");
+}
+
+function oidcConfig() {
+  const { keycloakUrl, realm, clientId } = publicConfig();
+  const endpoint = `${publicBase(keycloakUrl)}/realms/${encodeURIComponent(realm)}/protocol/openid-connect`;
+  return { endpoint, clientId };
+}
 
 const K = {
   verifier: "pkce_verifier",
@@ -14,7 +45,20 @@ const K = {
   access: "access_token",
   id: "id_token",
   exp: "token_exp",
+  config: "aiops_session_config",
 };
+
+function configurationKey(): string {
+  const { apiUrl, keycloakUrl, realm, clientId } = publicConfig();
+  return JSON.stringify([apiUrl, keycloakUrl, realm, clientId]);
+}
+
+function sameSessionConfig(): boolean {
+  const previous = sessionStorage.getItem(K.config);
+  if (previous !== null) return previous === configurationKey();
+  const runtime = typeof window === "undefined" ? undefined : window.aiopsPublicConfig;
+  return !runtime || Object.keys(runtime).length === 0;
+}
 
 function redirectUri(): string {
   return `${window.location.origin}/callback`;
@@ -32,16 +76,18 @@ function randomString(bytes = 32): string {
 }
 
 export async function startLogin(): Promise<void> {
+  const { endpoint, clientId } = oidcConfig();
   const verifier = randomString(64);
   const state = randomString(16);
   const challenge = b64url(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
   );
+  sessionStorage.setItem(K.config, configurationKey());
   sessionStorage.setItem(K.verifier, verifier);
   sessionStorage.setItem(K.state, state);
 
   const params = new URLSearchParams({
-    client_id: CLIENT_ID,
+    client_id: clientId,
     response_type: "code",
     scope: "openid profile email",
     redirect_uri: redirectUri(),
@@ -49,7 +95,7 @@ export async function startLogin(): Promise<void> {
     code_challenge: challenge,
     code_challenge_method: "S256",
   });
-  window.location.href = `${OIDC}/auth?${params}`;
+  window.location.href = `${endpoint}/auth?${params}`;
 }
 
 export async function handleCallback(): Promise<void> {
@@ -61,16 +107,17 @@ export async function handleCallback(): Promise<void> {
   const state = q.get("state");
   const savedState = sessionStorage.getItem(K.state);
   const verifier = sessionStorage.getItem(K.verifier);
-  if (!code || !state || state !== savedState || !verifier) {
-    throw new Error("Phien dang nhap khong hop le (state/verifier). Hay dang nhap lai.");
+  if (!code || !state || state !== savedState || !verifier || !sameSessionConfig()) {
+    throw new Error("The sign-in session expired or could not be verified. Please sign in again.");
   }
 
-  const res = await fetch(`${OIDC}/token`, {
+  const { endpoint, clientId } = oidcConfig();
+  const res = await fetch(`${endpoint}/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "authorization_code",
-      client_id: CLIENT_ID,
+      client_id: clientId,
       code,
       redirect_uri: redirectUri(),
       code_verifier: verifier,
@@ -81,6 +128,7 @@ export async function handleCallback(): Promise<void> {
 
   sessionStorage.removeItem(K.verifier);
   sessionStorage.removeItem(K.state);
+  sessionStorage.setItem(K.config, configurationKey());
   sessionStorage.setItem(K.access, tok.access_token);
   sessionStorage.setItem(K.id, tok.id_token ?? "");
   sessionStorage.setItem(K.exp, String(Date.now() + tok.expires_in * 1000));
@@ -90,6 +138,10 @@ export function getAccessToken(): string | null {
   const t = sessionStorage.getItem(K.access);
   const exp = Number(sessionStorage.getItem(K.exp) ?? 0);
   if (!t) return null;
+  if (!sameSessionConfig()) {
+    clearSession();
+    return null;
+  }
   if (Date.now() >= exp) {
     // An in-flight PKCE exchange belongs to a separate lifecycle.
     [K.access, K.id, K.exp].forEach((k) => sessionStorage.removeItem(k));
@@ -99,18 +151,19 @@ export function getAccessToken(): string | null {
 }
 
 function clearSession(): void {
-  [K.access, K.id, K.exp, K.verifier, K.state].forEach((k) => sessionStorage.removeItem(k));
+  [K.access, K.id, K.exp, K.verifier, K.state, K.config].forEach((k) => sessionStorage.removeItem(k));
 }
 
 export function logout(): void {
-  const idToken = sessionStorage.getItem(K.id);
+  const { endpoint, clientId } = oidcConfig();
+  const idToken = sameSessionConfig() ? sessionStorage.getItem(K.id) : null;
   clearSession();
   const params = new URLSearchParams({
     post_logout_redirect_uri: `${window.location.origin}/`,
-    client_id: CLIENT_ID,
+    client_id: clientId,
   });
   if (idToken) params.set("id_token_hint", idToken);
-  window.location.href = `${OIDC}/logout?${params}`;
+  window.location.href = `${endpoint}/logout?${params}`;
 }
 
 export async function apiFetch(
@@ -121,7 +174,7 @@ export async function apiFetch(
   const token = getAccessToken();
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${publicBase(publicConfig().apiUrl)}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -135,15 +188,35 @@ export async function apiFetch(
   return { status: res.status, body: json };
 }
 
+/** Authenticated raw response for downloads and other non-JSON API bodies. */
+export async function apiRequest(
+  path: string,
+  method: "GET" | "POST" = "GET",
+  body?: unknown,
+): Promise<Response> {
+  const token = getAccessToken();
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return fetch(`${publicBase(publicConfig().apiUrl)}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
 /** Rut thong bao loi de doc tu phan hoi cua API (FastAPI: {detail: string | {code,message,reasons}}). */
 export function errorText(status: number, body: unknown): string {
   const d = (body as { detail?: unknown } | null)?.detail;
-  if (typeof d === "string") return `HTTP ${status}: ${d}`;
+  if (typeof d === "string" && d.trim()) return `HTTP ${status}: ${d}`;
+  if (Array.isArray(d)) return `HTTP ${status}: Invalid request data`;
   if (d && typeof d === "object") {
-    const o = d as { code?: string; message?: string; reasons?: string[] };
-    const reasons = o.reasons?.length ? ` [${o.reasons.join(", ")}]` : "";
-    return `HTTP ${status}${o.code ? ` ${o.code}` : ""}: ${o.message ?? ""}${reasons}`;
+    const { code, message, reasons } = d as Record<string, unknown>;
+    const details = [
+      typeof message === "string" ? message.trim() : "",
+      ...(Array.isArray(reasons) ? reasons.filter((reason): reason is string => typeof reason === "string") : []),
+    ].filter(Boolean);
+    const label = typeof code === "string" && code ? ` ${code}` : "";
+    return `HTTP ${status}${label}${details.length ? `: ${details.join(" · ")}` : ""}`;
   }
-  if (Array.isArray(d)) return `HTTP ${status}: du lieu gui len khong hop le`;
   return `HTTP ${status}`;
 }

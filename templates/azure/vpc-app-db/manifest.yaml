@@ -1,0 +1,24 @@
+{
+  "version": "1.0.0",
+  "title": "Azure Private VNet + VM + PostgreSQL",
+  "description": "Isolated Azure VNet with SSH-key-only Linux VM and private-access PostgreSQL Flexible Server.",
+  "parameters": {
+    "name": "aiops-azure-stack",
+    "cidr": "10.50.0.0/16",
+    "location": "southeastasia",
+    "resource_group": "aiops-stack-rg"
+  },
+  "permissions": [
+    "Microsoft.Network/virtualNetworks/read",
+    "Microsoft.Network/virtualNetworks/write",
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/write",
+    "Microsoft.DBforPostgreSQL/flexibleServers/read",
+    "Microsoft.DBforPostgreSQL/flexibleServers/write"
+  ],
+  "resource_types": [
+    "azurerm_virtual_network",
+    "azurerm_linux_virtual_machine",
+    "azurerm_postgresql_flexible_server"
+  ]
+}

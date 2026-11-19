@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Script from "next/script";
 import Nav from "./Nav";
 import "./globals.css";
 
@@ -9,10 +10,11 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi">
-      <body>
+    <html lang="en">
+      <body className="ops-app">
+        <Script src="/runtime-config.js" strategy="beforeInteractive" />
         <Nav />
-        {children}
+        <div id="main-content" tabIndex={-1}>{children}</div>
       </body>
     </html>
   );

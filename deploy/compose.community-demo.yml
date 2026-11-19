@@ -1,0 +1,39 @@
+# Use with the repository's docker-compose.yml and select the six demo services.
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_USER: aiops
+      POSTGRES_PASSWORD: aiops_dev_only
+      POSTGRES_DB: aiops
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiops -d aiops"]
+
+  redis:
+    ports: !reset []
+
+  opa:
+    ports: !reset []
+
+  keycloak:
+    ports: !override ["127.0.0.1:8080:8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin_dev_only
+
+  api:
+    ports: !override ["127.0.0.1:8000:8000"]
+    environment:
+      DATABASE_URL: postgresql://aiops:aiops_dev_only@postgres:5432/aiops
+      K8S_CLUSTERS: "[]"
+      AWS_BILLING_SCOPES: "[]"
+      AWS_COST_TRANSPORT_ENABLED: "false"
+      AWS_COST_TOKEN_FILE: ""
+      LLM_PROVIDERS: "[]"
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+
+  web:
+    environment:
+      AIOPS_DEMO_MODE: "true"
+    ports: !override ["127.0.0.1:3000:3000"]

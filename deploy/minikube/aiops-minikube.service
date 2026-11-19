@@ -1,0 +1,19 @@
+[Unit]
+Description=AIOps personal minikube cluster
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=k8s
+Group=k8s
+WorkingDirectory=/home/k8s
+ExecStart=/usr/local/bin/minikube start -p minikube --driver=docker --container-runtime=containerd --nodes=1 --cpus=8 --memory=7168mb
+ExecStop=/usr/local/bin/minikube stop -p minikube
+TimeoutStartSec=600
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target

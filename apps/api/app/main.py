@@ -18,6 +18,16 @@ from .routes_execution import router as execution_router
 from .routes_explorer import router as explorer_router
 from .routes_clusters import router as clusters_router
 from .routes_tools import router as tools_router
+from .routes_postmortem import router as postmortem_router
+from .routes_integrations import router as integrations_router
+from .routes_gitops import router as gitops_router
+from .routes_runbooks import router as runbooks_router
+from .routes_aws_costs import router as aws_costs_router
+from .routes_decisions import router as decisions_router
+from .routes_finops import router as finops_router
+from .routes_iac import router as iac_router
+from .routes_iac_cloud import router as iac_cloud_router
+from .routes_ops import router as ops_router
 
 
 @asynccontextmanager
@@ -30,7 +40,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="AIOps Platform API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="AIOps Platform API", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -47,6 +57,16 @@ app.include_router(llm_router)
 app.include_router(clusters_router)
 app.include_router(explorer_router)
 app.include_router(execution_router)
+app.include_router(postmortem_router)
+app.include_router(integrations_router)
+app.include_router(gitops_router)
+app.include_router(runbooks_router)
+app.include_router(aws_costs_router)
+app.include_router(decisions_router)
+app.include_router(finops_router)
+app.include_router(iac_router)
+app.include_router(iac_cloud_router)
+app.include_router(ops_router)
 
 
 @app.get("/health")

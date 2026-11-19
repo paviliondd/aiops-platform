@@ -7,18 +7,18 @@ import { card } from "../lib/ui";
 /** Chi hien noi dung khi da dang nhap va du vai tro (backend van tu kiem tra quyen - day chi la UX). */
 export default function Gate({ min, children }: { min: string; children: (me: Me) => ReactNode }) {
   const s = useMe();
-  if (s.status === "loading") return <section style={card}>Đang tải...</section>;
-  if (s.status === "error") return <section style={{ ...card, color: "#ff8a8a" }}>{s.error}</section>;
+  if (s.status === "loading") return <section style={card} role="status">Loading…</section>;
+  if (s.status === "error") return <section style={{ ...card, color: "#ff8a8a" }} role="alert">{s.error}</section>;
   if (s.status === "anon" || !s.me)
     return (
       <section style={card}>
-        Bạn chưa đăng nhập. <a href="/" style={{ color: "#8ab4ff" }}>Về trang chủ để đăng nhập SSO</a>.
+        Sign in to continue. <a href="/" style={{ color: "#8ab4ff" }}>Return home to sign in with SSO</a>.
       </section>
     );
   if (!atLeast(s.me.role, min))
     return (
       <section style={card}>
-        Trang này cần vai trò tối thiểu <b>{min}</b>. Bạn đang là <b>{s.me.role ?? "không có vai trò"}</b>
+        Required role: <b>{min}</b>. Your role: <b>{s.me.role ?? "no assigned role"}</b>
         {" "}({s.me.username}).
       </section>
     );

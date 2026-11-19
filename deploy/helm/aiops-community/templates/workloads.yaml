@@ -1,0 +1,163 @@
+{{- $components := list "api" "web" }}
+{{- if .Values.reader.enabled }}
+{{- $components = append $components "collector" }}
+{{- end }}
+{{- range $component := $components }}
+{{- $labels := include "aiops-community.componentLabels" (dict "release" $.Release.Name "component" $component) }}
+{{- $readsCluster := and $.Values.reader.enabled (ne $component "web") }}
+{{- $readsAws := and $.Values.awsFinOps.enabled (eq $component "api") }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $labels | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- if $readsAws }}
+      serviceAccountName: {{ $.Release.Name }}-finops
+      {{- else if $readsCluster }}
+      serviceAccountName: {{ $.Release.Name }}-reader
+      {{- end }}
+      {{- if or $readsCluster $readsAws }}
+      volumes:
+        {{- if $readsCluster }}
+        - name: kubernetes-reader
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+        {{- end }}
+        {{- if $readsAws }}
+        - name: aws-finops-identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: sts.amazonaws.com
+                  expirationSeconds: 900
+                  path: token
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ $component }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          securityContext:
+            {{- include "aiops-community.containerSecurity" . | nindent 12 }}
+          {{- if eq $component "web" }}
+          image: {{ required "images.web is required" $.Values.images.web | quote }}
+          env:
+            - name: API_INTERNAL_URL
+              value: http://{{ $.Release.Name }}-api:8000
+            {{- with $.Values.web.publicApiUrl }}
+            - name: AIOPS_PUBLIC_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $.Values.web.keycloakUrl }}
+            - name: AIOPS_PUBLIC_KEYCLOAK_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $.Values.web.keycloakRealm }}
+            - name: AIOPS_PUBLIC_KEYCLOAK_REALM
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $.Values.web.keycloakClientId }}
+            - name: AIOPS_PUBLIC_KEYCLOAK_CLIENT_ID
+              value: {{ . | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            tcpSocket:
+              port: http
+          {{- else }}
+          image: {{ required "images.api is required" $.Values.images.api | quote }}
+          env:
+            {{- include "aiops-community.runtimeEnv" $ | nindent 12 }}
+            - name: AWS_COST_TRANSPORT_ENABLED
+              value: {{ $readsAws | quote }}
+            {{- if $readsAws }}
+            - name: AWS_BILLING_SCOPES
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "awsFinOps.billingScopesSecret is required" $.Values.awsFinOps.billingScopesSecret | quote }}
+                  key: AWS_BILLING_SCOPES
+            - name: AWS_COST_TOKEN_FILE
+              value: /run/aiops/aws-finops/token
+            - name: AWS_COST_DAILY_LIMIT
+              value: {{ $.Values.awsFinOps.dailyLimit | quote }}
+            {{- end }}
+            {{- if eq $component "collector" }}
+            - name: WATCHER_POLL_SECONDS
+              value: {{ $.Values.reader.pollSeconds | quote }}
+            {{- end }}
+          {{- if or $readsCluster $readsAws }}
+          volumeMounts:
+            {{- if $readsCluster }}
+            - name: kubernetes-reader
+              mountPath: /run/aiops/reader
+              readOnly: true
+            {{- end }}
+            {{- if $readsAws }}
+            - name: aws-finops-identity
+              mountPath: /run/aiops/aws-finops
+              readOnly: true
+            {{- end }}
+          {{- end }}
+          {{- if eq $component "collector" }}
+          command: ["python", "-m", "app.watcher"]
+          {{- else }}
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          {{- end }}
+          {{- end }}
+{{- if ne $component "collector" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- $labels | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ if eq $component "web" }}3000{{ else }}8000{{ end }}
+      targetPort: http
+{{- end }}
+{{- end }}
