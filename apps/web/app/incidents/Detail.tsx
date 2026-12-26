@@ -63,7 +63,7 @@ export default function Detail({ id, me, onChanged, onBack }: { id: string; me: 
     if (name === "AI history") getJson<{ items: Attempt[] }>(`/api/incidents/${id}/analyses`).then(r => setAttempts(r.items)).catch((e: Error) => setError(e.message));
   };
   const exportReport = () => run("export", async () => {
-    const { markdown } = await getJson<{ markdown: string }>(`/api/incidents/${id}/postmortem`);
+    const { markdown } = await getJson<{ markdown: string }>(`/api/incidents/${id}/postmortem?language=${getLang()}`);
     const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" })), a = document.createElement("a");
     a.href = url; a.download = `incident-${id}.md`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

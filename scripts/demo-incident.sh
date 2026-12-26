@@ -44,12 +44,12 @@ if mode == "found":
     row = call("/api/incidents/" + row["id"], token=token)
     findings = (row.get("diagnosis") or {}).get("findings") or []
     if not findings: sys.exit(1)
-    print("  [%s] %s" % (row["severity"], row.get("workload_name") or row.get("title") or row["id"]))
+    print("  [%s] %s" % (row["severity"], row["workload"]["kind"] + "/" + row["workload"]["name"]))
     for f in findings[:2]:
         print("  - %s\n    %s" % (f["title"][lang], f["cause"][lang]))
         for step in f["steps"][:3]: print("      * " + step["title"][lang])
 elif mode == "logs":
-    items = call("/api/logs?namespace=%s&hours=1" % demo, token=token)["items"]
+    items = call("/api/error-logs?namespace=%s&hours=1" % demo, token=token)["items"]
     if not items: sys.exit(1)
     for item in items[:3]: print("  %sx  %s" % (item.get("total") or item.get("count"), item.get("sample") or item.get("template")))
 else:
@@ -125,7 +125,7 @@ wait_for logs || die "AIOps chưa lưu log lỗi." "AIOps did not keep the error
 if [ "$MANUAL" = 1 ]; then say "Ứng dụng vẫn đang hỏng. Hãy mở mục Sự cố trong giao diện để xử lý." "The application is still broken. Open Incidents in the interface to repair it."; exit 0; fi
 
 say "4. Khôi phục bản trước" "4. Return to the previous version"
-k -n "$DEMO" rollout undo deploy/$APP >/dev/null
+k -n "$DEMO" rollout undo deploy/$APP >/dev/null 2>&1
 k -n "$DEMO" rollout status deploy/$APP --timeout 120s >/dev/null
 say "5. Chờ AIOps xác nhận đã phục hồi (cần vài phút chạy ổn định)…" "5. Wait for AIOps to confirm the recovery (it wants a few stable minutes)…"
 LIMIT=$(( $(k -n "$NS" get configmap aiops-config -o jsonpath='{.data.AUTO_RESOLVE_MINUTES}' 2>/dev/null | grep -E '^[0-9]+$' || echo 10) * 60 + 180 ))

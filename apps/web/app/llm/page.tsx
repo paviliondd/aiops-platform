@@ -141,7 +141,7 @@ function LlmView({ me }: { me: Me }) {
 export default function Page() {
   return (
     <main className="ops-workspace">
-      <h1 style={{ marginBottom: 4 }}>{t("LLM Gateway")}</h1>
+      <h1 style={{ marginBottom: 4 }}>{t("AI provider and budget")}</h1>
       <p style={{ ...muted, marginTop: 0 }}>{t("Manage model access, fallback providers, budgets, and secret redaction.")}</p>
       <Gate min="viewer">{(me) => <LlmView me={me} />}</Gate>
     </main>

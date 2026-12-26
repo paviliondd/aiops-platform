@@ -85,4 +85,5 @@ export const en: Record<string, string> = {
   "observation:observed": "Still failing", "observation:not_observed": "No longer failing", "observation:unknown": "Not enough data",
   "event:detected": "Incident detected", "event:signals_changed": "New signals appeared", "event:reopened": "Reopened", "event:acknowledged": "Someone took it", "event:assigned": "Assigned to", "event:resolved": "Resolved",
   "event:auto_resolved": "Closed automatically, the workload is healthy", "event:escalated": "Escalated", "event:analysis_started": "AI analysis started", "event:analysis_complete": "AI analysis finished", "event:analysis_failed": "AI analysis failed", "event:analysis_not_started": "AI could not run",
+  "{n} times": "{n}×", "{n} patterns": "Patterns: {n}",
 };

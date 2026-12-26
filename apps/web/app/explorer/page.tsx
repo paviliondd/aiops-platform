@@ -43,7 +43,7 @@ function Explorer(){
     if(!active)return;
     setClusters(registry.items);
     const search=window.location.search;
-    if(!search)return;
+    if(!search){const [only]=registry.items;if(registry.items.length===1){setCluster(only.id);setNamespace(only.namespaces[0]??"");}return;}
     const scope=visibleExplorerScope(search,registry.items);
     if(!scope)throw new Error(t("The cluster or namespace in this link is unavailable to your account."));
     setCluster(scope.cluster);
@@ -101,7 +101,7 @@ function Explorer(){
  const items=(data?.items??[]).filter(w=>(filter==="all"||w.kind===filter)&&`${w.name} ${w.kind} ${w.containers.map(c=>c.image).join(" ")}`.toLowerCase().includes(query.toLowerCase()));
  const all=data?.items??[];
  return <>
- <header className="ops-heading"><div><div className="ops-eyebrow">{t("PERSONAL OPERATIONS / READ ONLY")}</div><h1>{t("Explore before you change.")}</h1><p>{t("Inspect workloads, ownership, and revisions.")}</p></div><span className="ops-preview">{t("Read-only")}</span></header>
+ <header className="ops-heading"><div><h1>{t("Workloads")}</h1><p>{t("Inspect workloads, ownership, and revisions.")}</p></div><span className="ops-preview">{t("Read-only")}</span></header>
  <div className="ops-filters"><select aria-label={t("Explorer cluster")} value={cluster} disabled={busy} onChange={e=>{setCluster(e.target.value);setNamespace(clusters.find(c=>c.id===e.target.value)?.namespaces[0]??"");clearScope();}}><option value="">{t("Select a cluster")}</option>{clusters.map(c=><option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}</select><select aria-label={t("Explorer namespace")} value={namespace} disabled={busy||!current} onChange={e=>{setNamespace(e.target.value);clearScope();}}>{current?.namespaces.map(ns=><option key={ns}>{ns}</option>)}</select><button className="ops-button" onClick={load} disabled={busy||!cluster||!namespace}>{t("Explore namespace")}</button><a className="ops-link" href="/clusters">{t("Incidents & logs ↗")}</a></div>
  {busy&&<p role="status" className="ops-subtle">{t("Reading the Kubernetes API…")}</p>}{error&&<div role="alert" className="ops-callout">{error}</div>}
  {!data&&!busy&&!error&&<section className="ops-panel"><h2>{t("Select a namespace")}</h2><p className="ops-copy">{t("Choose a cluster and namespace to view workloads and their resources.")}</p>{!clusters.length&&<p className="ops-subtle">{t("No clusters are available to this account. An administrator can configure the registry.")}</p>}</section>}

@@ -4,13 +4,21 @@ import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { apiFetch, errorText } from "../../lib/auth";
 
-type Action = { type: string; kind: string; namespace: string; name: string };
+type Action = { type: string; kind: string; namespace: string; name: string; to_revision?: number; replicas?: number };
 type Target = Omit<Action, "type"> & { id: string; cluster_id: string };
-type Incident = { id: string; cluster_id: string; namespace: string; evidence: unknown; plan: unknown };
+type Incident = { id: string; cluster_id: string; namespace: string; evidence: unknown; plan: unknown; diagnosis: unknown };
 type Proposal = { id: string; binding?: { preview?: unknown } };
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+function describe(action: Action): string {
+  const name = action.name;
+  if (action.type === "rollout_undo") return action.to_revision ? t("Roll {name} back to revision {n}", { name, n: action.to_revision }) : t("Roll {name} back to the previous revision", { name });
+  if (action.type === "rollout_restart") return t("Restart {name}", { name });
+  if (action.type === "scale") return t("Set {name} to {n} replicas", { name, n: action.replicas ?? 0 });
+  return t("Change CPU or memory of {name}", { name });
 }
 
 export default function IncidentChange({ incident }: { incident: Incident }) {
@@ -26,8 +34,10 @@ export default function IncidentChange({ incident }: { incident: Incident }) {
   const evidence = record(incident.evidence);
   const owner = record(evidence.owner);
   const workload = record(owner.workload);
-  const plan = record(incident.plan);
-  const actions = Array.isArray(plan.actions) ? plan.actions.filter((candidate): candidate is Action => {
+  // The AI plan comes first. Without one, the built-in rules may still know a safe action.
+  const planned = record(incident.plan).actions, ruled = record(incident.diagnosis).actions;
+  const proposed = Array.isArray(planned) && planned.length ? planned : ruled;
+  const actions = Array.isArray(proposed) ? proposed.filter((candidate): candidate is Action => {
     const action = record(candidate);
     return typeof action.type === "string" && typeof action.kind === "string" && typeof action.name === "string"
       && action.namespace === incident.namespace
@@ -75,17 +85,17 @@ export default function IncidentChange({ incident }: { incident: Incident }) {
     }
   }
 
-  if (!action) return <p className="ops-subtle">{t("No RCA action is linked to this workload.")}</p>;
+  if (!action) return <p className="ops-subtle">{t("There is no change to run for this incident yet. Follow the steps above.")}</p>;
 
   return <section aria-label={t("Proposed remediation")}>
     <h3>{t("Proposed remediation")}</h3>
     <div className="ops-filters">
-      <label>{t("RCA action")}{" "}<select value={selected} disabled={busy} onChange={(event) => {
+      <label>{t("Change")}{" "}<select value={selected} disabled={busy} onChange={(event) => {
         setSelected(Number(event.target.value));
         setTargetId("");
         setProposal(null);
         setError("");
-      }}>{actions.map((item, index) => <option key={index} value={index}>{item.type} · {item.name}</option>)}</select></label>
+      }}>{actions.map((item, index) => <option key={index} value={index}>{describe(item)}</option>)}</select></label>
       {matching.length > 1 && <label>{t("Target GitOps")}{" "}<select value={targetId} disabled={busy}
         onChange={(event) => setTargetId(event.target.value)}>
         <option value="">{t("Select a target")}</option>
@@ -94,11 +104,11 @@ export default function IncidentChange({ incident }: { incident: Incident }) {
     </div>
     {gitops && <p className="ops-callout">{t("GitOps manages this workload. Preview the change as a pull request.")}</p>}
     {targetsError && <p role="status" className="ops-subtle">{targetsError}</p>}
-    {!loadingTargets && !targetsError && canProposePr && !matching.length &&
+    {gitops && !loadingTargets && !targetsError && canProposePr && !matching.length &&
       <p className="ops-subtle">{t("No GitOps target matches this workload and namespace.")}</p>}
     <div className="ops-filters">
-      <button className="ops-button" disabled={busy || gitops} onClick={() => propose("hotfix")}>{t("Preview hotfix")}</button>
-      <button className="ops-button" disabled={busy || !target || !canProposePr} onClick={() => propose("gitops")}>{t("Preview GitOps PR")}</button>
+      <button className="ops-button" disabled={busy || gitops} onClick={() => propose("hotfix")}>{t("Preview and request approval")}</button>
+      {matching.length > 0 && <button className="ui-button" disabled={busy || !target || !canProposePr} onClick={() => propose("gitops")}>{t("Preview GitOps PR")}</button>}
     </div>
     {busy && <p role="status">{t("Preparing preview and approval request…")}</p>}
     {error && <p className="ops-callout" role="alert">{error}</p>}

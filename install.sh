@@ -355,9 +355,27 @@ apply_chart() { # apply_chart values.json
   if [ "$DRY" = 1 ]; then h upgrade --install "$RELEASE" "$SOURCE/deploy/helm/aiops" $args -f "$1" --dry-run=server >"$TMP/dry" 2>&1 || { tail -20 "$TMP/dry" >&2; exit 1; }
     ok "Chạy thử thành công, chưa thay đổi gì." "The dry run succeeded; nothing was changed."; return; fi
   say "Đang triển khai (thường 1–3 phút)…" "Deploying (usually 1–3 minutes)…"
-  if ! h upgrade --install "$RELEASE" "$SOURCE/deploy/helm/aiops" $args -f "$1" --wait --timeout 10m >"$TMP/helm" 2>&1; then
-    tail -5 "$TMP/helm" >&2; explain_pods; die "Triển khai chưa xong. Sửa lỗi trên rồi chạy lại lệnh này; dữ liệu không bị mất." "The deployment did not finish. Fix the problem above and run this command again; no data is lost."
+  clear_stale_operation
+  # Not helm --wait: with most cloud storage the backup volume is created only when the first backup runs.
+  if ! h upgrade --install "$RELEASE" "$SOURCE/deploy/helm/aiops" $args -f "$1" >"$TMP/helm" 2>&1; then
+    tail -5 "$TMP/helm" >&2; die "Kubernetes từ chối cấu hình trên. Không có dữ liệu nào bị mất." "Kubernetes rejected the configuration above. No data is lost."
   fi
+  wait_ready || { explain_pods; die "Triển khai chưa xong. Sửa lỗi trên rồi chạy lại lệnh này; dữ liệu không bị mất." "The deployment did not finish. Fix the problem above and run this command again; no data is lost."; }
+}
+wait_ready() { # every component, within ten minutes together
+  local end=$((SECONDS + 600)) item left
+  for item in $(kn get statefulset,deploy -l app.kubernetes.io/part-of=aiops -o name); do
+    left=$((end - SECONDS)); [ "$left" -gt 1 ] || return 1
+    kn rollout status "$item" --timeout "${left}s" >/dev/null 2>&1 || return 1
+  done
+}
+clear_stale_operation() { # an interrupted helm leaves a lock that blocks every later run
+  local held stamp
+  held=$(kn get secret -l "owner=helm,name=$RELEASE" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels.status}{" "}{.metadata.labels.modifiedAt}{"\n"}{end}' 2>/dev/null | grep ' pending-' | tail -1) || true
+  [ -n "$held" ] || return 0
+  stamp=${held##* }
+  if [ $(($(date +%s) - ${stamp:-0})) -lt 120 ]; then die "Một lần cài khác đang chạy. Chờ hai phút rồi thử lại." "Another installation is running. Wait two minutes and try again."; fi
+  kn delete secret "${held%% *}" >/dev/null
 }
 installed() { [ -n "$INSTALLED" ] || die "Chưa cài AIOps trong namespace $NS. Chạy: ./install.sh install" "AIOps is not installed in namespace $NS. Run: ./install.sh install"; case "$INSTALLED" in Helm/*) ;; *) die "Bản trong namespace $NS không do script này cài." "The installation in namespace $NS was not made by this script." ;; esac; }
 restart() { kn rollout restart deploy -l app.kubernetes.io/part-of=aiops >/dev/null; kn rollout status deploy/aiops-api --timeout 180s >/dev/null || { explain_pods; return 1; }; }
@@ -433,9 +451,14 @@ ingress_values() {
 }
 
 cmd_expose() {
-  installed; [ -n "$HOST" ] || ask HOST "Tên miền" "Host name" ""
+  installed
+  if [ -n "$NODE_PORT" ]; then
+    printf '{"service":{"type":"NodePort","nodePort":%s}}' "$NODE_PORT" > "$TMP/values.json"; apply_chart "$TMP/values.json"
+    ok "Đã mở cổng $NODE_PORT trên các node. Kết nối này không mã hóa, chỉ dùng trong mạng riêng." "Port $NODE_PORT is open on the nodes. This connection is not encrypted; use it only on a private network."; return
+  fi
+  [ -n "$HOST" ] || ask HOST "Tên miền" "Host name" ""
   [ -n "$HOST" ] || die "Cần --host." "--host is required."
-  [ -n "$INGRESSES$INGRESS_CLASS" ] || die "Cụm chưa có Ingress controller. Hãy cài một loại trước, hoặc dùng: ./install.sh install --node-port 30080" "The cluster has no Ingress controller. Install one first, or use: ./install.sh install --node-port 30080"
+  [ -n "$INGRESSES$INGRESS_CLASS" ] || die "Cụm chưa có Ingress controller. Hãy cài một loại trước, hoặc dùng: ./install.sh expose --node-port 30080" "The cluster has no Ingress controller. Install one first, or use: ./install.sh expose --node-port 30080"
   [ -n "$TLS_SECRET" ] || warn "Chưa có --tls-secret nên mật khẩu sẽ đi qua HTTP không mã hóa." "Without --tls-secret, passwords travel over unencrypted HTTP."
   [ -n "$TLS_SECRET" ] || confirm "Vẫn tiếp tục?" "Continue anyway?" || exit 0
   { printf '{'; ingress_values | sed 's/^,//'; printf '}'; } > "$TMP/values.json"
@@ -459,7 +482,7 @@ cmd_open() {
   kn port-forward --address "$ADDRESS" svc/aiops-web "$PORT:80"
 }
 
-api() { kn exec deploy/aiops-api -c api -- python -c "import sys,urllib.request as u
+api() { kn exec deploy/aiops-api -- python -c "import sys,urllib.request as u
 try: print(u.urlopen('http://127.0.0.1:8000$1',timeout=8).read().decode())
 except Exception as e: print(getattr(e,'read',lambda:str(e).encode())().decode())" 2>/dev/null; }
 
@@ -550,7 +573,7 @@ cmd_doctor() {
   if k get ds -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null | grep -E 'calico|cilium|weave|antrea|kube-router|canal|azure-npm|aws-node|anetd|kindnet' >/dev/null; then ok "Mạng của cụm áp dụng NetworkPolicy" "The cluster network enforces NetworkPolicy"; else warn "Không chắc mạng của cụm có áp dụng NetworkPolicy. Database vẫn có mật khẩu." "The cluster network may not enforce NetworkPolicy. The database still needs a password."; fi
   if [ -n "$INSTALLED" ]; then cmd_status; title "Lỗi gần đây trong log của AIOps" "Recent errors in AIOps logs"
     local d; for d in aiops-api aiops-collector aiops-executor aiops-web; do kn logs "deploy/$d" --tail 300 2>/dev/null | grep -E 'ERROR|CRITICAL|Traceback' | tail -3 | sed "s/^/  $d: /" || true; done
-    kn get events --field-selector type=Warning --sort-by=.lastTimestamp -o custom-columns=T:.lastTimestamp,R:.reason,M:.message --no-headers 2>/dev/null | tail -5 | sed 's/^/  /'; fi
+    kn get events --field-selector type=Warning --sort-by=.lastTimestamp -o custom-columns=T:.lastTimestamp,R:.reason,M:.message --no-headers 2>/dev/null | tr -s ' \n' | { grep -vE 'Startup probe|connection refused' || true; } | tail -5 | sed 's/^/  /'; fi
 }
 
 cmd_uninstall() {

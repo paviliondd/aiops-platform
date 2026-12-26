@@ -54,7 +54,7 @@ Mức trần mặc định là **5 USD mỗi ngày**. Khi chạm trần, hệ th
 
 ## Đo chất lượng
 
-Trang **Nhà cung cấp AI** có bài đo **Chất lượng chẩn đoán** trên các ca sự cố đã biết trước đáp án. Kết quả cho biết bộ luật và AI nhận đúng nguyên nhân bao nhiêu phần trăm. Các ca này do nhóm phát triển tự viết theo dạng lỗi thật, nên điểm số **không** phải tỷ lệ đúng trên hệ thống của bạn.
+Trang **Báo cáo** có bài đo **Chất lượng chẩn đoán** trên các ca sự cố đã biết trước đáp án. Kết quả cho biết bộ luật và AI nhận đúng nguyên nhân bao nhiêu phần trăm. Các ca này do nhóm phát triển tự viết theo dạng lỗi thật, nên điểm số **không** phải tỷ lệ đúng trên hệ thống của bạn.
 
 Khi AI chẩn đoán sai một sự cố thật:
 

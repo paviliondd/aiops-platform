@@ -51,7 +51,7 @@ test("both languages define the same codes and placeholders", () => {
 
 test("language, placeholders and unknown codes", () => {
   const english = inLanguage("en"), vietnamese = inLanguage("vi");
-  assert.equal(english.t("{n} times", { n: 3 }), "3 times");
+  assert.equal(english.t("{n} times", { n: 3 }), "3×");
   assert.equal(vietnamese.t("{n} times", { n: 3 }), "3 lần");
   assert.equal(english.t("fact:exit_codes"), "exit codes");
   assert.equal(vietnamese.t("no such sentence"), "no such sentence");

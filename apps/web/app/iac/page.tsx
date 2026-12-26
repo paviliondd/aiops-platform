@@ -94,7 +94,7 @@ function Generator() {
       <div className="iac-examples" role="group" aria-label={t("Examples")}>{EXAMPLES.map(x => <button type="button" key={x.en} onClick={() => setRequest(pick(x))}>{pick(x)}</button>)}</div>
       <div className="ui-filters">
         <label>{t("Cloud")}<select value={provider} onChange={e => setProvider(e.target.value)}><option value="">{t("Read from the request")}</option>{Object.entries(CLOUDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <button className="ui-button" disabled={busy !== ""}>{busy === "new" ? t("Generating…") : t("Generate Terraform")}</button>
+        <button className="ops-button" disabled={busy !== ""}>{busy === "new" ? t("Generating…") : t("Generate Terraform")}</button>
       </div>
     </form>
     <ErrorNote text={error} />

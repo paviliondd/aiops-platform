@@ -20,7 +20,19 @@ def test_export_does_not_invent_recovery_or_expose_evidence(svc):
     assert 'NEVER_EXPORT_RAW_EVIDENCE' not in text and 'abcdef123' not in text
     assert all(line.startswith('    ') for line in text.splitlines() if '<script>' in line or '![beacon]' in line)
     assert 'Chưa xác định' in text and 'MTTR' in text
-    assert 'Chưa có hành động được liên kết' in text
+    assert 'Không có thay đổi nào gắn với sự cố này' in text
+
+
+def test_report_is_readable_in_both_languages_and_keeps_hostile_text_inert(svc):
+    row = document('incident')
+    row.update(first_seen='2026-12-01T10:00:00+00:00', opened_at='2026-12-01T10:00:00+00:00', acknowledged_at='2026-12-01T10:02:05+00:00',
+               resolved_at='2026-12-01T10:30:00+00:00', status='resolved', assignee='lan',
+               notes=[{'at': '2026-12-01T10:05:00+00:00', 'actor': 'lan', 'text': 'checked `x`\n# Not a heading'}],
+               diagnosis={'findings': [{'title': {'vi': 'Hết bộ nhớ', 'en': 'Out of memory'}, 'cause': {'vi': 'Vượt giới hạn.', 'en': 'Over the limit.'}}]})
+    vi, en = build_postmortem(row, [], svc.store), build_postmortem(row, [], svc.store, 'en')
+    assert '30 phút' in vi and '2 phút 5 giây' in vi and 'Hết bộ nhớ' in vi
+    assert '30 min' in en and 'Out of memory' in en and 'Hết bộ nhớ' not in en
+    assert '{' not in en and '\n# Not a heading' not in en
 
 
 def test_export_only_correlated_scope_and_safe_execution_summary(svc):
@@ -44,7 +56,7 @@ def test_postmortem_route_authorizes_namespace_and_records_audit(svc,incident_st
     assert client.get('/api/incidents/allowed/postmortem').status_code == 401
     response = client.get('/api/incidents/allowed/postmortem',headers=headers)
     assert response.status_code == 200 and response.json()['draft']
-    assert '# Incident post-mortem' in response.json()['markdown']
+    assert '# Báo cáo sau sự cố' in response.json()['markdown']
     assert client.get('/api/incidents/hidden/postmortem',headers=headers).status_code == 403
     outsider = bearer(make_token(['viewer'],username='outsider'))
     assert client.get('/api/incidents/allowed/postmortem',headers=outsider).status_code == 403

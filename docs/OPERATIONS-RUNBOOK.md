@@ -7,11 +7,11 @@ Dành cho người trực. Mỗi mục đi theo thứ tự: nhận biết, kiể
 1. Mở **Sự cố**. Danh sách xếp theo mức nghiêm trọng. Bấm **Tôi nhận xử lý** để đồng đội biết bạn đang làm; việc này cũng dừng nhắc lại.
 2. Đọc **Nguyên nhân** và bằng chứng. Mở **Log lỗi** và **Diễn biến** nếu chưa chắc.
 3. Kiểm tra mục thay đổi gần đây. Sự cố xuất hiện ngay sau một lần triển khai thì quay về bản trước thường là cách nhanh nhất.
-4. Chọn cách xử lý. Với hành động AIOps chạy được, bấm **Gửi duyệt**; người khác duyệt trong vòng 10 phút.
+4. Chọn cách xử lý. Khi có mục **Đề xuất khắc phục**, bấm **Xem trước và gửi duyệt**; người khác duyệt trong vòng 10 phút.
 5. AIOps chạy đúng nội dung đã duyệt, theo dõi tiếp và báo kết quả.
 6. Sự cố tự đóng khi workload ổn định 10 phút. Bấm **Xuất báo cáo** để họp rút kinh nghiệm.
 
-Sự cố chưa ai nhận sau 15 phút sẽ được nhắc lại qua kênh thông báo.
+Sự cố nghiêm trọng chưa ai nhận sau 15 phút sẽ được gửi lại qua kênh thông báo.
 
 ## Lỗi thường gặp
 
@@ -97,7 +97,7 @@ Xem mật khẩu quản trị ban đầu:
 Nếu mật khẩu đã đổi và không còn quản trị viên nào vào được, đặt lại trong pod API. Mật khẩu mới chỉ hiện một lần và phải đổi khi đăng nhập:
 
 ```bash
-kubectl -n aiops exec deploy/aiops-api -c api -- python -m app.local_auth reset admin
+kubectl -n aiops exec deploy/aiops-api -- python -m app.local_auth reset admin
 ```
 
 Bản cài dùng Keycloak hoặc OIDC khác thì đặt lại mật khẩu ở hệ thống đó.

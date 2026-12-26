@@ -29,7 +29,7 @@ export function RuleDiagnosis({ diagnosis, secondary = false }: { diagnosis: Dia
     {facts(first.facts).length > 0 && <ul className="ui-facts">{facts(first.facts).map(f => <li key={f}>{f}</li>)}</ul>}
     <h4>{t("What to do")}</h4>
     <ol className="ui-steps">{first.steps.map(step => <li key={step.title.en}>{pick(step.title)} <span className="ui-risk">{t(`risk:${step.risk}`)}</span></li>)}</ol>
-    {others.length > 0 && <><h4>{t("Also possible")}</h4><ul className="ui-facts">{others.map(o => <li key={o.rule}><b>{pick(o.title)}</b> {pick(o.cause)}</li>)}</ul></>}
+    {others.length > 0 && <><h4>{t("Also possible")}</h4><ul className="ui-facts">{others.map(o => <li key={o.rule}><b>{pick(o.title)}.</b> {pick(o.cause)}</li>)}</ul></>}
   </>;
   return secondary ? <details><summary>{t("Compare with the rule-based diagnosis")}: {pick(first.title)}</summary>{body}</details>
     : <section><h3>{t("Diagnosis from built-in rules")}</h3>{body}</section>;

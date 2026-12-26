@@ -306,3 +306,8 @@ a.now-metric:hover { border-color: #527564; }
   .now-metric strong { font-size: 26px; }
 }
 @media (min-width: 901px) { .ops-app .ops-menu-toggle { display: none; } }
+
+/* Filter rows wrap instead of pushing the page wider than the window. */
+.ops-app .ops-filters { flex-wrap: wrap; align-items: end; }
+.ops-app .ops-filters label { min-width: 0; }
+.ops-app .ops-filters input { max-width: 240px; }
