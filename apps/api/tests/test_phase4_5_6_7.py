@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from app.audit import AuditService, InMemoryAuditStore
 from app.clusters import ClusterConfig, Registry
 from app.deps import get_approval_service, get_audit_service, get_llm_gateway
 from app.gitops import GitLab, apply_action, is_helm_values, load_yaml_manifest
+from app.collector_status import MemoryStatusStore
+from app.deps import get_status_store
 from app.iac_catalog import catalog
 from app.iac_cloud import check_no_skip_comments, evaluate_deploy_policy
 from app.incidents import IncidentService, MemoryIncidentStore, RCAGraphAgent
@@ -257,30 +260,31 @@ def test_3_4_alertmanager_webhook_and_interactive_chatops_callback(monkeypatch, 
         environment="dev",
         binding={"route": "iac_apply", "plan_sha256": "a" * 64},
     )
+    from app.config import settings
+    monkeypatch.setattr(settings, "chatops_identities", json.dumps({"slack:U012AB3CD": {"username": "approver-1", "role": "approver"}}))
     cb_body = {
         "channel": "slack",
-        "actor": "approver-1",
-        "role": "approver",
+        "sender_id": "U012AB3CD",
         "approval_id": created.id,
         "decision": "approve",
         "expected_hash": created.action_hash,
     }
-    raw_bytes = json.dumps(cb_body).encode()
-    bad_sig = "sha256=" + "0" * 64
-    assert (
-        client.post(
-            "/api/integrations/chatops/decision",
-            content=raw_bytes,
-            headers={"Content-Type": "application/json", "X-ChatOps-Signature": bad_sig},
-        ).status_code
-        == 401
-    )
-    good_sig = "sha256=" + hmac.new(b"chatops-hmac-secret-1234567890", raw_bytes, hashlib.sha256).hexdigest()
-    ok_res = client.post(
-        "/api/integrations/chatops/decision",
-        content=raw_bytes,
-        headers={"Content-Type": "application/json", "X-ChatOps-Signature": good_sig},
-    )
+
+    def send(body, stamp=None, signature=None):
+        raw = json.dumps(body).encode()
+        stamp = stamp or str(int(time.time()))
+        good = "sha256=" + hmac.new(b"chatops-hmac-secret-1234567890", stamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+        return client.post("/api/integrations/chatops/decision", content=raw, headers={
+            "Content-Type": "application/json", "X-ChatOps-Timestamp": stamp, "X-ChatOps-Signature": signature or good})
+
+    assert send(cb_body, signature="sha256=" + "0" * 64).status_code == 401
+    # A correctly signed but old request is a replay.
+    assert send(cb_body, stamp=str(int(time.time()) - 600)).json()["detail"]["code"] == "chatops_stale_request"
+    # Nobody can name themselves or pick a role in the message.
+    assert send({**cb_body, "actor": "boss", "role": "admin"}).status_code == 422
+    assert send({**cb_body, "sender_id": "U999"}).json()["detail"]["code"] == "chatops_unknown_identity"
+    assert approvals.get(created.id).status == "pending"
+    ok_res = send(cb_body)
     assert ok_res.status_code == 200
     assert ok_res.json()["status"] == "approved"
 
@@ -686,6 +690,7 @@ def test_6_1_to_6_6_and_7_1_to_7_3_ops_chaos_multicloud_and_security_suite():
     app.dependency_overrides[get_incident_store] = lambda: inc_store
     app.dependency_overrides[get_approval_service] = lambda: approvals
     app.dependency_overrides[get_audit_service] = lambda: audit
+    app.dependency_overrides[get_status_store] = MemoryStatusStore
 
     client = TestClient(app)
     operator = bearer(make_token(["operator"], sub="op-1"))
@@ -722,15 +727,20 @@ def test_6_1_to_6_6_and_7_1_to_7_3_ops_chaos_multicloud_and_security_suite():
     eval_res = client.post("/api/ops/ai-eval", headers=operator)
     assert eval_res.status_code == 200
     assert eval_res.json()["passed"] is True
-    assert eval_res.json()["templates_evaluated"] == 6
+    assert eval_res.json()["templates_evaluated"] == len(catalog())
+    # No provider is configured, so the model has no score at all rather than a perfect one.
+    assert eval_res.json()["llm"] is None
 
     # 6.4 Telemetry & Prometheus metrics
     tel_res = client.get("/api/ops/telemetry", headers=viewer)
     assert tel_res.status_code == 200
-    assert tel_res.json()["alerts"]["watchdog_alert_firing"] is False
+    # No worker has reported in this test: the honest answer is unknown.
+    assert tel_res.json()["components"]["collector"] == "unknown"
+    assert tel_res.json()["alerts"]["collector_alert_firing"] is None
     prom_res = client.get("/metrics")
     assert prom_res.status_code == 200
-    assert "aiops_watchdog_healthy 1" in prom_res.text
+    assert 'aiops_incidents_active{severity="critical",status="open"} 0' in prom_res.text
+    assert "healthy 1" not in prom_res.text and "heartbeat_age_seconds{" not in prom_res.text
 
     # Community reports single-tenant deployment without inventing tenant resources.
     tenant_path = "/api/ops/tenants/team-alpha/scope"
@@ -758,7 +768,9 @@ def test_6_1_to_6_6_and_7_1_to_7_3_ops_chaos_multicloud_and_security_suite():
     chaos_body = chaos_res.json()
     assert chaos_body["signals_tested"] == 6
     assert chaos_body["all_passed"] is True
-    assert chaos_body["avg_mttr_seconds"] < 5.0
+    # A drill in memory measures no recovery time and must not leave incidents behind.
+    assert chaos_body["mttr_seconds"] is None
+    assert inc_store.list() == []
 
     # 7.2 All 3 Multi-Cloud full-stack templates (AWS, Azure, GCP vpc-app-db) pass Checkov + OPA + Cost + Plan
     for prov, params in [

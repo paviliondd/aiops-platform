@@ -94,7 +94,7 @@ class RunbookService:
         row=service.store.get(source_id)
         if not row or (require_healthy and (row.get('state')!='succeeded' or row.get('recovery',{}).get('verdict')!='healthy' or row.get('rollback'))):raise ClusterError('runbook_source_not_healthy',409)
         incident=self.incidents.get(binding['incident_id'])
-        if not incident or incident['cluster_id']!=cfg.id or incident['namespace'] not in cfg.namespaces:raise ClusterError('runbook_incident_scope_mismatch',403)
+        if not incident or incident['cluster_id']!=cfg.id or not cfg.allows(incident['namespace']):raise ClusterError('runbook_incident_scope_mismatch',403)
         context,vector=signature(incident)
         if require_healthy and (binding.get('target') or {}).get('uid') != context['workload_uid']:
             raise ClusterError('runbook_source_workload_changed',409)
@@ -137,7 +137,7 @@ class RunbookService:
         return b['document']
     def suggestions(self,incident,user):
         cfg=self.execution.registry.get(incident['cluster_id'],user)
-        if incident['namespace'] not in cfg.namespaces:raise ClusterError('namespace_forbidden',403)
+        if not cfg.allows(incident['namespace']):raise ClusterError('namespace_forbidden',403)
         context,vector=signature(incident);result=[]
         for row in self.store.candidates(context,vector):
             if row['enabled'] and not row.get('deleted') and datetime.fromisoformat(row['expires_at'])>now():
@@ -166,6 +166,6 @@ class RunbookService:
         row=self.store.get(key)
         if not row:raise ClusterError('runbook_not_found',404)
         cfg=self.execution.registry.get(row['context']['cluster_id'],user)
-        if row['context']['namespace'] not in cfg.namespaces:raise ClusterError('namespace_forbidden',403)
+        if not cfg.allows(row['context']['namespace']):raise ClusterError('namespace_forbidden',403)
         self.execution.audit.record(user.username,'runbook.read',key,{'revision':row['revision']})
         return row

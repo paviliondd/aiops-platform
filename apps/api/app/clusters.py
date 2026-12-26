@@ -9,6 +9,7 @@ import base64
 import json
 import re
 import ssl
+import threading
 import time
 from pathlib import Path
 from typing import Literal
@@ -20,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 NAME = r"^[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?$"
 LABEL = r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$"
+PROTECTED_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
+ALL = "*"
 KINDS = {"Deployment": "deployments", "StatefulSet": "statefulsets", "DaemonSet": "daemonsets"}
 
 
@@ -37,8 +40,13 @@ class ClusterConfig(BaseModel):
     server: str
     ca_file: str
     token_file: str
+    # Fixed names, or exactly ("*",) to follow whatever namespaces the cluster has.
     namespaces: tuple[str, ...] = Field(min_length=1)
+    exclude_namespaces: tuple[str, ...] = ()
+    # Token subjects that may see this cluster; ("*",) means every signed-in account.
     subjects: tuple[str, ...] = ()
+    # A separate executor service holds the write credential; this process cannot write.
+    remote_executor: bool = False
     write_token_file: str | None = None
     sandbox_server: str | None = None
     sandbox_proxy: str = Field(default="http://egress-proxy:3128", pattern=r"^http://[a-z0-9][a-z0-9.-]*:[0-9]{1,5}$")
@@ -54,9 +62,13 @@ class ClusterConfig(BaseModel):
         u = urlsplit(self.server)
         if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ("", "/"):
             raise ValueError("Cluster server must be a fixed HTTPS origin")
-        for ns in self.namespaces:
-            if not re.fullmatch(LABEL, ns) or ns in {"kube-system", "kube-public", "kube-node-lease"}:
-                raise ValueError("Invalid or protected namespace")
+        if self.discovers_namespaces:
+            if len(self.namespaces) != 1:
+                raise ValueError("Use either * or fixed namespaces")
+        elif any(not re.fullmatch(LABEL, ns) or ns in PROTECTED_NAMESPACES for ns in self.namespaces):
+            raise ValueError("Invalid or protected namespace")
+        if any(not re.fullmatch(LABEL, ns) for ns in self.exclude_namespaces):
+            raise ValueError("Invalid excluded namespace")
         for origin in (self.sandbox_server, self.prometheus_url):
             if not origin: continue
             u = urlsplit(origin)
@@ -67,10 +79,24 @@ class ClusterConfig(BaseModel):
                 raise ValueError("Credential references must be absolute paths")
         return self
 
+    @property
+    def discovers_namespaces(self) -> bool:
+        return ALL in self.namespaces
+
+    def allows(self, ns: str) -> bool:
+        if ns in PROTECTED_NAMESPACES or ns in self.exclude_namespaces:
+            return False
+        return bool(re.fullmatch(LABEL, ns)) if self.discovers_namespaces else ns in self.namespaces
+
+    def visible_to(self, user) -> bool:
+        return user.role == "admin" or user.sub in self.subjects or ALL in self.subjects
+
     def public(self):
+        names, reachable = namespace_directory.lookup(self)
         return {"id": self.id, "display_name": self.display_name, "environment": self.environment,
-                "namespaces": list(self.namespaces), "mode": "direct-api",
-                "execution_configured": bool(self.write_token_file and self.sandbox_server)}
+                "namespaces": list(names), "mode": "direct-api", "namespace_discovery": self.discovers_namespaces,
+                **({"reachable": reachable} if self.discovers_namespaces else {}),
+                "execution_configured": bool(self.remote_executor or (self.write_token_file and self.sandbox_server))}
 
 
 class Registry:
@@ -90,7 +116,7 @@ class Registry:
         cfg = self.clusters.get(cluster_id)
         if cfg is None:
             raise ClusterError("cluster_not_found", 404)
-        if user is not None and user.role != "admin" and user.sub not in cfg.subjects:
+        if user is not None and not cfg.visible_to(user):
             raise ClusterError("cluster_forbidden", 403)
         return cfg
 
@@ -112,15 +138,20 @@ class KubeReader:
         self.cfg, self.transport = cfg, transport
 
     def namespace(self, ns: str):
-        if ns not in self.cfg.namespaces:
+        if not self.cfg.allows(ns):
             raise ClusterError("namespace_forbidden", 403)
+
+    def list_namespaces(self) -> tuple[str, ...]:
+        items = self._collection("/api/v1/namespaces")
+        return tuple(sorted(n for n in (i.get("metadata", {}).get("name", "") for i in items
+                                        if i.get("status", {}).get("phase") != "Terminating") if self.cfg.allows(n)))
 
     @staticmethod
     def name(value: str):
         if not re.fullmatch(NAME, value):
             raise ClusterError("invalid_resource_name", 422)
 
-    def _get(self, path: str, params=None, text=False):
+    def _get(self, path: str, params=None, text=False, clean=True):
         try:
             token = short_token(self.cfg.token_file)
             context = ssl.create_default_context(cafile=self.cfg.ca_file) if self.transport is None else True
@@ -134,7 +165,11 @@ class KubeReader:
                         body.extend(chunk)
                         if len(body) > 1_000_000:
                             raise ClusterError("kubernetes_response_too_large", 502)
-            return scrub_text(body.decode()) if text else json.loads(body)
+            if not text:
+                return json.loads(body)
+            # A byte limit can cut a character in half.
+            decoded = body.decode(errors="replace")
+            return scrub_text(decoded) if clean else decoded
         except ClusterError:
             raise
         except Exception:
@@ -177,6 +212,13 @@ class KubeReader:
             "container": container, "previous": str(previous).lower(), "tailLines": 200,
             "limitBytes": 24000, "timestamps": "true", "sinceSeconds": 900}, text=True)
 
+    def logs_since(self, ns: str, name: str, container: str, since):
+        """Raw log text from a point in time, oldest first. The caller must scrub before storing or returning it."""
+        self.namespace(ns); self.name(name); self.name(container)
+        return self._get(f"/api/v1/namespaces/{ns}/pods/{name}/log", {
+            "container": container, "limitBytes": 400000, "timestamps": "true",
+            "sinceTime": since.strftime("%Y-%m-%dT%H:%M:%SZ")}, text=True, clean=False)
+
     def events(self, ns: str, uid: str):
         self.namespace(ns)
         if not re.fullmatch(r"[a-zA-Z0-9-]{1,100}", uid):
@@ -188,6 +230,45 @@ class KubeReader:
         if kind not in KINDS:
             raise ClusterError("workload_kind_forbidden", 403)
         return self._get(f"/apis/apps/v1/namespaces/{ns}/{KINDS[kind]}/{name}")
+
+
+class NamespaceDirectory:
+    """Short cache of discovered namespaces, so listing pages do not call the cluster on every request."""
+
+    TTL = 60
+
+    def __init__(self, reader_factory=None, clock=time.monotonic):
+        self.rows, self.lock, self.clock = {}, threading.Lock(), clock
+        self.reader_factory = reader_factory
+
+    def lookup(self, cfg: ClusterConfig) -> tuple[tuple[str, ...], bool]:
+        """Return (names, reachable). On failure the last known names are kept."""
+        if not cfg.discovers_namespaces:
+            return cfg.namespaces, True
+        with self.lock:
+            cached = self.rows.get(cfg)
+        if cached and self.clock() - cached[0] < self.TTL:
+            return cached[1], cached[2]
+        try:
+            row = (self.clock(), (self.reader_factory or KubeReader)(cfg).list_namespaces(), True)
+        except ClusterError:
+            # Retry soon, but do not make every request wait for a dead cluster.
+            row = (self.clock() - self.TTL + 10, cached[1] if cached else (), False)
+        with self.lock:
+            self.rows[cfg] = row
+        return row[1], row[2]
+
+
+namespace_directory = NamespaceDirectory()
+
+
+def namespaces_of(cfg: ClusterConfig) -> tuple[str, ...]:
+    return namespace_directory.lookup(cfg)[0]
+
+
+def visible_scopes(registry, user) -> dict[str, set[str]]:
+    """Cluster id to namespaces the user may see now."""
+    return {c.id: set(namespaces_of(c)) for c in registry.clusters.values() if c.visible_to(user)}
 
 
 def safe_manifest(obj: dict) -> dict:

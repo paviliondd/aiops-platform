@@ -48,6 +48,39 @@
       "title": "ContainerResources",
       "type": "object"
     },
+    "EvidenceQuote": {
+      "additionalProperties": false,
+      "description": "An exact excerpt. The backend checks it against stored evidence and records whether it matched.",
+      "properties": {
+        "quote": {
+          "maxLength": 400,
+          "minLength": 4,
+          "title": "Quote",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "pod",
+            "events",
+            "logs",
+            "metrics",
+            "owner",
+            "gitops",
+            "recent_changes",
+            "error_patterns",
+            "alert"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "quote"
+      ],
+      "title": "EvidenceQuote",
+      "type": "object"
+    },
     "PatchResource": {
       "additionalProperties": false,
       "properties": {
@@ -139,6 +172,51 @@
         }
       },
       "title": "Quantities",
+      "type": "object"
+    },
+    "RemediationStep": {
+      "additionalProperties": false,
+      "description": "Guidance for a person. Never executed; executable changes only exist as typed actions.",
+      "properties": {
+        "detail": {
+          "maxLength": 1000,
+          "title": "Detail",
+          "type": "string"
+        },
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Risk",
+          "type": "string"
+        },
+        "rollback": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Rollback",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "verify": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Verify",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "detail",
+        "risk"
+      ],
+      "title": "RemediationStep",
       "type": "object"
     },
     "ResourcePatch": {
@@ -346,16 +424,67 @@
       "title": "Actions",
       "type": "array"
     },
+    "category": {
+      "default": "unknown",
+      "enum": [
+        "application",
+        "configuration",
+        "resources",
+        "image",
+        "scheduling",
+        "network",
+        "dependency",
+        "storage",
+        "rollout",
+        "unknown"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
     "confidence": {
       "maximum": 1.0,
       "minimum": 0.0,
       "title": "Confidence",
       "type": "number"
     },
+    "evidence": {
+      "items": {
+        "$ref": "#/$defs/EvidenceQuote"
+      },
+      "maxItems": 8,
+      "title": "Evidence",
+      "type": "array"
+    },
     "explanation": {
       "maxLength": 4000,
       "title": "Explanation",
       "type": "string"
+    },
+    "missing_data": {
+      "items": {
+        "maxLength": 300,
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Missing Data",
+      "type": "array"
+    },
+    "prevention": {
+      "items": {
+        "maxLength": 400,
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Prevention",
+      "type": "array"
+    },
+    "remediation": {
+      "items": {
+        "$ref": "#/$defs/RemediationStep"
+      },
+      "maxItems": 8,
+      "title": "Remediation",
+      "type": "array"
     },
     "root_cause": {
       "maxLength": 2000,

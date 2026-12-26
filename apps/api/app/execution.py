@@ -86,6 +86,11 @@ class MemoryExecutionStore:
         with self.lock: self.rows[key] = copy.deepcopy(document)
     def get(self, key):
         with self.lock: return copy.deepcopy(self.rows.get(key))
+    def unverified(self, before, limit=20):
+        """Successful executions claimed before a time that still have no recovery verdict."""
+        with self.lock:
+            return [copy.deepcopy(r) for r in self.rows.values()
+                    if r.get("state") == "succeeded" and not r.get("recovery") and r.get("claimed_at", "") <= before.isoformat()][:limit]
     def runbook_counts(self, key, revision):
         with self.lock:
             rows=[r for r in self.rows.values() if r.get('runbook_origin',{}).get('id')==key and r['runbook_origin'].get('revision')==revision]
@@ -109,6 +114,11 @@ class PostgresExecutionStore:
         with self.conn() as c:
             row=c.execute("SELECT document FROM executions WHERE approval_id=%s",(key,)).fetchone()
             return row["document"] if row else None
+    def unverified(self, before, limit=20):
+        with self.conn() as c:
+            rows=c.execute("SELECT document FROM executions WHERE document->>'state'='succeeded' AND document->'recovery' IS NULL "
+                           "AND document->>'claimed_at'<=%s ORDER BY document->>'claimed_at' LIMIT %s",(before.isoformat(),limit)).fetchall()
+            return [r["document"] for r in rows]
     def runbook_counts(self, key, revision):
         with self.conn() as c:
             return c.execute("""SELECT count(*) AS total,

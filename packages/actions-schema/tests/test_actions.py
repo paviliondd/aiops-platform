@@ -170,8 +170,12 @@ def test_schema_has_no_free_form_command_fields():
 def test_every_string_in_actions_is_constrained():
     """Trong cac hanh dong (khong tinh Plan), moi chuoi phai co pattern hoac enum/const."""
     schema = json_schema()
+    # Guidance for people is prose. It is only safe because no action can contain it.
+    guidance = {"EvidenceQuote", "RemediationStep"}
+    actions = {k: v for k, v in schema["$defs"].items() if k not in guidance}
+    assert not any(name in json.dumps(actions) for name in guidance)
     loose = []
-    for model, prop, spec in _walk_properties(schema):
+    for model, prop, spec in _walk_properties({"$defs": actions}):
         branches = spec.get("anyOf", [spec])
         for b in branches:
             if b.get("type") == "string" and not any(k in b for k in ("pattern", "enum", "const")):

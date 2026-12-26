@@ -36,7 +36,7 @@ def list_targets(user:User=Depends(require_role('viewer')),registry=Depends(get_
         for target in targets(settings.gitops_targets).values():
             try:
                 cfg=registry.get(target['cluster_id'],user)
-                if target['namespace'] in cfg.namespaces:result.append({k:target[k] for k in ('id','cluster_id','kind','namespace','name')})
+                if cfg.allows(target['namespace']):result.append({k:target[k] for k in ('id','cluster_id','kind','namespace','name')})
             except ClusterError:continue
         return {'items':result}
     except ClusterError as e:raise HTTPException(e.status,detail={'code':e.code}) from None

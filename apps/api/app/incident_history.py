@@ -12,6 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from aiops_scrubber import scrub_text
 
 STATES=('observed','not_observed','unknown')
+LIFECYCLE_DEFAULTS={'status':'open','assignee':None,'acknowledged_at':None,'acknowledged_by':None,'resolved_at':None,
+                    'resolved_by':None,'resolution':None,'escalated_at':None,'reopened_count':0,'notes':[],
+                    'analysis_attempts':0,'analysis_started_at':None,'diagnosis':None,'workload':None}
 
 
 class IncidentQuery(BaseModel):
@@ -22,6 +25,7 @@ class IncidentQuery(BaseModel):
     severity: Literal['critical','warning'] | None = None
     observation: Literal['observed','not_observed','unknown'] | None = None
     analysis_status: Literal['not_started','running','complete','failed'] | None = None
+    status: Literal['open','acknowledged','resolved','active'] | None = None  # active = open or acknowledged
     limit: int = Field(default=50,ge=1,le=100)
     offset: int = Field(default=0,ge=0,le=10000)
 
@@ -52,6 +56,12 @@ def history_view(document):
     doc.setdefault('observation',{'state':'unknown','checked_at':None,'changed_at':None})
     doc.setdefault('timeline',[{'id':'legacy-detected','at':doc['first_seen'],'kind':'detected'}])
     doc.setdefault('timeline_omitted',0)
+    # Lifecycle fields were added later; incidents recorded before that are open until someone closes them.
+    for key,value in LIFECYCLE_DEFAULTS.items():doc.setdefault(key,copy.copy(value))
+    if doc.get('workload') is None:
+        owner=(doc.get('evidence') or {}).get('owner') or {}
+        found=owner.get('workload')
+        doc['workload']={'kind':found['kind'],'name':found['name']} if found else {'kind':'Pod','name':doc.get('pod','unknown')}
     return doc
 
 
@@ -103,7 +113,8 @@ def search_memory(rows,allowed,query):
         if query.severity and row['severity']!=query.severity:continue
         if query.observation and row['observation']['state']!=query.observation:continue
         if query.analysis_status and row['analysis_status']!=query.analysis_status:continue
-        haystack=' '.join([row['id'],row['pod'],*row['signals']]).casefold()
+        if query.status and not (row['status']!='resolved' if query.status=='active' else row['status']==query.status):continue
+        haystack=' '.join([row['id'],row['pod'],row['workload']['name'],*row['signals']]).casefold()
         if needle and needle not in haystack:continue
         items.append(row)
     items.sort(key=lambda x:(x['last_seen'],x['id']),reverse=True)

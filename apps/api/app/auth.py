@@ -7,6 +7,8 @@ Dang nhap dung nhung thieu vai tro -> 403 (va duoc ghi vao Audit Log).
 from dataclasses import dataclass
 
 import jwt
+from functools import lru_cache
+
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
@@ -15,6 +17,7 @@ from jwt.exceptions import PyJWKClientConnectionError
 from .audit import AuditService
 from .config import settings
 from .deps import get_audit_service
+from .local_auth import LocalAuth, LocalAuthError, PostgresUserStore
 
 # Thu tu tang dan: vai tro cao hon bao gom quyen cua vai tro thap hon.
 ROLE_RANK: dict[str, int] = {"viewer": 1, "operator": 2, "approver": 3, "admin": 4}
@@ -53,13 +56,45 @@ def highest_role(roles: list[str]) -> str | None:
     return max(known, key=lambda r: ROLE_RANK[r]) if known else None
 
 
+@lru_cache(maxsize=1)
+def _local_auth() -> LocalAuth:
+    return LocalAuth(PostgresUserStore(settings.database_url), settings.local_auth_secret, settings.local_session_minutes)
+
+
+def get_local_auth() -> LocalAuth:
+    if settings.auth_mode != "local":
+        raise HTTPException(status_code=404, detail={"code": "local_auth_disabled"})
+    try:
+        return _local_auth()
+    except LocalAuthError as error:
+        raise HTTPException(status_code=error.status, detail={"code": error.code}) from None
+
+
+# A person holding a temporary password may only see who they are and set a new one.
+_BEFORE_PASSWORD_CHANGE = {"/api/me", "/api/auth/password"}
+
+
+def _local_user(token: str, path: str, auth: LocalAuth) -> "User":
+    try:
+        row = auth.verify(token)
+    except LocalAuthError:
+        raise _unauthorized("Token khong hop le hoac da het han") from None
+    if row["must_change"] and path not in _BEFORE_PASSWORD_CHANGE:
+        raise HTTPException(status_code=403, detail={"code": "password_change_required"})
+    return User(sub="local:" + row["username"], username=row["username"], email=None, roles=[row["role"]], role=row["role"])
+
+
 def current_user(
+    request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> User:
     if creds is None or creds.scheme.lower() != "bearer":
         raise _unauthorized("Thieu token")
 
     token = creds.credentials
+    if settings.auth_mode == "local":
+        provider = request.app.dependency_overrides.get(get_local_auth, get_local_auth)
+        return _local_user(token, request.url.path, provider())
     try:
         key = get_signing_key(token)
         claims = jwt.decode(

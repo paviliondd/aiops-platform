@@ -3,10 +3,12 @@ import os
 import psycopg
 import pytest
 
-from app import auth, db, deps, main
+from app import auth, clusters, db, deps, main
 from app.approvals import InMemoryApprovalStore, PostgresApprovalStore
 from app.audit import AuditService, InMemoryAuditStore, PostgresAuditStore
+from app.collector_status import MemoryStatusStore
 from app.llm import InMemoryUsageStore, PostgresUsageStore
+from app.logscan import MemoryLogStore
 
 from . import helpers
 
@@ -18,6 +20,11 @@ def _isolate_app(monkeypatch):
     """Moi test: Audit Log trong RAM (khong cham DB that) va khoa JWKS gia lap."""
     audit = AuditService(InMemoryAuditStore())
     main.app.dependency_overrides[deps.get_audit_service] = lambda: audit
+    # Background stores default to RAM so no test reaches a real database by accident.
+    logs, status = MemoryLogStore(), MemoryStatusStore()
+    main.app.dependency_overrides[deps.get_log_store] = lambda: logs
+    main.app.dependency_overrides[deps.get_status_store] = lambda: status
+    clusters.namespace_directory.rows.clear()
     monkeypatch.setattr(auth, "get_signing_key", lambda token: helpers.good_key.public_key())
     yield audit
     main.app.dependency_overrides.clear()
@@ -25,7 +32,8 @@ def _isolate_app(monkeypatch):
 
 def _reset_pg() -> None:
     with psycopg.connect(TEST_DB_URL, autocommit=True) as c:
-        c.execute("DROP TABLE IF EXISTS aws_cost_reads, notification_outbox, runbooks, executions, incidents, approval_votes, approvals, audit_log, llm_usage CASCADE")
+        c.execute("DROP TABLE IF EXISTS schema_migrations, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, "
+                  "local_users, collector_status, aws_cost_reads, notification_outbox, runbooks, executions, incidents, approval_votes, approvals, audit_log, llm_usage CASCADE")
     db.reset_initialized_cache()
     db.ensure_schema(TEST_DB_URL)
 

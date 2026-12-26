@@ -100,6 +100,27 @@ Action = Annotated[
 ACTION_TYPES = ("patch_resource", "rollout_restart", "scale", "rollout_undo")
 
 
+class EvidenceQuote(_Strict):
+    """An exact excerpt. The backend checks it against stored evidence and records whether it matched."""
+
+    source: Literal["pod", "events", "logs", "metrics", "owner", "gitops", "recent_changes", "error_patterns", "alert"]
+    quote: str = Field(min_length=4, max_length=400)
+
+
+class RemediationStep(_Strict):
+    """Guidance for a person. Never executed; executable changes only exist as typed actions."""
+
+    title: str = Field(min_length=1, max_length=200)
+    detail: str = Field(max_length=1000)
+    risk: Literal["low", "medium", "high"]
+    verify: str = Field(default="", max_length=500)
+    rollback: str = Field(default="", max_length=500)
+
+
+CATEGORIES = Literal["application", "configuration", "resources", "image", "scheduling", "network",
+                     "dependency", "storage", "rollout", "unknown"]
+
+
 class Plan(_Strict):
     """Dau ra cua AI RCA Agent: giai thich (van ban tu do, KHONG duoc thuc thi) + danh sach hanh dong co cau truc."""
 
@@ -107,6 +128,11 @@ class Plan(_Strict):
     explanation: str = Field(max_length=4000)
     confidence: float = Field(ge=0.0, le=1.0)
     actions: list[Action] = Field(default_factory=list, max_length=5)
+    category: CATEGORIES = "unknown"
+    evidence: list[EvidenceQuote] = Field(default_factory=list, max_length=8)
+    remediation: list[RemediationStep] = Field(default_factory=list, max_length=8)
+    prevention: list[Annotated[str, Field(max_length=400)]] = Field(default_factory=list, max_length=6)
+    missing_data: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=6)
 
 
 _action_adapter: TypeAdapter[Any] = TypeAdapter(Action)

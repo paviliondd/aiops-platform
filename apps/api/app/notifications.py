@@ -37,8 +37,20 @@ class DeliveryRetryable(Exception):
 
 def message(row):
     # No log/manifest/RCA contents or attacker-controlled hyperlinks.
-    return scrub_text('AIOps incident\n' + '\n'.join(f'{key}: {row.get(key, "unknown")}'
-                     for key in ('id','cluster_id','namespace','pod','severity','signals')))[:3000]
+    heading = {'reopened': 'AIOps incident reopened', 'escalated': 'AIOps incident not acknowledged'}.get(row.get('event'), 'AIOps incident')
+    lines = [heading, *(f'{key}: {row.get(key, "unknown")}' for key in ('id','cluster_id','namespace','pod','severity','signals'))]
+    if row.get('workload'):
+        name = row['workload']
+        lines.append('workload: ' + (name if isinstance(name, str) else name['kind'] + '/' + name['name']))
+    title = row.get('diagnosis') or {}
+    if 'findings' in title:
+        title = (title['findings'] or [{}])[0].get('title', {})
+    if title.get(settings.default_language):
+        lines.append('diagnosis: ' + title[settings.default_language])
+    origin = urlsplit(settings.public_url)
+    if origin.scheme == 'https' and origin.hostname and re.fullmatch(r'[a-zA-Z0-9-]{1,64}', str(row.get('id'))):
+        lines.append(f'https://{origin.netloc}/incidents?incident={row["id"]}')
+    return scrub_text('\n'.join(lines))[:3000]
 
 
 def json_post(url, payload):
@@ -142,9 +154,9 @@ class Notifier:
                     else all(bool(self.env.get(k)) for k in required[c['type']])
                 )} for c in self.channels]}
 
-    def plan(self,row):
+    def plan(self,row,event='detected'):
         from .outbox import entry
-        return [entry(row,c['type'],self.revision) for c in self.channels] if self.enabled and self.outbox_enabled else []
+        return [entry(row,c['type'],self.revision,event) for c in self.channels] if self.enabled and self.outbox_enabled else []
 
     def send(self,row,only=None,detailed=False):
         if not self.enabled:return []

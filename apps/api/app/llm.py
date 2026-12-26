@@ -20,13 +20,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Mapping, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 from aiops_scrubber import scrub, scrub_text
 
 from . import db
 
-SUPPORTED_PROVIDERS = ("anthropic", "openai", "groq")
+SUPPORTED_PROVIDERS = ("anthropic", "openai", "groq", "openai_compatible")
 
 
 class LLMError(Exception):
@@ -52,6 +53,19 @@ class ProviderConfig:
     api_key_env: str
     input_usd_per_mtok: float = 0.0
     output_usd_per_mtok: float = 0.0
+    base_url: str | None = None  # openai_compatible only, for example an in-cluster Ollama or vLLM
+
+
+def _base_url(value: Any, i: int) -> str:
+    """Self-hosted endpoints come from admin configuration only, never from a request."""
+    try:
+        url = urlsplit(value)
+        valid = url.scheme in ("http", "https") and url.hostname and not (url.username or url.password or url.query or url.fragment)
+    except (TypeError, ValueError, AttributeError):
+        valid = False
+    if not valid:
+        raise ValueError(f"LLM_PROVIDERS[{i}].base_url phai la URL http(s) khong kem thong tin dang nhap")
+    return value.rstrip("/")
 
 
 def parse_providers(raw: str) -> list[ProviderConfig]:
@@ -71,7 +85,13 @@ def parse_providers(raw: str) -> list[ProviderConfig]:
             raise ValueError(f"LLM_PROVIDERS[{i}].provider phai thuoc {SUPPORTED_PROVIDERS}")
         if not isinstance(model, str) or not model.strip():
             raise ValueError(f"LLM_PROVIDERS[{i}].model bat buoc (ten model nam trong cau hinh)")
-        if not isinstance(env, str) or not env.strip():
+        base = None
+        if provider == "openai_compatible":
+            base = _base_url(item.get("base_url"), i)
+            env = env or ""  # local model servers often have no key
+        elif item.get("base_url") is not None:
+            raise ValueError(f"LLM_PROVIDERS[{i}].base_url chi dung cho openai_compatible")
+        if not isinstance(env, str) or (not env.strip() and base is None):
             raise ValueError(f"LLM_PROVIDERS[{i}].api_key_env bat buoc (ten bien moi truong chua API key)")
         try:
             pin = float(item.get("input_usd_per_mtok", 0) or 0)
@@ -80,7 +100,7 @@ def parse_providers(raw: str) -> list[ProviderConfig]:
             raise ValueError(f"LLM_PROVIDERS[{i}]: don gia phai la so") from e
         if not math.isfinite(pin) or not math.isfinite(pout) or pin < 0 or pout < 0:
             raise ValueError(f"LLM_PROVIDERS[{i}]: don gia khong duoc am")
-        out.append(ProviderConfig(provider, model.strip(), env.strip(), pin, pout))
+        out.append(ProviderConfig(provider, model.strip(), env.strip(), pin, pout, base))
     return out
 
 
@@ -93,6 +113,7 @@ class Completion:
     text: str
     input_tokens: int
     output_tokens: int
+    truncated: bool = False  # the answer stopped at the output token limit
 
 
 class Provider(Protocol):
@@ -110,7 +131,7 @@ def _check_status(resp: httpx.Response) -> None:
 class AnthropicProvider:
     URL = "https://api.anthropic.com/v1/messages"
 
-    def __init__(self, timeout: float = 60.0, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, timeout: float = 180.0, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False, follow_redirects=False)
 
     def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
@@ -129,15 +150,17 @@ class AnthropicProvider:
         try:
             data = resp.json()
             text = "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text")
-            return Completion(text, int(data["usage"]["input_tokens"]), int(data["usage"]["output_tokens"]))
+            return Completion(text, int(data["usage"]["input_tokens"]), int(data["usage"]["output_tokens"]),
+                              data.get("stop_reason") == "max_tokens")
         except (KeyError, TypeError, ValueError) as e:
             raise ProviderError("bad_response", retryable=False) from e
 
 
 class OpenAIProvider:
     URL = "https://api.openai.com/v1/chat/completions"
+    LIMIT_FIELD = "max_completion_tokens"
 
-    def __init__(self, timeout: float = 60.0, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, timeout: float = 180.0, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False, follow_redirects=False)
 
     def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
@@ -145,8 +168,8 @@ class OpenAIProvider:
         try:
             resp = self._client.post(
                 self.URL,
-                headers={"Authorization": f"Bearer {api_key}", "content-type": "application/json"},
-                json={"model": model, "messages": messages, "max_completion_tokens": max_tokens},
+                headers={"content-type": "application/json", **({"Authorization": f"Bearer {api_key}"} if api_key else {})},
+                json={"model": model, "messages": messages, self.LIMIT_FIELD: max_tokens},
             )
         except httpx.HTTPError as e:
             raise ProviderError(f"network: {type(e).__name__}") from e
@@ -154,7 +177,8 @@ class OpenAIProvider:
         try:
             data = resp.json()
             text = data["choices"][0]["message"]["content"] or ""
-            return Completion(text, int(data["usage"]["prompt_tokens"]), int(data["usage"]["completion_tokens"]))
+            return Completion(text, int(data["usage"]["prompt_tokens"]), int(data["usage"]["completion_tokens"]),
+                              data["choices"][0].get("finish_reason") == "length")
         except (KeyError, IndexError, TypeError, ValueError) as e:
             raise ProviderError("bad_response", retryable=False) from e
 
@@ -162,6 +186,15 @@ class OpenAIProvider:
 class GroqProvider(OpenAIProvider):
     """Fixed-origin compatible transport; model/plan/prices remain admin configuration."""
     URL = "https://api.groq.com/openai/v1/chat/completions"
+
+
+class OpenAICompatibleProvider(OpenAIProvider):
+    """Self-hosted server that speaks the chat completions format. Data stays where that server runs."""
+    LIMIT_FIELD = "max_tokens"
+
+    def __init__(self, base_url: str, **options: Any) -> None:
+        super().__init__(**options)
+        self.URL = base_url + "/chat/completions"
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +324,19 @@ class LLMGateway:
         self.impls.setdefault("openai", OpenAIProvider())
         self.impls.setdefault("groq", GroqProvider())
 
+    def _impl(self, p: ProviderConfig) -> Provider:
+        if p.base_url is None:
+            return self.impls[p.provider]
+        return self.impls.setdefault(f"{p.provider}:{p.base_url}", OpenAICompatibleProvider(p.base_url))
+
+    def _usable(self, p: ProviderConfig) -> bool:
+        return bool(p.base_url and not p.api_key_env) or bool(self.env.get(p.api_key_env))
+
+    def available(self) -> bool:
+        """At least one provider could be called now. Does not contact it."""
+        return any(self._usable(p) for p in self.providers) and \
+            self.usage.spent_since(_start_of_utc_day(datetime.now(timezone.utc))) < self.budget_usd
+
     @classmethod
     def from_settings(cls, settings: Any, usage: UsageStore) -> "LLMGateway":
         try:
@@ -311,7 +357,7 @@ class LLMGateway:
             "configured": bool(self.providers),
             "config_error": self.config_error,
             "providers": [
-                {"provider": p.provider, "model": p.model, "has_key": bool(self.env.get(p.api_key_env)),
+                {"provider": p.provider, "model": p.model, "has_key": self._usable(p),
                  "input_usd_per_mtok": p.input_usd_per_mtok, "output_usd_per_mtok": p.output_usd_per_mtok}
                 for p in self.providers
             ],
@@ -368,12 +414,12 @@ class LLMGateway:
                 budget_skips += 1
                 attempts.append({"provider": p.provider, "model": p.model, "error": "budget"})
                 continue
-            key = self.env.get(p.api_key_env)
-            if not key:
+            key = self.env.get(p.api_key_env) or ""
+            if not self._usable(p):
                 attempts.append({"provider": p.provider, "model": p.model, "error": "missing_api_key"})
                 continue
             try:
-                comp = self.impls[p.provider].complete(p.model, clean_system, clean_prompt, max_tokens, key)
+                comp = self._impl(p).complete(p.model, clean_system, clean_prompt, max_tokens, key)
             except ProviderError as e:
                 self.usage.add(UsageRecord(now, actor, purpose, p.provider, p.model, "error", cost_usd=worst_case, error=str(e)[:200]))
                 spent += worst_case
@@ -389,6 +435,7 @@ class LLMGateway:
                 "input_tokens": comp.input_tokens, "output_tokens": comp.output_tokens,
                 "cost_usd": round(cost, 6),
                 "fallback_used": idx > 0,
+                "truncated": comp.truncated,
                 "redactions": redactions,
             }
 

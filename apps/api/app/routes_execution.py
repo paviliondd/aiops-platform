@@ -3,6 +3,7 @@ from functools import lru_cache
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -24,7 +25,11 @@ router=APIRouter(prefix='/api')
 @lru_cache
 def get_execution_service():
     audit=AuditService(_audit_store())
-    return ExecutionService(ApprovalService(_approval_store(),audit,_policy_client().evaluate),get_registry(),PostgresExecutionStore(settings.database_url),audit)
+    options={}
+    if settings.execution_backend=='inline':
+        from .direct_execution import DirectKube
+        options['sandbox_factory']=DirectKube
+    return ExecutionService(ApprovalService(_approval_store(),audit,_policy_client().evaluate),get_registry(),PostgresExecutionStore(settings.database_url),audit,**options)
 
 class ProposalBody(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
@@ -64,6 +69,10 @@ async def dispatch(approval_id: str,body: DispatchBody,user: User=Depends(requir
         from datetime import datetime, timezone
         service.approvals._require_open(a,datetime.now(timezone.utc),expect='approved')
         service.audit.record(user.username,'execution.dispatch_requested',a.id,{'action_hash':a.action_hash})
+        if settings.execution_backend=='inline':
+            # Off the event loop: the Kubernetes call blocks. The recovery check follows in the background.
+            row=await run_in_threadpool(service.execute,a.id,body.expected_hash,user)
+            return {'workflow_id':None,'approval_id':a.id,'state':row['state']}
         client=await Client.connect(settings.temporal_address)
         handle=await client.start_workflow(ExecuteWorkflow.run,{'approval_id':a.id,'expected_hash':body.expected_hash,'actor':asdict(user),'rollback_approval_id':body.rollback_approval_id},id='execution-'+a.id,task_queue=settings.execution_task_queue)
         return {'workflow_id':handle.id,'approval_id':a.id,'state':'queued'}
@@ -95,6 +104,13 @@ async def attach_rollback(approval_id: str,body: AttachRollbackBody,user: User=D
     try:
         rollback=validate_rollback(service,approval_id,body.rollback_approval_id,user,body.expected_hash)
         service.audit.record(user.username,'execution.rollback_attach_requested',approval_id,{'rollback_approval_id':rollback.id,'action_hash':rollback.action_hash})
+        if settings.execution_backend=='inline':
+            row=service.store.get(approval_id)
+            if row.get('recovery'):raise ClusterError('recovery_already_verified',409)
+            row['attached_rollback']={'approval_id':rollback.id,'expected_hash':body.expected_hash,'actor':asdict(user)}
+            service.store.save(approval_id,row)
+            service.audit.record(user.username,'execution.rollback_attached',approval_id,{'rollback_approval_id':rollback.id,'action_hash':rollback.action_hash})
+            return {'approval_id':approval_id,'rollback_approval_id':rollback.id,'state':'attached'}
         client=await Client.connect(settings.temporal_address)
         handle=client.get_workflow_handle('execution-'+approval_id)
         await handle.signal(ExecuteWorkflow.attach_rollback,{'approval_id':rollback.id,'expected_hash':body.expected_hash,'actor':asdict(user)})

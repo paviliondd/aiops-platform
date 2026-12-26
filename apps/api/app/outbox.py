@@ -15,9 +15,17 @@ from aiops_scrubber import scrub_text
 def clock():return datetime.now(timezone.utc)
 
 
-def entry(incident,channel,revision):
+def entry(incident,channel,revision,event='detected'):
     metadata=json.loads(scrub_text(json.dumps({k:incident.get(k) for k in ('id','cluster_id','namespace','pod','severity','signals')})))
-    return {'id':str(uuid.uuid5(uuid.NAMESPACE_URL,incident['id']+':'+channel+':'+revision)),
+    # Rule titles are fixed text from this repository, so they are safe to show in a chat channel.
+    titles=((incident.get('diagnosis') or {}).get('findings') or [{}])[0].get('title')
+    if titles:metadata['diagnosis']=titles
+    if incident.get('workload'):metadata['workload']=incident['workload']['kind']+'/'+incident['workload']['name']
+    suffix=''
+    if event!='detected':
+        # Each reopening or escalation is a separate delivery; retries of the same one stay idempotent.
+        metadata['event']=event;suffix=':'+event+':'+str(incident.get('reopened_count',0))
+    return {'id':str(uuid.uuid5(uuid.NAMESPACE_URL,incident['id']+':'+channel+':'+revision+suffix)),
             'incident_id':incident['id'],'channel':channel,'revision':revision,'metadata':metadata}
 
 

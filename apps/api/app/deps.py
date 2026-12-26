@@ -50,3 +50,23 @@ def get_approval_service(
     policy: PolicyClient = Depends(get_policy_client),
 ) -> ApprovalService:
     return ApprovalService(_approval_store(), audit, policy.evaluate)
+
+
+@lru_cache(maxsize=1)
+def _log_store():
+    from .logscan import PostgresLogStore
+    return PostgresLogStore(settings.database_url)
+
+
+@lru_cache(maxsize=1)
+def _status_store():
+    from .collector_status import PostgresStatusStore
+    return PostgresStatusStore(settings.database_url)
+
+
+def get_log_store():
+    return _log_store()
+
+
+def get_status_store():
+    return _status_store()

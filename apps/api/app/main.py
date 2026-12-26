@@ -1,3 +1,5 @@
+import logging
+import threading
 from contextlib import asynccontextmanager
 
 import psycopg
@@ -9,7 +11,9 @@ from . import db
 from .access_log import install as install_access_log_redaction
 
 install_access_log_redaction()
+from .auth import _local_auth
 from .config import settings
+from .deps import get_status_store
 from .routes_approvals import router as approvals_router
 from .routes_audit import router as audit_router
 from .routes_llm import router as llm_router
@@ -28,6 +32,10 @@ from .routes_finops import router as finops_router
 from .routes_iac import router as iac_router
 from .routes_iac_cloud import router as iac_cloud_router
 from .routes_ops import router as ops_router
+from .routes_logs import router as logs_router
+from .routes_local_auth import router as local_auth_router
+
+log = logging.getLogger("aiops.api")
 
 
 @asynccontextmanager
@@ -35,12 +43,20 @@ async def lifespan(_: FastAPI):
     # Tao bang khi khoi dong; neu DB chua san sang thi de lan dung dau tien tu tao (khong lam sap API)
     try:
         db.ensure_schema(settings.database_url)
-    except Exception:
-        pass
+        if settings.auth_mode == "local":
+            _local_auth().bootstrap(settings.local_admin_username, settings.local_admin_password)
+    except Exception as error:
+        log.warning("startup_database_unavailable type=%s", type(error).__name__)
+    stop = threading.Event()
+    if settings.execution_backend == "inline":
+        from .executor import start
+        from .routes_execution import get_execution_service
+        start(get_execution_service, get_status_store(), stop)
     yield
+    stop.set()
 
 
-app = FastAPI(title="AIOps Platform API", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="AIOps Platform API", version="0.4.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -67,6 +83,8 @@ app.include_router(finops_router)
 app.include_router(iac_router)
 app.include_router(iac_cloud_router)
 app.include_router(ops_router)
+app.include_router(logs_router)
+app.include_router(local_auth_router)
 
 
 @app.get("/health")

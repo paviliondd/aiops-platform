@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -37,7 +39,37 @@ class Settings(BaseSettings):
     llm_providers: str = "[]"
     llm_daily_budget_usd: float = 5.0
     llm_max_input_chars: int = 60000
-    llm_max_output_tokens: int = 2000
+    # Reasoning models spend output tokens on thinking before they write the JSON answer.
+    llm_max_output_tokens: int = 8000
+
+    # Automatic diagnosis. Rules always run; the LLM pass needs LLM_PROVIDERS and stays inside the daily budget.
+    auto_analyze_enabled: bool = True
+    auto_analyze_max_attempts: int = Field(default=3, ge=1, le=10)
+    default_language: Literal["vi", "en"] = "vi"
+
+    # Incident lifecycle.
+    auto_resolve_minutes: int = Field(default=10, ge=0, le=1440)  # 0 disables automatic resolution
+    escalate_minutes: int = Field(default=15, ge=0, le=1440)      # 0 disables escalation
+
+    # Error log collection.
+    log_scan_enabled: bool = True
+    log_scan_seconds: int = Field(default=60, ge=15, le=3600)
+    log_spike_threshold: int = Field(default=20, ge=1, le=100000)
+    log_retention_days: int = Field(default=30, ge=1, le=365)
+
+    # temporal: durable workflow. inline: the API executes, the collector verifies after 180 seconds.
+    execution_backend: Literal["temporal", "inline"] = "temporal"
+
+    # oidc: external identity provider. local: accounts stored by this service.
+    auth_mode: Literal["oidc", "local"] = "oidc"
+    local_auth_secret: str = ""
+    local_admin_username: str = "admin"
+    local_admin_password: str = ""
+    local_session_minutes: int = Field(default=480, ge=5, le=1440)
+
+    # Maps a chat identity to a platform account:
+    # {"slack:U012AB3CD": {"username": "alice", "role": "approver"}}
+    chatops_identities: str = "{}"
 
     # OIDC (Keycloak). Issuer phai khop claim "iss" trong token (URL ma trinh duyet thay).
     oidc_issuer: str = "http://localhost:8080/realms/aiops"

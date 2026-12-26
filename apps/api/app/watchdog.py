@@ -102,7 +102,7 @@ def validate_rollback(service,forward_id,rollback_id,user,expected_hash=None):
     if not fb or not rb:raise ClusterError('bound_approval_required',409)
     if fb.get('route') not in (None,'hotfix') or rb.get('route') not in (None,'hotfix'):raise ClusterError('rollback_scope_mismatch',409)
     cfg=service.registry.get(fb['cluster_id'],user)
-    if user.role not in ('approver','admin') or original['namespace'] not in cfg.namespaces:
+    if user.role not in ('approver','admin') or not cfg.allows(original['namespace']):
         raise ClusterError('rollback_forbidden',403)
     if content_hash(cfg.model_dump(mode='json')) != fb['registry_hash']:
         raise ClusterError('rollback_configuration_changed',409)

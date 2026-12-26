@@ -1,6 +1,8 @@
-"""Ket noi Postgres va schema. Schema tao idempotent (CREATE IF NOT EXISTS) cho giai doan MVP.
+"""Postgres connection, idempotent baseline schema, and ordered migrations.
 
-Ve sau nen chuyen sang cong cu migration (Alembic). Audit Log duoc bao ve boi trigger chan UPDATE/DELETE/TRUNCATE.
+SCHEMA_SQL is the frozen baseline. Every later change is a new entry in MIGRATIONS: applied once,
+in order, inside one transaction, and recorded in schema_migrations. Never edit a released entry.
+The audit log is protected by triggers that block UPDATE/DELETE/TRUNCATE.
 """
 
 from __future__ import annotations
@@ -124,6 +126,90 @@ DO $runbooks$ BEGIN
 END $runbooks$;
 """
 
+MIGRATIONS: tuple[tuple[int, str, str], ...] = (
+    (1, "incident analyses and evidence snapshots", """
+        CREATE TABLE incident_analyses (
+            id TEXT PRIMARY KEY,
+            incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+            at TIMESTAMPTZ NOT NULL,
+            document JSONB NOT NULL
+        );
+        CREATE INDEX incident_analyses_incident_idx ON incident_analyses (incident_id, at DESC);
+        CREATE TABLE incident_evidence (
+            incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+            evidence_hash TEXT NOT NULL,
+            at TIMESTAMPTZ NOT NULL,
+            document JSONB NOT NULL,
+            PRIMARY KEY (incident_id, evidence_hash)
+        );
+    """),
+    (2, "error log patterns", """
+        CREATE TABLE error_patterns (
+            id TEXT PRIMARY KEY,
+            cluster_id TEXT NOT NULL,
+            namespace TEXT NOT NULL,
+            workload TEXT NOT NULL,
+            container TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            template TEXT NOT NULL,
+            sample TEXT NOT NULL,
+            pod TEXT NOT NULL,
+            total BIGINT NOT NULL,
+            first_seen TIMESTAMPTZ NOT NULL,
+            last_seen TIMESTAMPTZ NOT NULL,
+            muted BOOLEAN NOT NULL DEFAULT FALSE,
+            analysis JSONB
+        );
+        CREATE INDEX error_patterns_scope_idx ON error_patterns (cluster_id, namespace, last_seen DESC);
+        CREATE TABLE error_pattern_buckets (
+            pattern_id TEXT NOT NULL REFERENCES error_patterns(id) ON DELETE CASCADE,
+            bucket TIMESTAMPTZ NOT NULL,
+            count BIGINT NOT NULL,
+            PRIMARY KEY (pattern_id, bucket)
+        );
+        CREATE TABLE log_cursors (
+            id TEXT PRIMARY KEY,
+            at TIMESTAMPTZ NOT NULL
+        );
+    """),
+    (3, "local accounts", """
+        CREATE TABLE local_users (
+            username TEXT PRIMARY KEY,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('viewer','operator','approver','admin')),
+            disabled BOOLEAN NOT NULL DEFAULT FALSE,
+            must_change BOOLEAN NOT NULL DEFAULT FALSE,
+            token_version INTEGER NOT NULL DEFAULT 1,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            locked_until TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+    """),
+    (4, "collector heartbeats", """
+        CREATE TABLE collector_status (
+            id TEXT PRIMARY KEY,
+            at TIMESTAMPTZ NOT NULL,
+            document JSONB NOT NULL
+        );
+    """),
+)
+
+
+def migrate(conn) -> list[int]:
+    """Apply pending migrations. The caller owns the transaction and the advisory lock."""
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
+                 "(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+    done = {row["version"] for row in conn.execute("SELECT version FROM schema_migrations").fetchall()}
+    applied = []
+    for version, name, sql in MIGRATIONS:
+        if version in done:
+            continue
+        conn.execute(sql)
+        conn.execute("INSERT INTO schema_migrations (version, name) VALUES (%s, %s)", (version, name))
+        applied.append(version)
+    return applied
+
+
 _init_lock = threading.Lock()
 _initialized_urls: set[str] = set()
 
@@ -141,6 +227,7 @@ def ensure_schema(url: str) -> None:
         with connect(url) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK_KEY,))
             conn.execute(SCHEMA_SQL)
+            migrate(conn)
         _initialized_urls.add(url)
 
 

@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, Query, Response
 
 from .auth import User, require_role
+from .clusters import visible_scopes
 from .deps import get_approval_service, get_audit_service
 from .incident_history import IncidentQuery
 from .routes_approvals import view as approval_view
@@ -13,11 +14,7 @@ router = APIRouter(prefix="/api/decisions")
 
 
 def _allowed_scopes(user: User, registry) -> dict[str, set[str]]:
-    return {
-        c.id: set(c.namespaces)
-        for c in registry.clusters.values()
-        if user.role == "admin" or user.sub in c.subjects
-    }
+    return visible_scopes(registry, user)
 
 
 def _approval_in_scope(doc: dict, scopes: dict[str, set[str]], is_admin: bool) -> tuple[bool, str | None, str | None]:
@@ -99,7 +96,7 @@ def decisions_overview(
             counts[eff_status] += 1
         binding = doc.get("binding") or {}
         exec_row = execution_service.store.get(approval.id) if cluster_id else None
-        watchdog = (exec_row or {}).get("watchdog") or {}
+        watchdog = (exec_row or {}).get("recovery") or (exec_row or {}).get("watchdog") or {}
         verdict = watchdog.get("verdict")
         if verdict == "healthy":
             counts["healthy"] += 1

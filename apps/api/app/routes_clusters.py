@@ -1,8 +1,12 @@
 from functools import lru_cache
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
+from aiops_scrubber import scrub_text
 from .auth import User, require_role
-from .clusters import ClusterError, KubeReader, Registry, safe_manifest
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+from . import lifecycle
+from .clusters import ClusterError, KubeReader, Registry, safe_manifest, visible_scopes
 from .config import settings
 from .deps import get_audit_service, get_llm_gateway
 from .incidents import IncidentService, PostgresIncidentStore
@@ -31,7 +35,7 @@ def checked(fn):
 
 @router.get("/clusters")
 def clusters(user: User = Depends(require_role("viewer")), registry=Depends(get_registry)):
-    return {"items": [c.public() for c in registry.clusters.values() if user.role == "admin" or user.sub in c.subjects]}
+    return {"items": [c.public() for c in registry.clusters.values() if c.visible_to(user)]}
 
 @router.get("/clusters/{cluster_id}/pods")
 def pods(cluster_id: str, namespace: str, user: User = Depends(require_role("viewer")), registry=Depends(get_registry), audit=Depends(get_audit_service)):
@@ -55,15 +59,42 @@ def collect(cluster_id: str, namespace: str, user: User = Depends(require_role("
 def incidents(query: IncidentQuery = Query(),
               user: User = Depends(require_role("viewer")), registry=Depends(get_registry),
               store=Depends(get_incident_store),audit=Depends(get_audit_service)):
-    allowed = {c.id for c in registry.clusters.values() if user.role == "admin" or user.sub in c.subjects}
     cluster_id=query.cluster_id
     if cluster_id is not None:
         reader_for(cluster_id,user,registry)
-        allowed={cluster_id}
     # Namespace scope is enforced even if configuration has narrowed since collection.
-    scopes={c.id:set(c.namespaces) for c in registry.clusters.values() if c.id in allowed}
+    scopes={k:v for k,v in visible_scopes(registry,user).items() if cluster_id in (None,k)}
     audit.record(user.username,"incident.history_read","",{'cluster_id':cluster_id,'namespace':query.namespace,'limit':query.limit,'offset':query.offset})
     return store.search(scopes,query)
+
+@router.get("/incidents/stats")
+def incident_stats(days: int = Query(default=30, ge=1, le=365), user: User = Depends(require_role("viewer")),
+                   registry=Depends(get_registry), store=Depends(get_incident_store)):
+    """Response times from recorded events. A missing value means nothing was measured, not zero."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows, offset = [], 0
+    scopes = visible_scopes(registry, user)
+    while offset is not None and offset < 2000:
+        page = store.search(scopes, IncidentQuery(limit=100, offset=offset))
+        fresh = [r for r in page["items"] if r["last_seen"] >= since]
+        rows += fresh
+        offset = page["next_offset"] if len(fresh) == len(page["items"]) else None
+
+    def summary(key):
+        values = sorted(v for v in (lifecycle.durations(r)[key] for r in rows) if v is not None)
+        if not values: return {"samples": 0, "mean_seconds": None, "median_seconds": None}
+        return {"samples": len(values), "mean_seconds": round(sum(values) / len(values)), "median_seconds": values[len(values) // 2]}
+    noisy = {}
+    for r in rows:
+        name = f"{r['cluster_id']}/{r['namespace']}/{r['workload']['name']}"
+        noisy[name] = noisy.get(name, 0) + 1 + r["reopened_count"]
+    return {"days": days, "total": len(rows), "by_status": {s: sum(r["status"] == s for r in rows) for s in lifecycle.STATUSES},
+            "critical_active": sum(r["severity"] == "critical" and r["status"] != "resolved" for r in rows),
+            "acknowledge": summary("time_to_acknowledge_seconds"), "resolve": summary("time_to_resolve_seconds"),
+            "auto_resolved": sum(r["resolved_by"] == lifecycle.COLLECTOR for r in rows),
+            "noisiest": [{"workload": k, "incidents": n} for k, n in sorted(noisy.items(), key=lambda x: (-x[1], x[0]))[:5]],
+            "truncated": offset is not None}
+
 
 @router.get("/incidents/{incident_id}")
 def incident(incident_id: str, user: User = Depends(require_role("viewer")), registry=Depends(get_registry), store=Depends(get_incident_store)):
@@ -71,12 +102,53 @@ def incident(incident_id: str, user: User = Depends(require_role("viewer")), reg
     if not row: raise HTTPException(404,detail={"code":"incident_not_found"})
     reader=reader_for(row["cluster_id"],user,registry)
     checked(lambda:reader.namespace(row["namespace"]))
-    return history_view(row)
+    view = history_view(row)
+    return {**view, "durations": lifecycle.durations(view)}
+
+
+class IncidentAction(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+    action: Literal["acknowledge", "assign", "resolve", "reopen", "note"]
+    text: str = Field(default="", max_length=2000)
+    assignee: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
+
+
+@router.post("/incidents/{incident_id}/lifecycle")
+def change_incident(incident_id: str, body: IncidentAction, user: User = Depends(require_role("operator")), registry=Depends(get_registry),
+                    store=Depends(get_incident_store), audit=Depends(get_audit_service)):
+    incident(incident_id, user, registry, store)
+    now, text = datetime.now(timezone.utc), scrub_text(body.text)
+    if body.action in ("note", "resolve") and not text:
+        # A resolution without a reason is useless to the next person who meets the same incident.
+        raise HTTPException(422, detail={"code": "incident_text_required"})
+    changes = {"acknowledge": lambda d: lifecycle.acknowledge(d, user.username, now),
+               "assign": lambda d: lifecycle.assign(d, user.username, body.assignee, now),
+               "resolve": lambda d: lifecycle.resolve(d, user.username, text, now),
+               "reopen": lambda d: lifecycle.reopen(d, user.username, now),
+               "note": lambda d: lifecycle.add_note(d, user.username, text, now)}
+    row = checked(lambda: store.mutate(incident_id, changes[body.action]))
+    audit.record(user.username, "incident." + body.action, incident_id, {"assignee": body.assignee} if body.action == "assign" else {})
+    return {**row, "durations": lifecycle.durations(row)}
+
+
+@router.get("/incidents/{incident_id}/analyses")
+def analyses(incident_id: str, user: User = Depends(require_role("viewer")), registry=Depends(get_registry), store=Depends(get_incident_store)):
+    """Every analysis attempt with the evidence hash, model, tokens and cost it used."""
+    incident(incident_id, user, registry, store)
+    return {"items": store.list_analyses(incident_id),
+            "evidence_versions": [{"at": e["at"], "evidence_hash": e["evidence_hash"]} for e in store.evidence_history(incident_id)]}
+
+
+class AnalyzeRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    force: bool = False
+    language: Literal["vi", "en"] | None = None
+
 
 @router.post("/incidents/{incident_id}/analyze")
-def analyze(incident_id: str, user: User = Depends(require_role("operator")), registry=Depends(get_registry), store=Depends(get_incident_store), audit=Depends(get_audit_service), gateway=Depends(get_llm_gateway)):
+def analyze(incident_id: str, body: AnalyzeRequest | None = None, user: User = Depends(require_role("operator")), registry=Depends(get_registry), store=Depends(get_incident_store), audit=Depends(get_audit_service), gateway=Depends(get_llm_gateway)):
     row = incident(incident_id,user,registry,store)
-    return checked(lambda: IncidentService(store,audit).analyze(row["id"],gateway,user.username))
+    return checked(lambda: IncidentService(store,audit).analyze(row["id"],gateway,user.username,(body or AnalyzeRequest()).force,(body and body.language) or settings.default_language))
 
 
 class IncidentAskRequest(BaseModel):

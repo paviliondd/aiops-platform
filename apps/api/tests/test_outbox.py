@@ -7,7 +7,7 @@ from app.notifications import Notifier,DeliveryRetryable
 from app.audit import AuditService,InMemoryAuditStore
 from .test_clusters import incident_store,reader,config
 
-ROW={'id':'outbox-incident','occurrences':1,'fingerprint':'outbox-fixture','last_seen':clock().isoformat(),'cluster_id':'local','namespace':'shop','pod':'web','signals':['OOMKilled'],'severity':'critical','evidence':{'logs':'NEVER_STORE_RAW_LOGS'}}
+ROW={'id':'outbox-incident','occurrences':1,'fingerprint':'outbox-fixture','first_seen':clock().isoformat(),'last_seen':clock().isoformat(),'cluster_id':'local','namespace':'shop','pod':'web','signals':['OOMKilled'],'severity':'critical','evidence':{'logs':'NEVER_STORE_RAW_LOGS'}}
 ENV={'TELEGRAM_BOT_TOKEN':'123:test_private','TELEGRAM_CHAT_ID':'123'}
 
 
