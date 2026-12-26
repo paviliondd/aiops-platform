@@ -27,7 +27,7 @@ test('validation errors display a readable message', () => {
 });
 test('unexpected API error details do not break the error view', () => {
  const { api } = load({});
- assert.equal(api.errorText(403, { detail: { code: 'policy_denied', reasons: 'unexpected' } }), 'HTTP 403 policy_denied');
+ assert.equal(api.errorText(403, { detail: { code: 'policy_denied', reasons: 'unexpected' } }), 'Policy refused this action. (policy_denied)');
  assert.equal(api.errorText(403, { detail: { reasons: ['Unavailable', false] } }), 'HTTP 403: Unavailable');
 });
 

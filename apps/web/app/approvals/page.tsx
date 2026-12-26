@@ -66,8 +66,8 @@ function ApprovalsView({ me }: { me: Me }) {
 
   useEffect(() => {
     load().catch(() => setErr(t("Could not reach the API")));
-    const t = setInterval(() => load().catch(() => {}), 8000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => load().catch(() => {}), 8000);
+    return () => clearInterval(timer);
   }, [load]);
 
   useEffect(() => {

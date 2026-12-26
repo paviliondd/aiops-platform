@@ -23,7 +23,7 @@ export default function DraftEditor({ filename, value, readOnly, onChange }: Pro
 
   useEffect(() => {
     if (!host.current) return;
-    const lang = filename.endsWith(".yaml") || filename.endsWith(".json") ? "yaml" : "hcl";
+    const lang = /\.(ya?ml|json)$/.test(filename) ? "yaml" : filename.endsWith(".tf") ? "hcl" : "plaintext";
     const model = editor.createModel("", lang);
     const view = editor.create(host.current, {
       model,
