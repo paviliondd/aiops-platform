@@ -71,7 +71,8 @@ def render(domain, target, node, node_ip, tag):
     client.update(redirectUris=[origin + '/callback'], webOrigins=[origin])
     client['attributes']['post.logout.redirect.uris'] = origin
     items.append(obj('ConfigMap', 'aiops-realm', data={'realm-aiops.json': json.dumps(realm)}))
-    items.append(obj('ConfigMap', 'aiops-policy', data={'aiops.rego': (ROOT / 'packages/policies/aiops.rego').read_text()}))
+    policies = {p.name: p.read_text() for p in sorted((ROOT / 'packages/policies').glob('*.rego')) if not p.name.endswith('_test.rego')}
+    items.append(obj('ConfigMap', 'aiops-policy', data=policies))
 
     def service(name, port, nodeport=None):
         spec = {'selector': {'app': name}, 'ports': [{'port': port, 'targetPort': port}]}
@@ -129,7 +130,7 @@ def render(domain, target, node, node_ip, tag):
         runAsUser=999, runAsGroup=999, runAsNonRoot=True)
     service('aiops-redis', 6379)
     deploy('aiops-opa', 'openpolicyagent/opa:1.0.0', 8181, '192Mi', '64Mi',
-           args=['run', '--server', '--addr=0.0.0.0:8181', '/policies/aiops.rego'], probe='/health',
+           args=['run', '--server', '--addr=0.0.0.0:8181', *(f'/policies/{name}' for name in policies)], probe='/health',
            volumes=[{'name': 'policy', 'configMap': {'name': 'aiops-policy'}}],
            mounts=[{'name': 'policy', 'mountPath': '/policies', 'readOnly': True}])
     service('aiops-opa', 8181)

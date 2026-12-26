@@ -573,7 +573,7 @@ cmd_doctor() {
   if k get ds -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null | grep -E 'calico|cilium|weave|antrea|kube-router|canal|azure-npm|aws-node|anetd|kindnet' >/dev/null; then ok "Mạng của cụm áp dụng NetworkPolicy" "The cluster network enforces NetworkPolicy"; else warn "Không chắc mạng của cụm có áp dụng NetworkPolicy. Database vẫn có mật khẩu." "The cluster network may not enforce NetworkPolicy. The database still needs a password."; fi
   if [ -n "$INSTALLED" ]; then cmd_status; title "Lỗi gần đây trong log của AIOps" "Recent errors in AIOps logs"
     local d; for d in aiops-api aiops-collector aiops-executor aiops-web; do kn logs "deploy/$d" --tail 300 2>/dev/null | grep -E 'ERROR|CRITICAL|Traceback' | tail -3 | sed "s/^/  $d: /" || true; done
-    kn get events --field-selector type=Warning --sort-by=.lastTimestamp -o custom-columns=T:.lastTimestamp,R:.reason,M:.message --no-headers 2>/dev/null | tr -s ' \n' | { grep -vE 'Startup probe|connection refused' || true; } | tail -5 | sed 's/^/  /'; fi
+    kn get events --field-selector type=Warning --sort-by=.lastTimestamp -o custom-columns=T:.lastTimestamp,R:.reason,M:.message --no-headers 2>/dev/null | tr -s ' \n' | { grep -vE 'Startup probe|connection refused|UnexpectedJob' || true; } | tail -5 | sed 's/^/  /'; fi
 }
 
 cmd_uninstall() {

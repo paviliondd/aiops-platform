@@ -122,3 +122,12 @@ def test_data_services_accept_only_their_own_callers():
 
 def test_the_chart_ships_the_tested_policy():
     assert (ROOT / 'packages/policies/aiops.rego').read_text() == (ROOT / 'deploy/helm/aiops/policies/aiops.rego').read_text()
+
+
+def test_opa_loads_every_runtime_policy_and_no_tests():
+    bundle, _ = build()
+    shipped = next(x['data'] for x in bundle['items'] if x['metadata']['name'] == 'aiops-policy')
+    assert {'aiops.rego', 'iac_plan.rego', 'iac_role.rego'} <= set(shipped) and not any('test' in name for name in shipped)
+    opa = next(x for x in bundle['items'] if x['kind'] == 'Deployment' and x['metadata']['name'] == 'aiops-opa')
+    args = opa['spec']['template']['spec']['containers'][0]['args']
+    assert {a.removeprefix('/policies/') for a in args if a.startswith('/policies/')} == set(shipped)
