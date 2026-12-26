@@ -109,7 +109,7 @@ RULES = (
       _step("Với JVM, Node.js hoặc Go, đặt giới hạn heap thấp hơn memory limit của container",
             "For JVM, Node.js or Go, set the heap limit below the container memory limit", "medium"))),
     ("image-auth", "image", 95, _event(r"(unauthorized|authentication required|pull access denied|denied: |403 Forbidden)", "ImagePullBackOff"),
-     _t("Không có quyền tải image", "Not authorised to pull the image"),
+     _t("Không tải được image: sai tên hoặc thiếu quyền", "The image could not be pulled: wrong name or no access"),
      _t("Registry từ chối đăng nhập. Thường do thiếu imagePullSecrets, thông tin đăng nhập hết hạn hoặc sai tên repository.",
         "The registry rejected the login. Usually imagePullSecrets is missing, the credentials expired, or the repository name is wrong."),
      (_step("Kiểm tra ServiceAccount hoặc pod có imagePullSecrets đúng namespace", "Check that the pod or its ServiceAccount references imagePullSecrets in the same namespace"),

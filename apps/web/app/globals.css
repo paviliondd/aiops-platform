@@ -309,5 +309,5 @@ a.now-metric:hover { border-color: #527564; }
 
 /* Filter rows wrap instead of pushing the page wider than the window. */
 .ops-app .ops-filters { flex-wrap: wrap; align-items: end; }
-.ops-app .ops-filters label { min-width: 0; }
+.ops-app .ops-filters label { display: grid; gap: 6px; min-width: 0; font-size: 13px; color: #b2c0cc; }
 .ops-app .ops-filters input { max-width: 240px; }

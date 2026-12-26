@@ -113,7 +113,7 @@ def render(domain, target, node, node_ip, tag):
     for name, db, secret in [('aiops-postgres', 'aiops', 'aiops-db'), ('aiops-sso-postgres', 'keycloak', 'aiops-sso-db')]:
         items.append(obj('PersistentVolumeClaim', name, {'accessModes': ['ReadWriteOnce'], 'storageClassName': 'standard',
                      'resources': {'requests': {'storage': '5Gi'}}}))
-        deploy(name, 'pgvector/pgvector:pg16' if db == 'aiops' else 'postgres:16-alpine', 5432, '768Mi', '192Mi',
+        deploy(name, 'pgvector/pgvector:0.8.7-pg16' if db == 'aiops' else 'postgres:16-alpine', 5432, '768Mi', '192Mi',
                env={'POSTGRES_DB': db, 'POSTGRES_USER': db, 'PGDATA': '/var/lib/postgresql/data/pgdata'}, secret=secret,
                volumes=[{'name': 'data', 'persistentVolumeClaim': {'claimName': name}}],
                mounts=[{'name': 'data', 'mountPath': '/var/lib/postgresql/data'}], pinned=True,
@@ -158,7 +158,8 @@ def render(domain, target, node, node_ip, tag):
         worker.pop(key)
     worker['livenessProbe'] = {'exec': {'command': COLLECTOR_ALIVE}, 'initialDelaySeconds': 60, 'periodSeconds': 30, 'timeoutSeconds': 10, 'failureThreshold': 4}
     deploy('aiops-web', f'aiops-web:{tag}', 3000, '512Mi', '128Mi',
-           env={'AIOPS_API_INTERNAL_URL': 'http://aiops-api:8000'}, probe='/runtime-config.js')
+           env={'API_INTERNAL_URL': 'http://aiops-api:8000', 'AIOPS_PUBLIC_API_URL': origin, 'AIOPS_PUBLIC_KEYCLOAK_URL': origin + '/auth',
+                'AIOPS_PUBLIC_KEYCLOAK_REALM': 'aiops', 'AIOPS_PUBLIC_KEYCLOAK_CLIENT_ID': 'aiops-web'}, probe='/runtime-config.js')
     service('aiops-web', 3000, 31300)
     # Data services answer only the workloads that use them. The host proxy reaches the other three.
     for name, port, callers in [('aiops-postgres', 5432, ['aiops-api', 'aiops-collector']), ('aiops-sso-postgres', 5432, ['aiops-keycloak']),

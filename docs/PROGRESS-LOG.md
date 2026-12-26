@@ -185,3 +185,13 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - **Khắc phục triệt để các điểm rà soát bảo mật & vận hành Giai đoạn 1–7:**
   - **GĐ 1 & 5 (`apps/api/app/approvals.py`, `routes_iac_cloud.py`):** Cấm lưu dữ liệu nhạy cảm trong `binding` (`scrub_text` -> `422 sensitive_binding_rejected`), bắt buộc vai trò `admin` (`require_admin: True` -> `403 admin_required`) khi phê duyệt và thực thi `iac_apply` / `iac_permission_expansion`, khóa đồng thời `plan_sha256` và `plan_binary_sha256`, kiểm tra OPA fail-closed và chạy `scan_iac_files` phía server tại `POST /api/iac/templates/publish`.
   - **GĐ 3, 6 & 7 trên VPS (`scripts/deploy_and_verify_phase17.sh`):** Đóng và mask vĩnh viễn cổng `111/tcp` (`rpcbind.socket`/`rpcbind.service`), dọn dẹp ổ đĩa VPS và prune image cũ, cấu hình `ALERTMANAGER_WEBHOOK_SECRET` và `CHATOPS_SIGNING_SECRET` vào Secret/Deployment `aiops-api`, đồng bộ symlink `/opt/aiops/current` → `/home/aiops-platform` cùng image `phase17-complete-r1`, chạy bài kiểm thử pod lỗi thực tế (`chaos-live-probe`) trên Minikube, và đồng bộ toàn bộ mã nguồn + tài liệu về `/Users/philong/Documents/AIOps`.
+
+## 2026-12-27 — Bộ cài một lệnh, AI phân tích log, sinh Terraform từ mô tả, giao diện VI/EN
+
+- `install.sh` nhận dạng cụm và cài, nâng cấp, kiểm tra, sao lưu, gỡ. Đã cài, nâng cấp, gỡ rồi cài lại thật trên kind v1.34; mật khẩu và dữ liệu được giữ.
+- Kịch bản `scripts/demo-incident.sh` chạy trọn trên cụm đó: phát hiện, chẩn đoán, lưu log lỗi, khôi phục, tự đóng sau 10 phút ổn định.
+- Luồng sửa qua AIOps chạy thật: tự duyệt bị từ chối, người thứ hai duyệt, `rollout_undo` thành công, chạy lại bị từ chối.
+- Luồng AI kiểm bằng máy chủ giả lập tương thích OpenAI. Chưa gọi nhà cung cấp AI thật vì chưa có khóa API.
+- Terraform sinh ra qua `terraform test` với nhà cung cấp giả lập và Checkov. Chưa tạo tài nguyên trên tài khoản cloud thật.
+- Trình tạo CloudFormation cũ đã gỡ vì bản nháp không triển khai được. Mẫu catalog `vpc-app-db` cũng không triển khai được và không còn hiện trong giao diện.
+- Kiểm thử: 956 test bộ nhớ, 223 test trên PostgreSQL, 66 test OPA, 47 test web.

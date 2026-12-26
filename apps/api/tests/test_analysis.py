@@ -173,3 +173,14 @@ def test_truncated_answer_is_reported_as_such(incident_store):
     with pytest.raises(Exception):
         IncidentService(incident_store, AuditService(InMemoryAuditStore())).analyze(row["id"], gw, "op")
     assert incident_store.get(row["id"])["analysis_error"] == "output_truncated"
+
+
+def test_rollback_names_the_recorded_revision_or_is_not_offered():
+    undo = {"type": "rollout_undo", "kind": "Deployment", "namespace": "shop", "name": "web"}
+    change = [{"revision": 8, "previous_revision": 7, "minutes_ago": 5, "image_changes": []}]
+    pin = RCAGraphAgent._pin_revision
+    assert pin(undo, {"recent_changes": change})["to_revision"] == 7
+    assert pin({**undo, "to_revision": 5}, {"recent_changes": change})["to_revision"] == 5
+    assert pin(undo, {"recent_changes": []}) is None and pin(undo, {}) is None
+    restart = {**undo, "type": "rollout_restart"}
+    assert pin(restart, {}) == restart

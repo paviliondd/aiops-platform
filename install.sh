@@ -504,8 +504,8 @@ cmd_ai() {
   installed
   if [ -z "$AI_PROVIDER" ]; then
     title "Nhà cung cấp AI" "AI provider"
-    say "  1) Anthropic Claude" "  1) Anthropic Claude"; say "  2) OpenAI" "  2) OpenAI"; say "  3) Máy chủ riêng tương thích OpenAI (Ollama, vLLM…): dữ liệu không rời hệ thống" "  3) Your own OpenAI-compatible server (Ollama, vLLM…): data stays with you"
-    local c; ask c "Số" "Number" 1; case "$c" in 1) AI_PROVIDER=anthropic ;; 2) AI_PROVIDER=openai ;; 3) AI_PROVIDER=openai_compatible ;; *) die "Lựa chọn không hợp lệ." "That choice is not valid." ;; esac
+    say "  1) Anthropic Claude" "  1) Anthropic Claude"; say "  2) OpenAI" "  2) OpenAI"; say "  3) Máy chủ riêng tương thích OpenAI (Ollama, vLLM…): dữ liệu không rời hệ thống" "  3) Your own OpenAI-compatible server (Ollama, vLLM…): data stays with you"; say "  4) Groq" "  4) Groq"
+    local c; ask c "Số" "Number" 1; case "$c" in 1) AI_PROVIDER=anthropic ;; 2) AI_PROVIDER=openai ;; 3) AI_PROVIDER=openai_compatible ;; 4) AI_PROVIDER=groq ;; *) die "Lựa chọn không hợp lệ." "That choice is not valid." ;; esac
   fi
   local key_name="" key="" extra=""
   case "$AI_PROVIDER" in

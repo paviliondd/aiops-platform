@@ -718,12 +718,21 @@ class RCAGraphAgent:
     def _node_ground_evidence(self, state: dict) -> None:
         state["safe_plan"] = ground(state["plan"].model_dump(mode="json", exclude_none=True), state["row"]["evidence"])
 
+    @staticmethod
+    def _pin_revision(action: dict, evidence: dict) -> dict | None:
+        """An approval must name the exact revision. The model may omit it; the recorded rollout history does not."""
+        if action["type"] != "rollout_undo" or action.get("to_revision"):
+            return action
+        previous = next((c["previous_revision"] for c in evidence.get("recent_changes") or [] if c.get("previous_revision")), None)
+        return {**action, "to_revision": previous} if previous else None
+
     def _node_apply_safeguards(self, state: dict) -> None:
         safe = state["safe_plan"]
         suppressed = False
         if state["diagnose_only"] and safe["actions"]:
             safe["actions"] = []
             suppressed = True
+        safe["actions"] = [pinned for pinned in (self._pin_revision(a, state["row"]["evidence"]) for a in safe["actions"]) if pinned]
         kept = [step for step in safe.get("remediation", []) if not COMMAND.search(json.dumps(step, ensure_ascii=False))]
         if len(kept) != len(safe.get("remediation", [])):
             safe["removed_steps"] = len(safe["remediation"]) - len(kept)

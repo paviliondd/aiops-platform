@@ -86,6 +86,7 @@ spec:
     metadata: {labels: {app: $APP}}
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
       securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: app

@@ -7,7 +7,7 @@ Dành cho người trực. Mỗi mục đi theo thứ tự: nhận biết, kiể
 1. Mở **Sự cố**. Danh sách xếp theo mức nghiêm trọng. Bấm **Tôi nhận xử lý** để đồng đội biết bạn đang làm; việc này cũng dừng nhắc lại.
 2. Đọc **Nguyên nhân** và bằng chứng. Mở **Log lỗi** và **Diễn biến** nếu chưa chắc.
 3. Kiểm tra mục thay đổi gần đây. Sự cố xuất hiện ngay sau một lần triển khai thì quay về bản trước thường là cách nhanh nhất.
-4. Chọn cách xử lý. Khi có mục **Đề xuất khắc phục**, bấm **Xem trước và gửi duyệt**; người khác duyệt trong vòng 10 phút.
+4. Chọn cách xử lý. Khi có mục **Thay đổi được đề xuất**, bấm **Xem trước và gửi duyệt**; người khác duyệt trong vòng 10 phút.
 5. AIOps chạy đúng nội dung đã duyệt, theo dõi tiếp và báo kết quả.
 6. Sự cố tự đóng khi workload ổn định 10 phút. Bấm **Xuất báo cáo** để họp rút kinh nghiệm.
 
