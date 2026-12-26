@@ -121,7 +121,9 @@ def _check_opa() -> bool:
 @app.get("/ready")
 def ready(response: Response) -> dict:
     """Readiness: cac phu thuoc (Postgres, Redis, OPA) san sang."""
-    checks = {"postgres": _check_postgres(), "redis": _check_redis(), "opa": _check_opa()}
+    checks = {"postgres": _check_postgres(), "opa": _check_opa()}
+    if settings.redis_url:
+        checks["redis"] = _check_redis()
     ok = all(checks.values())
     if not ok:
         response.status_code = 503

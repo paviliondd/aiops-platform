@@ -179,3 +179,25 @@ def test_alertmanager_native_payload_groups_with_the_workload(incident_store, tm
     assert len(incident_store.list()) == 1 and "CrashLoopBackOff" in incident_store.get(row["id"])["signals"]
     assert send(alert("resolved"))["resolved"] == [row["id"]]
     assert incident_store.get(row["id"])["observation"]["state"] == "not_observed"
+
+
+def test_resource_usage_is_read_per_container_and_names_are_validated(tmp_path):
+    from app.watchdog import resource_metrics
+    cfg = config(tmp_path).model_copy(update={"prometheus_url": "http://prometheus.monitoring.svc:9090"})
+    queries = []
+    def handle(q):
+        queries.append(q.url.params["query"])
+        return httpx.Response(200, json={"data": {"result": [{"metric": {"container": "web"}, "value": [0, "NaN" if "throttled" in queries[-1] else "5"]}]}})
+    usage = resource_metrics(cfg, "shop", "web-1", httpx.MockTransport(handle))
+    assert usage == {"web": {"memory_max_bytes_1h": 5.0, "memory_limit_bytes": 5.0, "cpu_cores_avg_10m": 5.0}}
+    before = len(queries)
+    assert resource_metrics(cfg, "shop", 'x"} or vector(1)', httpx.MockTransport(handle)) == {} and len(queries) == before
+
+
+@pytest.mark.parametrize("url,valid", [("http://prom.monitoring.svc:9090", True), ("http://prom.monitoring.svc.cluster.local", True),
+                                       ("http://prom.example.com", False), ("http://user:pw@prom.monitoring.svc", False), ("https://prom.example.com", True)])
+def test_plain_http_prometheus_only_inside_the_cluster(tmp_path, url, valid):
+    data = {**config(tmp_path).model_dump(), "prometheus_url": url}
+    if valid: ClusterConfig(**data)
+    else:
+        with pytest.raises(ValueError): ClusterConfig(**data)

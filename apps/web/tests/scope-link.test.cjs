@@ -1,14 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const ts = require("typescript");
+const { load } = require("./load.cjs");
 
-const source = fs.readFileSync(path.join(__dirname, "../lib/scope-link.ts"), "utf8");
-const target = { exports: {} };
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
-new Function("exports", outputText)(target.exports);
-const { explorerHref, visibleExplorerScope, incidentHref, incidentTarget } = target.exports;
+const { explorerHref, visibleExplorerScope, incidentHref, incidentTarget } = load("scope-link.ts", { document: { documentElement: { lang: "en" } } });
 
 const clusters = [
   { id: "east", namespaces: ["shop", "tools"] },

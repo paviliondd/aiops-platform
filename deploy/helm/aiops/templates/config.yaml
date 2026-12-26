@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-config") | nindent 2 }}
+data:
+  AUTH_MODE: local
+  LOCAL_ADMIN_USERNAME: {{ .Values.adminUsername | quote }}
+  DEFAULT_LANGUAGE: {{ .Values.language | quote }}
+  OPA_URL: http://aiops-opa:8181
+  REDIS_URL: ""
+  PUBLIC_URL: {{ .Values.publicUrl | quote }}
+  CORS_ORIGINS: {{ .Values.publicUrl | quote }}
+  K8S_CLUSTERS: {{ include "aiops.registry" (dict "ctx" $ "writer" false) | quote }}
+  LLM_PROVIDERS: {{ .Values.llm.providers | toJson | quote }}
+  LLM_DAILY_BUDGET_USD: {{ .Values.llm.dailyBudgetUsd | quote }}
+  AUTO_ANALYZE_ENABLED: {{ .Values.llm.autoAnalyze | quote }}
+  NOTIFICATIONS_ENABLED: {{ gt (len .Values.notifications.channels) 0 | quote }}
+  NOTIFICATION_OUTBOX_ENABLED: {{ gt (len .Values.notifications.channels) 0 | quote }}
+  NOTIFICATION_CHANNELS: {{ .Values.notifications.channels | toJson | quote }}
+  CHATOPS_IDENTITIES: {{ .Values.chatopsIdentities | toJson | quote }}
+  WATCHER_POLL_SECONDS: {{ .Values.collector.pollSeconds | quote }}
+  LOG_SCAN_SECONDS: {{ .Values.collector.logScanSeconds | quote }}
+  LOG_SPIKE_THRESHOLD: {{ .Values.collector.logSpikeThreshold | quote }}
+  LOG_RETENTION_DAYS: {{ .Values.collector.logRetentionDays | quote }}
+  AUTO_RESOLVE_MINUTES: {{ .Values.collector.autoResolveMinutes | quote }}
+  ESCALATE_MINUTES: {{ .Values.collector.escalateMinutes | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-policy") | nindent 2 }}
+data:
+  aiops.rego: |
+    {{- .Files.Get "policies/aiops.rego" | nindent 4 }}

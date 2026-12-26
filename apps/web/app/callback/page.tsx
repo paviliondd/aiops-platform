@@ -1,33 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { handleCallback } from "../../lib/auth";
+import { handleCallback, takeReturnPath } from "../../lib/auth";
+import { t } from "../../lib/i18n";
 
 export default function Callback() {
   const [error, setError] = useState<string | null>(null);
-
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     handleCallback()
-      .then(() => window.location.replace("/"))
+      .then(() => window.location.replace(takeReturnPath()))
       .catch((e: Error) => setError(e.message));
   }, []);
-
-  return (
-    <main style={{ maxWidth: 720, margin: "64px auto", padding: "0 24px" }}>
-      {error ? (
-        <>
-          <h2>Sign-in failed</h2>
-          <p style={{ color: "#ff8a8a" }}>{error}</p>
-          <a href="/" style={{ color: "#8ab4ff" }}>
-            Return home
-          </a>
-        </>
-      ) : (
-        <p>Completing sign-in…</p>
-      )}
-    </main>
-  );
+  return <main className="ops-workspace">
+    {error ? <section className="ops-panel">
+      <h2>{t("Sign-in failed")}</h2>
+      <p className="ui-error" role="alert">{error}</p>
+      <a className="ops-button" href="/">{t("Try again")}</a>
+    </section> : <p role="status">{t("Completing sign-in…")}</p>}
+  </main>;
 }

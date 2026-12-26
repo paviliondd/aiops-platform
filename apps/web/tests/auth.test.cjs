@@ -1,13 +1,11 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const vm=require('node:vm');
-const ts=require('typescript');
+const {load:loadModule}=require('./load.cjs');
 function load(entries,env={}){
  const storage=new Map(Object.entries(entries));
- const context={exports:{},process:{env:{}},Date,URL,...env,sessionStorage:{getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)}};
- vm.runInNewContext(ts.transpileModule(fs.readFileSync(require.resolve('../lib/auth.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,context);
- return {api:context.exports,storage};
+ const sessionStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
+ const api=loadModule('auth.ts',{process:{env:{}},document:{documentElement:{lang:'en'}},window:undefined,fetch:undefined,...env,sessionStorage});
+ return {api,storage};
 }
 test('anonymous navbar read preserves in-flight PKCE state',()=>{
  const {api,storage}=load({pkce_verifier:'verifier',oidc_state:'state'});
@@ -65,4 +63,27 @@ test("invalid runtime API configuration fails before making a request", async ()
   fetch:async ()=>{assert.fail("unexpected request");},
  });
  await assert.rejects(api.apiFetch("/api/me"),/Invalid public endpoint/);
+});
+
+test('return path accepts only pages of this site',()=>{
+ for(const [saved,expected] of [['/incidents?incident=1','/incidents?incident=1'],['//evil.example','/now'],['/\\evil.example','/now'],['https://evil.example','/now'],['/callback?code=1','/now'],['','/now']]){
+  const {api,storage}=load({aiops_return_to:saved});
+  assert.equal(api.takeReturnPath(),expected);assert.equal(storage.has('aiops_return_to'),false);
+ }
+});
+test('password sign-in stores the session and calls the same origin',async()=>{
+ const calls=[];const window={aiopsPublicConfig:{apiUrl:'same-origin',authMode:'local'}};
+ const fetch=async(url,options)=>{calls.push([url,options]);return {status:200,json:async()=>({access_token:'t1',expires_in:60,must_change:true})};};
+ const {api}=load({},{window,fetch});
+ assert.equal(api.authMode(),'local');
+ assert.deepEqual(await api.passwordLogin('admin','pw'),{mustChange:true});
+ assert.equal(calls[0][0],'/api/auth/login');assert.equal(calls[0][1].headers.Authorization,undefined);
+ assert.equal(api.getAccessToken(),'t1');
+});
+test('refused sign-in shows a sentence and stores nothing',async()=>{
+ const window={aiopsPublicConfig:{apiUrl:'same-origin',authMode:'local'}};
+ const fetch=async()=>({status:401,json:async()=>({detail:{code:'invalid_credentials'}})});
+ const {api}=load({},{window,fetch});
+ await assert.rejects(api.passwordLogin('admin','pw'),/Wrong username or password/);
+ assert.equal(api.getAccessToken(),null);
 });

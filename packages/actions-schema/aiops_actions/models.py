@@ -103,7 +103,7 @@ ACTION_TYPES = ("patch_resource", "rollout_restart", "scale", "rollout_undo")
 class EvidenceQuote(_Strict):
     """An exact excerpt. The backend checks it against stored evidence and records whether it matched."""
 
-    source: Literal["pod", "events", "logs", "metrics", "owner", "gitops", "recent_changes", "error_patterns", "alert"]
+    source: Literal["pod", "events", "logs", "metrics", "owner", "gitops", "recent_changes", "error_patterns", "alert", "resource_usage"]
     quote: str = Field(min_length=4, max_length=400)
 
 

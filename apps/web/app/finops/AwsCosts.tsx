@@ -1,5 +1,6 @@
 "use client";
 
+import { t, when } from "../../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch, errorText } from "../../lib/auth";
 import { displayCost, formatUnits, reconcileAwsSnapshot } from "../../lib/finops";
@@ -47,7 +48,7 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
         if (result.status === 200) setRegistry(result.body as Registry);
         else setMessage(errorText(result.status, result.body));
       })
-      .catch(() => { if (active) setMessage("Could not load AWS configuration."); });
+      .catch(() => { if (active) setMessage(t("Could not load AWS configuration.")); });
     return () => { active = false; };
   }, []);
 
@@ -73,12 +74,12 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
       if (result.status === 200) {
         setSnapshot(result.body as Snapshot);
       } else if (result.status === 404) {
-        setMessage("No snapshot for the selected scope and periods.");
+        setMessage(t("No snapshot for the selected scope and periods."));
       } else {
         setMessage(errorText(result.status, result.body));
       }
     } catch {
-      setMessage("Could not load FinOps data.");
+      setMessage(t("Could not load FinOps data."));
     } finally {
       setBusy(false);
     }
@@ -122,7 +123,7 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
         const rb = rest.reduce((s, d) => s + d.before, 0);
         const rd = rest.reduce((s, d) => s + (d.delta ?? 0), 0);
         drivers.push({
-          service: "Other services",
+          service: t("Other services"),
           current: formatUnits(rc),
           before: formatUnits(rb),
           delta: formatUnits(rd),
@@ -142,7 +143,7 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
       if (res.status !== 200) throw new Error(errorText(res.status, res.body));
       setAiResult(res.body as AiExplanation);
     } catch (e) {
-      setAiError(e instanceof Error ? e.message : "Could not load the AI explanation.");
+      setAiError(e instanceof Error ? e.message : t("Could not load the AI explanation."));
     } finally {
       setExplaining(false);
     }
@@ -150,70 +151,70 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
 
   const canLoad = Boolean(registry?.transport_enabled && scope && month && compare && !busy);
   const money = (units: number | null) =>
-    units === null || !reconciled ? "No data" : displayCost(units, reconciled.currency);
+    units === null || !reconciled ? t("No data") : displayCost(units, reconciled.currency);
 
   return (
     <section style={card}>
-      <h1>AWS costs</h1>
-      <p>Select an accessible Billing View and two consecutive completed months.</p>
-      {registry && !registry.transport_enabled && <p className="ops-callout">Refreshing from AWS is disabled.</p>}
-      {registry?.transport_enabled && !registry.items.length && <p>No Billing Views are available to this account.</p>}
-      {!registry && !message && <p>Loading scopes…</p>}
+      <h1>{t("AWS costs")}</h1>
+      <p>{t("Select an accessible Billing View and two consecutive completed months.")}</p>
+      {registry && !registry.transport_enabled && <p className="ops-callout">{t("Refreshing from AWS is disabled.")}</p>}
+      {registry?.transport_enabled && !registry.items.length && <p>{t("No Billing Views are available to this account.")}</p>}
+      {!registry && !message && <p>{t("Loading scopes…")}</p>}
       {!!registry?.items.length && (
         <>
           <div className="ops-filters">
-            <label>Billing View
+            <label>{t("Billing View")}
               <select style={input} value={scope} disabled={busy} onChange={(e) => change(setScope, e.target.value)}>
-                <option value="">Select a scope</option>
+                <option value="">{t("Select a scope")}</option>
                 {registry.items.map(({ id }) => <option key={id} value={id}>{id}</option>)}
               </select>
             </label>
-            <label>Report month
+            <label>{t("Report month")}
               <input style={input} type="month" value={month} disabled={busy}
                      onChange={(e) => change(setMonth, e.target.value)} />
             </label>
-            <label>Comparison month
+            <label>{t("Comparison month")}
               <input style={input} type="month" value={compare} disabled={busy}
                      onChange={(e) => change(setCompare, e.target.value)} />
             </label>
           </div>
-          <button style={btn} disabled={!canLoad} onClick={() => load("GET")}>Load snapshot</button>
+          <button style={btn} disabled={!canLoad} onClick={() => load("GET")}>{t("Load snapshot")}</button>
           {admin && (
             <>
-              <button style={btn} disabled={!canLoad} onClick={() => load("POST")}>Refresh from AWS</button>
-              <p>Refresh uses a valid cached snapshot when available. AWS may charge for queries.</p>
+              <button style={btn} disabled={!canLoad} onClick={() => load("POST")}>{t("Refresh from AWS")}</button>
+              <p>{t("Refresh uses a valid cached snapshot when available. AWS may charge for queries.")}</p>
             </>
           )}
         </>
       )}
-      {busy && <p role="status">Loading data…</p>}
+      {busy && <p role="status">{t("Loading data…")}</p>}
       {message && <p role="alert">{message}</p>}
       {snapshot && (
         <>
-          <p>{snapshot.scope_id} · {snapshot.cost_basis} · {snapshot.currency ?? "Currency unknown"}</p>
-          <p>Collected at {new Date(snapshot.collected_at).toLocaleString("en-US")}</p>
-          <button style={btn} onClick={() => exportSnapshot(snapshot)}>Export JSON</button>
+          <p>{snapshot.scope_id} · {snapshot.cost_basis} · {snapshot.currency ?? t("Currency unknown")}</p>
+          <p>{t("Collected at")}{" "}{when(snapshot.collected_at)}</p>
+          <button style={btn} onClick={() => exportSnapshot(snapshot)}>{t("Export JSON")}</button>
           {reconciled && (
             <div className="now-metrics" style={{ marginTop: "1rem" }}>
               <article className="now-metric">
-                <div className="ops-eyebrow">AWS costs · {reconciled.month}</div>
+                <div className="ops-eyebrow">{t("AWS costs ·")}{" "}{reconciled.month}</div>
                 <strong className="finops-money">{money(reconciled.total)}</strong>
-                <small>{reconciled.estimated ? "Estimated period" : "Finalized snapshot"}</small>
+                <small>{reconciled.estimated ? t("Estimated period") : t("Finalized snapshot")}</small>
               </article>
               <article className="now-metric">
-                <div className="ops-eyebrow">Change · {reconciled.compare}</div>
+                <div className="ops-eyebrow">{t("Change ·")}{" "}{reconciled.compare}</div>
                 <strong className="finops-money">
                   {reconciled.delta !== null && reconciled.delta > 0 ? "+" : ""}{money(reconciled.delta)}
                 </strong>
                 <small>
-                  {reconciled.change_percent === null ? "Percentage unavailable" : `${reconciled.change_percent.toFixed(2)}%`} · previous period {money(reconciled.previous)}
+                  {reconciled.change_percent === null ? t("Percentage unavailable") : `${reconciled.change_percent.toFixed(2)}%`}{" "}{t("· previous period")}{" "}{money(reconciled.previous)}
                 </small>
               </article>
             </div>
           )}
           {reconciled && reconciled.delta !== null && !!reconciled.drivers.length && (
             <section className="ops-panel" style={{ marginTop: "1rem" }}>
-              <h2>AWS cost changes by service</h2>
+              <h2>{t("AWS cost changes by service")}</h2>
               {reconciled.drivers.slice(0, 10).map((d) => (
                 <div className="finops-waterfall-row" key={d.service}>
                   <span>{d.service}</span>
@@ -226,30 +227,30 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
           )}
           {canAsk && reconciled && reconciled.delta !== null && (
             <section className="ops-panel" style={{ marginTop: "1rem" }}>
-              <h2>FinOps assistant</h2>
+              <h2>{t("FinOps assistant")}</h2>
               <form onSubmit={(e) => { e.preventDefault(); void askAi(); }}>
                 <div className="ops-filters">
-                  <label style={{ flex: 1 }}>Specific question (optional)
+                  <label style={{ flex: 1 }}>{t("Specific question (optional)")}
                     <input value={question} maxLength={500} disabled={explaining}
-                           placeholder="Which AWS service contributed most to the change?"
+                           placeholder={t("Which AWS service contributed most to the change?")}
                            onChange={(e) => setQuestion(e.target.value)} />
                   </label>
                 </div>
                 <button className="ops-button" disabled={explaining}>
-                  {explaining ? "Analyzing…" : "Explain AWS cost changes"}
+                  {explaining ? t("Analyzing…") : t("Explain AWS cost changes")}
                 </button>
               </form>
               {aiError && <p role="alert" className="ops-callout">{aiError}</p>}
               {aiResult && (
                 <div className="ops-callout">
-                  <p><strong>Summary:</strong> {aiResult.summary}</p>
+                  <p><strong>{t("Summary:")}</strong> {aiResult.summary}</p>
                   <ul>
                     {aiResult.key_drivers.map((d) => (
                       <li key={d.service}><strong>{d.service}</strong> ({d.direction}): {d.observation}</li>
                     ))}
                   </ul>
                   {aiResult.missing_evidence.length > 0 && (
-                    <p className="ops-subtle">Additional evidence: {aiResult.missing_evidence.join("; ")}</p>
+                    <p className="ops-subtle">{t("Additional evidence:")}{" "}{aiResult.missing_evidence.join("; ")}</p>
                   )}
                 </div>
               )}
@@ -258,11 +259,11 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
           {snapshot.periods.map((period) => (
             <section key={period.month}>
               <h2>{period.month}</h2>
-              <p>Total {period.total ?? "No data"} {period.total !== null ? snapshot.currency : ""}</p>
-              {period.estimated && <p>AWS marks this period as estimated.</p>}
+              <p>{t("Total")}{" "}{period.total ?? t("No data")} {period.total !== null ? snapshot.currency : ""}</p>
+              {period.estimated && <p>{t("AWS marks this period as estimated.")}</p>}
               {!!period.services.length && (
                 <table style={{ width: "100%", overflowWrap: "anywhere" }}>
-                  <thead><tr><th style={th}>Service</th><th style={th}>Cost {snapshot.currency}</th></tr></thead>
+                  <thead><tr><th style={th}>{t("Service")}</th><th style={th}>{t("Cost")}{" "}{snapshot.currency}</th></tr></thead>
                   <tbody>{period.services.map((service, index) => (
                     <tr key={index}><td style={td}>{service.service}</td><td style={td}>{service.amount}</td></tr>
                   ))}</tbody>

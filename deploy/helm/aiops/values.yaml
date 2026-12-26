@@ -1,0 +1,96 @@
+# Defaults for a small cluster. install.sh fills in what it detects; run it instead of helm where possible.
+
+images:
+  api: aiops-api:local
+  web: aiops-web:local
+  postgres: pgvector/pgvector:pg16
+  opa: openpolicyagent/opa:1.0.0
+  pullPolicy: IfNotPresent
+  # Name of an existing docker-registry Secret, for private registries.
+  pullSecret: ""
+
+cluster:
+  id: local
+  displayName: Kubernetes
+  # production needs two different approvers for every change.
+  environment: dev
+  # ["*"] follows every namespace, including new ones. A fixed list creates Roles instead of ClusterRoles.
+  namespaces: ["*"]
+  excludeNamespaces: []
+
+# Existing Secret with POSTGRES_PASSWORD, DATABASE_URL, LOCAL_AUTH_SECRET and LOCAL_ADMIN_PASSWORD.
+# install.sh creates it once and never rotates it.
+secretName: aiops-secrets
+# Optional Secret: LLM API keys, Telegram/Slack/Teams/email credentials, ALERTMANAGER_WEBHOOK_SECRET, CHATOPS_SIGNING_SECRET.
+integrationsSecretName: aiops-integrations
+
+language: vi
+adminUsername: admin
+publicUrl: ""
+
+llm:
+  # [{"provider":"anthropic","model":"...","api_key_env":"ANTHROPIC_API_KEY","input_usd_per_mtok":2,"output_usd_per_mtok":10}]
+  providers: []
+  dailyBudgetUsd: 5
+  autoAnalyze: true
+
+notifications:
+  # [{"type":"telegram"}]
+  channels: []
+
+# {"slack:U012AB3CD": {"username": "alice", "role": "approver"}}
+chatopsIdentities: {}
+
+collector:
+  pollSeconds: 10
+  logScanSeconds: 60
+  logSpikeThreshold: 20
+  logRetentionDays: 30
+  autoResolveMinutes: 10
+  escalateMinutes: 15
+
+prometheus:
+  url: ""
+  errorRateQuery: ""
+  latencyQuery: ""
+
+# Off by default: the platform only reads. When on, a separate service gets permission to PATCH workloads and
+# still executes nothing without an approved request.
+executor:
+  enabled: false
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: ""
+
+backup:
+  enabled: true
+  schedule: "30 2 * * *"
+  keep: 14
+  size: 5Gi
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""
+  annotations: {}
+
+service:
+  type: ClusterIP
+  nodePort: null
+
+networkPolicy:
+  enabled: true
+
+# Leave user and group ids to the platform, for OpenShift's restricted SCC.
+openshift: false
+
+resources:
+  api: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 768Mi}}
+  collector: {requests: {cpu: 100m, memory: 192Mi}, limits: {memory: 768Mi}}
+  executor: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 512Mi}}
+  web: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+  postgres: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+  opa: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}

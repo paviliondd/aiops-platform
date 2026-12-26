@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "../../lib/i18n";
 import { useEffect, useRef } from "react";
 import { editor } from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/languages/definitions/hcl/register.js";

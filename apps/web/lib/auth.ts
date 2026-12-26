@@ -1,11 +1,16 @@
 // Dang nhap OIDC (Keycloak) bang Authorization Code + PKCE, khong dung thu vien ngoai.
 // Chi chay phia trinh duyet. Token luu sessionStorage (mat khi dong tab) - phu hop MVP/dev.
 
+import { codeText, t } from "./i18n";
+
 type PublicConfig = {
   apiUrl: string;
   keycloakUrl: string;
   realm: string;
   clientId: string;
+  /** "local": built-in accounts with a password form. "oidc": redirect to Keycloak. */
+  authMode: "local" | "oidc";
+  demoMode?: boolean;
 };
 
 declare global {
@@ -19,10 +24,26 @@ const buildConfig: PublicConfig = {
   keycloakUrl: process.env.NEXT_PUBLIC_KEYCLOAK_URL ?? "http://localhost:8080",
   realm: process.env.NEXT_PUBLIC_KEYCLOAK_REALM ?? "aiops",
   clientId: process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? "aiops-web",
+  authMode: "oidc",
 };
 
 function publicConfig(): PublicConfig {
   return { ...buildConfig, ...(typeof window === "undefined" ? undefined : window.aiopsPublicConfig) };
+}
+
+const SAME_ORIGIN = "same-origin";
+
+function apiBase(): string {
+  const value = publicConfig().apiUrl;
+  return value === SAME_ORIGIN ? "" : publicBase(value);
+}
+
+export function demoMode(): boolean {
+  return publicConfig().demoMode === true;
+}
+
+export function authMode(): "local" | "oidc" {
+  return publicConfig().authMode === "local" ? "local" : "oidc";
 }
 
 function publicBase(value: string): string {
@@ -46,6 +67,7 @@ const K = {
   id: "id_token",
   exp: "token_exp",
   config: "aiops_session_config",
+  returnTo: "aiops_return_to",
 };
 
 function configurationKey(): string {
@@ -75,7 +97,38 @@ function randomString(bytes = 32): string {
   return b64url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
+function saveSession(token: string, expiresIn: number): void {
+  sessionStorage.setItem(K.config, configurationKey());
+  sessionStorage.setItem(K.access, token);
+  sessionStorage.setItem(K.exp, String(Date.now() + expiresIn * 1000));
+}
+
+async function passwordRequest(path: string, body: unknown): Promise<{ mustChange: boolean }> {
+  const response = await apiFetch(path, "POST", body);
+  if (response.status !== 200) throw new Error(errorText(response.status, response.body));
+  const session = response.body as { access_token: string; expires_in: number; must_change: boolean };
+  saveSession(session.access_token, session.expires_in);
+  return { mustChange: session.must_change };
+}
+
+export function passwordLogin(username: string, password: string) {
+  clearSession();
+  return passwordRequest("/api/auth/login", { username, password });
+}
+
+export function changePassword(currentPassword: string, newPassword: string) {
+  return passwordRequest("/api/auth/password", { current_password: currentPassword, new_password: newPassword });
+}
+
+/** Where to go after the identity provider returns. Only paths on this site are accepted. */
+export function takeReturnPath(): string {
+  const path = sessionStorage.getItem(K.returnTo) ?? "";
+  sessionStorage.removeItem(K.returnTo);
+  return /^\/(?![/\\])/.test(path) && !path.startsWith("/callback") ? path : "/now";
+}
+
 export async function startLogin(): Promise<void> {
+  sessionStorage.setItem(K.returnTo, window.location.pathname + window.location.search + window.location.hash);
   const { endpoint, clientId } = oidcConfig();
   const verifier = randomString(64);
   const state = randomString(16);
@@ -108,7 +161,7 @@ export async function handleCallback(): Promise<void> {
   const savedState = sessionStorage.getItem(K.state);
   const verifier = sessionStorage.getItem(K.verifier);
   if (!code || !state || state !== savedState || !verifier || !sameSessionConfig()) {
-    throw new Error("The sign-in session expired or could not be verified. Please sign in again.");
+    throw new Error(t("The sign-in session expired or could not be verified. Please sign in again."));
   }
 
   const { endpoint, clientId } = oidcConfig();
@@ -123,7 +176,7 @@ export async function handleCallback(): Promise<void> {
       code_verifier: verifier,
     }),
   });
-  if (!res.ok) throw new Error(`Doi code lay token that bai (${res.status})`);
+  if (!res.ok) throw new Error(t("Could not complete sign-in (HTTP {status}).", { status: res.status }));
   const tok = await res.json();
 
   sessionStorage.removeItem(K.verifier);
@@ -155,6 +208,11 @@ function clearSession(): void {
 }
 
 export function logout(): void {
+  if (authMode() === "local") {
+    clearSession();
+    window.location.href = "/";
+    return;
+  }
   const { endpoint, clientId } = oidcConfig();
   const idToken = sameSessionConfig() ? sessionStorage.getItem(K.id) : null;
   clearSession();
@@ -174,7 +232,7 @@ export async function apiFetch(
   const token = getAccessToken();
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${publicBase(publicConfig().apiUrl)}${path}`, {
+  const res = await fetch(`${apiBase()}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -197,26 +255,40 @@ export async function apiRequest(
   const token = getAccessToken();
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  return fetch(`${publicBase(publicConfig().apiUrl)}${path}`, {
+  return fetch(`${apiBase()}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
-/** Rut thong bao loi de doc tu phan hoi cua API (FastAPI: {detail: string | {code,message,reasons}}). */
+/** A readable message from an API error (FastAPI: {detail: string | {code, message, reasons}}). */
 export function errorText(status: number, body: unknown): string {
   const d = (body as { detail?: unknown } | null)?.detail;
   if (typeof d === "string" && d.trim()) return `HTTP ${status}: ${d}`;
-  if (Array.isArray(d)) return `HTTP ${status}: Invalid request data`;
+  if (Array.isArray(d)) return `HTTP ${status}: ${t("Invalid request data")}`;
   if (d && typeof d === "object") {
     const { code, message, reasons } = d as Record<string, unknown>;
+    const known = typeof code === "string" ? codeText(code) : null;
     const details = [
-      typeof message === "string" ? message.trim() : "",
+      known ?? (typeof message === "string" ? message.trim() : ""),
       ...(Array.isArray(reasons) ? reasons.filter((reason): reason is string => typeof reason === "string") : []),
     ].filter(Boolean);
+    if (known) return `${details.join(" · ")} (${code})`;
     const label = typeof code === "string" && code ? ` ${code}` : "";
     return `HTTP ${status}${label}${details.length ? `: ${details.join(" · ")}` : ""}`;
   }
   return `HTTP ${status}`;
+}
+
+export async function getJson<T>(path: string): Promise<T> {
+  const response = await apiFetch(path);
+  if (response.status !== 200) throw new Error(errorText(response.status, response.body));
+  return response.body as T;
+}
+
+export async function postJson<T>(path: string, body: unknown = {}): Promise<T> {
+  const response = await apiFetch(path, "POST", body);
+  if (response.status < 200 || response.status > 299) throw new Error(errorText(response.status, response.body));
+  return response.body as T;
 }

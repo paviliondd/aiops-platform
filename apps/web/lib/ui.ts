@@ -1,5 +1,6 @@
 // Style dung chung cho cac trang (khong dung thu vien CSS de giu build nhe).
 import type { CSSProperties } from "react";
+import { locale } from "./i18n";
 
 export const card: CSSProperties = {
   marginTop: 20, padding: 20, borderRadius: 12, background: "#11171e", border: "1px solid #29333e",
@@ -32,5 +33,5 @@ export function badge(color: "green" | "red" | "yellow" | "blue" | "gray"): CSSP
 export function fmtTime(iso: string | null | undefined): string {
   if (!iso) return "-";
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? iso : d.toLocaleString("en-US");
+  return isNaN(d.getTime()) ? iso : d.toLocaleString(locale());
 }

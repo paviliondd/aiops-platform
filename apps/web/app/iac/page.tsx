@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "../../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { apiFetch, apiRequest, errorText } from "../../lib/auth";
@@ -7,7 +8,7 @@ import Gate from "../Gate";
 
 const DraftEditor = dynamic(() => import("./DraftEditor"), {
   ssr: false,
-  loading: () => <p role="status" className="iac-editor">Loading editor…</p>,
+  loading: () => <p role="status" className="iac-editor">{t("Loading editor…")}</p>,
 });
 
 type Template = {
@@ -93,7 +94,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
         else setError(errorText(r.status, r.body));
       })
       .catch(() => {
-        if (active) setError("Could not load the catalog.");
+        if (active) setError(t("Could not load the catalog."));
       });
     return () => {
       active = false;
@@ -123,7 +124,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
         setFile("main.tf");
       })
       .catch((e: unknown) => {
-        if (active) setError(e instanceof Error ? e.message : "Could not load the template.");
+        if (active) setError(e instanceof Error ? e.message : t("Could not load the template."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -193,7 +194,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
         } from your request. The draft passed preliminary checks.`
       );
     } catch (e) {
-      setSuggestionStatus(e instanceof Error ? e.message : "Could not generate an IaC draft.");
+      setSuggestionStatus(e instanceof Error ? e.message : t("Could not generate an IaC draft."));
     } finally {
       setGenerating(false);
     }
@@ -234,7 +235,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not download the ZIP.");
+      setError(e instanceof Error ? e.message : t("Could not download the ZIP."));
     } finally {
       setDownloading(false);
     }
@@ -266,7 +267,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
       if (res.status !== 200) throw new Error(errorText(res.status, res.body));
       setRoleDoc(res.body as Record<string, unknown>);
     } catch (e) {
-      setRoleError(e instanceof Error ? e.message : "Could not generate the template IAM policy.");
+      setRoleError(e instanceof Error ? e.message : t("Could not generate the template IAM policy."));
     } finally {
       setRoleLoading(false);
     }
@@ -300,7 +301,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
         }
       }
     } catch (e) {
-      setRoleError(e instanceof Error ? e.message : "Could not estimate costs or check the draft.");
+      setRoleError(e instanceof Error ? e.message : t("Could not estimate costs or check the draft."));
     } finally {
       setCheckLoading(false);
     }
@@ -308,11 +309,11 @@ function Catalog({ canExport }: { canExport: boolean }) {
 
   const assistant = canExport && (
     <section className="ops-panel">
-      <h2>Generate an IaC draft</h2>
+      <h2>{t("Generate an IaC draft")}</h2>
       <p className="ops-copy">
-        Describe your infrastructure to generate{" "}
-        <code>main.tf</code> / <code>variables.tf</code> / <code>outputs.tf</code> (Terraform) or{" "}
-        <code>template.yaml</code> / <code>parameters.json</code> (AWS CloudFormation).
+        {t("Describe your infrastructure to generate")}{" "}
+        <code>{t("main.tf")}</code> / <code>{t("variables.tf")}</code> / <code>{t("outputs.tf")}</code>{" "}{t("(Terraform) or")}{" "}
+        <code>{t("template.yaml")}</code> / <code>{t("parameters.json")}</code>{" "}{t("(AWS CloudFormation).")}
       </p>
       {lastRequest && <p className="iac-chat-request">{lastRequest}</p>}
       {suggestionStatus && (
@@ -328,7 +329,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
       >
         <div className="ops-filters" style={{ marginBottom: "0.75rem" }}>
           <label>
-            IaC engine
+            {t("IaC engine")}
             <select
               value={engine}
               disabled={generating || downloading}
@@ -346,7 +347,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
             </select>
           </label>
           <label>
-            Cloud Provider
+            {t("Cloud Provider")}
             <select
               value={engine === "cloudformation" ? "aws" : provider}
               disabled={generating || downloading || engine === "cloudformation"}
@@ -362,23 +363,23 @@ function Catalog({ canExport }: { canExport: boolean }) {
         </div>
         <div className="iac-chat-input">
           <label>
-            Infrastructure requirements
+            {t("Infrastructure requirements")}
             <textarea
               value={request}
               maxLength={2000}
               required
               disabled={generating}
               rows={3}
-              placeholder="Create an AWS stack named payment-prod in ap-southeast-1 with private CIDR 10.60.0.0/16, a t3.medium instance, and encrypted Multi-AZ PostgreSQL."
+              placeholder={t("Create an AWS stack named payment-prod in ap-southeast-1 with private CIDR 10.60.0.0/16, a t3.medium instance, and encrypted Multi-AZ PostgreSQL.")}
               onChange={(e) => setRequest(e.target.value)}
             />
           </label>
           <button className="ops-button" disabled={generating || !request.trim()}>
             {generating
-              ? "Generating draft…"
+              ? t("Generating draft…")
               : engine === "cloudformation"
-              ? "Generate CloudFormation"
-              : "Generate Terraform"}
+              ? t("Generate CloudFormation")
+              : t("Generate Terraform")}
           </button>
         </div>
       </form>
@@ -389,18 +390,18 @@ function Catalog({ canExport }: { canExport: boolean }) {
     <>
       <header className="ops-heading">
         <div>
-          <div className="ops-eyebrow">CLOUD / INFRASTRUCTURE AS CODE (TERRAFORM &amp; CLOUDFORMATION)</div>
-          <h1>Infrastructure as code</h1>
+          <div className="ops-eyebrow">{t("CLOUD / INFRASTRUCTURE AS CODE (TERRAFORM & CLOUDFORMATION)")}</div>
+          <h1>{t("Infrastructure as code")}</h1>
           <p>
-            Draft Terraform or AWS CloudFormation, review estimated costs, and export source files.
+            {t("Draft Terraform or AWS CloudFormation, review estimated costs, and export source files.")}
           </p>
         </div>
       </header>
       <section className="ops-panel">
-        <h2>Browse the template catalog</h2>
+        <h2>{t("Browse the template catalog")}</h2>
         <div className="ops-filters">
           <label>
-            Provider
+            {t("Provider")}
             <select
               value={provider}
               disabled={downloading}
@@ -417,7 +418,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
             </select>
           </label>
           <label>
-            Base template
+            {t("Base template")}
             <select
               value={slug ?? ""}
               disabled={!options.length || downloading}
@@ -431,7 +432,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
             </select>
           </label>
         </div>
-        {(loading || (!items && !error)) && <p role="status">Loading template…</p>}
+        {(loading || (!items && !error)) && <p role="status">{t("Loading template…")}</p>}
         {error && (
           <p className="ops-callout" role="alert">
             {error}
@@ -445,7 +446,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
               {selected.title}{" "}
               {selected.generated && (
                 <span className="ops-badge">
-                  Generated draft ({selected.engine === "cloudformation" ? "CloudFormation" : "Terraform"})
+                  {t("Generated draft (")}{selected.engine === "cloudformation" ? t("CloudFormation") : t("Terraform")})
                 </span>
               )}
             </h2>
@@ -459,7 +460,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
               <div className="ops-filters">
                 {Object.entries(values).map(([key, value]) => (
                   <label key={key}>
-                    {fields[key] ?? key}
+                    {t(fields[key] ?? key)}
                     <input
                       required
                       maxLength={64}
@@ -473,15 +474,15 @@ function Catalog({ canExport }: { canExport: boolean }) {
               {canExport && (
                 <button className="ops-button" disabled={downloading}>
                   {downloading
-                    ? "Checking and packaging…"
+                    ? t("Checking and packaging…")
                     : selected.engine === "cloudformation"
-                    ? "Download CloudFormation ZIP"
-                    : "Download Terraform ZIP"}
+                    ? t("Download CloudFormation ZIP")
+                    : t("Download Terraform ZIP")}
                 </button>
               )}
             </form>
             <details open={!!selected.generated}>
-              <summary>Permissions, cost, and preliminary checks</summary>
+              <summary>{t("Permissions, cost, and preliminary checks")}</summary>
               <ul>
                 {selected.permissions.map((permission) => (
                   <li key={permission}>
@@ -497,7 +498,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
                     disabled={roleLoading}
                     onClick={() => void previewRole()}
                   >
-                    {roleLoading ? "Generating role…" : "Generate scoped IAM role"}
+                    {roleLoading ? t("Generating role…") : t("Generate scoped IAM role")}
                   </button>
                   <button
                     type="button"
@@ -505,7 +506,7 @@ function Catalog({ canExport }: { canExport: boolean }) {
                     disabled={checkLoading}
                     onClick={() => void runCostAndValidate()}
                   >
-                    {checkLoading ? "Checking…" : "Estimate costs and check draft"}
+                    {checkLoading ? t("Checking…") : t("Estimate costs and check draft")}
                   </button>
                 </div>
               )}
@@ -516,16 +517,16 @@ function Catalog({ canExport }: { canExport: boolean }) {
               )}
               {estimateDoc && (
                 <div className="ops-callout" style={{ marginTop: "0.5rem" }}>
-                  <strong>Reference estimate: ${estimateDoc.monthly_usd}/month</strong> (
-                  {estimateDoc.within_budget ? "Within the specified budget" : "Over budget"})
+                  <strong>{t("Reference estimate: $")}{estimateDoc.monthly_usd}{t("/month")}</strong> (
+                  {estimateDoc.within_budget ? t("Within the specified budget") : t("Over budget")})
                   {validateDoc && (
                     <span>
                       {" "}
-                      · Preliminary checks:{" "}
+                      {t("· Preliminary checks:")}{" "}
                       <strong>
                         {validateDoc.passed
-                          ? "Passed"
-                          : "Failed"}
+                          ? t("Passed")
+                          : t("Failed")}
                       </strong>
                     </span>
                   )}
@@ -545,9 +546,9 @@ function Catalog({ canExport }: { canExport: boolean }) {
         {selected && !loading && (
           <section className="ops-panel">
             <h2>
-              Source ({selected.engine === "cloudformation" ? "AWS CloudFormation YAML/JSON" : "Terraform HCL"})
+              {t("Source (")}{selected.engine === "cloudformation" ? t("AWS CloudFormation YAML/JSON") : t("Terraform HCL")})
             </h2>
-            <div className="ops-tabs" role="group" aria-label="File IaC">
+            <div className="ops-tabs" role="group" aria-label={t("File IaC")}>
               {Object.keys(selected.files).map((name) => (
                 <button key={name} type="button" aria-pressed={file === name} onClick={() => setFile(name)}>
                   {name}
@@ -563,16 +564,16 @@ function Catalog({ canExport }: { canExport: boolean }) {
             />
             {canExport && (
               <p className="ops-subtle">
-                Edited files receive preliminary checks before export. Validate the draft with IaC tooling before deploying it.
+                {t("Edited files receive preliminary checks before export. Validate the draft with IaC tooling before deploying it.")}
               </p>
             )}
             {draft?.[file] !== undefined && (
               <button type="button" className="ops-button" onClick={() => saveDraft(selected.files[file])}>
-                Restore original file
+                {t("Restore original file")}
               </button>
             )}
             <p className="ops-subtle">
-              Version {selected.version} · SHA-256 <code>{selected.digest.slice(0, 16)}</code>
+              {t("Version")}{" "}{selected.version}{" "}{t("· SHA-256")}{" "}<code>{selected.digest.slice(0, 16)}</code>
             </p>
           </section>
         )}

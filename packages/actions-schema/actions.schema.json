@@ -68,7 +68,8 @@
             "gitops",
             "recent_changes",
             "error_patterns",
-            "alert"
+            "alert",
+            "resource_usage"
           ],
           "title": "Source",
           "type": "string"

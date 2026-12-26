@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import db
 from .clusters import ClusterError, KubeReader, gitops_owner, safe_manifest
-from .watchdog import prometheus_values
+from .watchdog import prometheus_values, resource_metrics
 from .ownership import pod_owner
 from .incident_history import history_view, event, observe, pod_observation, search_memory
 from .outbox import MemoryOutbox,PostgresOutbox,drain
@@ -397,6 +397,8 @@ class IncidentService:
         # Scrub before DB, with structural projection before regex processing.
         evidence = {"pod": safe_manifest(pod), "events": [{"reason": e.get("reason"), "message": e.get("message", "")[:1000]} for e in events[:10]],
                     "logs": logs, "logs_unavailable": unavailable, "metrics": prometheus_values(reader.cfg, ns, metrics_name), "gitops": owner["gitops"], "owner": owner}
+        usage = resource_metrics(reader.cfg, ns, meta["name"])
+        if usage: evidence["resource_usage"] = usage
         changes = recent_changes(reader, ns, owner)
         if changes: evidence["recent_changes"] = changes
         for limit in (None, 6000, 3000, 1000):

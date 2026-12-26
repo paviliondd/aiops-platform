@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "../../lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, errorText } from "../../lib/auth";
 import { atLeast, Me } from "../../lib/useMe";
@@ -41,7 +42,7 @@ function LlmView({ me }: { me: Me }) {
   }, [me.role]);
 
   useEffect(() => {
-    load().catch(() => setErr("Could not reach the API"));
+    load().catch(() => setErr(t("Could not reach the API")));
   }, [load]);
 
   async function run() {
@@ -56,32 +57,31 @@ function LlmView({ me }: { me: Me }) {
   return (
     <>
       <section style={card}>
-        <h2 style={h2}>Gateway status</h2>
+        <h2 style={h2}>{t("Gateway status")}</h2>
         {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
         {st && (
           <>
             <p>
-              <span style={badge(st.configured ? "green" : "yellow")}>{st.configured ? "CONFIGURED" : "NOT CONFIGURED"}</span>{" "}
+              <span style={badge(st.configured ? "green" : "yellow")}>{st.configured ? t("CONFIGURED") : t("NOT CONFIGURED")}</span>{" "}
               {st.config_error && <span style={{ color: "#ff8a8a" }}>{st.config_error}</span>}
             </p>
             {!st.configured && (
               <p style={muted}>
-                Set <code>LLM_PROVIDERS</code> (JSON) and the API key in <code>.env</code>, then restart with
-                <code> docker compose up -d api</code>. See the LLM Gateway section of the README for model configuration.
+                {t("Run")} <code>./install.sh ai</code> {t("on the machine that installed AIOps, or set LLM_PROVIDERS and the API key on the server. Without AI, the built-in rules still diagnose incidents.")}
               </p>
             )}
             <p>
-              Daily budget: <b>${st.daily_budget_usd}</b> · used <b>${st.spent_today_usd}</b> · remaining <b>${st.remaining_usd}</b>
+              {t("Daily budget:")}{" "}<b>${st.daily_budget_usd}</b>{" "}{t("· used")}{" "}<b>${st.spent_today_usd}</b>{" "}{t("· remaining")}{" "}<b>${st.remaining_usd}</b>
               {!st.cost_tracking && st.configured && (
-                <span style={{ ...badge("yellow"), marginLeft: 8 }}>Pricing is missing. Reported costs may be incomplete.</span>
+                <span style={{ ...badge("yellow"), marginLeft: 8 }}>{t("Pricing is missing. Reported costs may be incomplete.")}</span>
               )}
             </p>
             <ol style={{ paddingLeft: 20 }}>
               {st.providers.map((p, i) => (
                 <li key={i}>
                   {p.provider} · <span style={mono}>{p.model}</span>{" "}
-                  <span style={badge(p.has_key ? "green" : "red")}>{p.has_key ? "API key configured" : "API key missing"}</span>
-                  {i > 0 && <span style={muted}> (fallback)</span>}
+                  <span style={badge(p.has_key ? "green" : "red")}>{p.has_key ? t("API key configured") : t("API key missing")}</span>
+                  {i > 0 && <span style={muted}>{" "}{t("(fallback)")}</span>}
                 </li>
               ))}
             </ol>
@@ -91,20 +91,20 @@ function LlmView({ me }: { me: Me }) {
 
       {atLeast(me.role, "operator") && (
         <section style={card}>
-          <h2 style={h2}>Test the AI gateway</h2>
-          <p style={{ ...muted, marginTop: 0 }}>Prompts are screened for secrets and personal data. Audit records contain request metadata.</p>
-          <input style={{ ...input, marginBottom: 8 }} placeholder="System prompt (optional)" value={system} onChange={(e) => setSystem(e.target.value)} />
+          <h2 style={h2}>{t("Test the AI gateway")}</h2>
+          <p style={{ ...muted, marginTop: 0 }}>{t("Prompts are screened for secrets and personal data. Audit records contain request metadata.")}</p>
+          <input style={{ ...input, marginBottom: 8 }} placeholder={t("System prompt (optional)")} value={system} onChange={(e) => setSystem(e.target.value)} />
           <textarea style={{ ...input, minHeight: 110 }} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
           <button style={{ ...btnPrimary, marginTop: 10 }} onClick={run} disabled={busy || !prompt.trim()}>
-            {busy ? "Sending…" : "Send"}
+            {busy ? t("Sending…") : t("Send")}
           </button>
           {callErr && <p style={{ color: "#ff8a8a" }}>{callErr}</p>}
           {res && (
             <div style={{ marginTop: 10 }}>
               <pre style={{ ...mono, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{res.text}</pre>
               <p style={muted}>
-                {res.provider}/{res.model} · {res.input_tokens} to / {res.output_tokens} ra · ${res.cost_usd}
-                {res.fallback_used && " · used fallback provider"}
+                {res.provider}/{res.model} · {res.input_tokens} {t("in")} / {res.output_tokens} {t("out")} · ${res.cost_usd}
+                {res.fallback_used && ` · ${t("used fallback provider")}`}
                 {Object.keys(res.redactions).length > 0 && ` · redacted: ${JSON.stringify(res.redactions)}`}
               </p>
             </div>
@@ -114,11 +114,11 @@ function LlmView({ me }: { me: Me }) {
 
       {atLeast(me.role, "approver") && (
         <section style={card}>
-          <h2 style={h2}>Recent usage</h2>
-          {usage.length === 0 ? <p style={muted}>No requests yet.</p> : (
+          <h2 style={h2}>{t("Recent usage")}</h2>
+          {usage.length === 0 ? <p style={muted}>{t("No requests yet.")}</p> : (
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr>{["Time", "User", "Provider / model", "Status", "Input / output tokens", "USD"].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+                <thead><tr>{["Time", "User", "Provider / model", "Status", "Input / output tokens", "USD"].map((h) => <th key={h} style={th}>{t(h)}</th>)}</tr></thead>
                 <tbody>
                   {usage.map((u, i) => (
                     <tr key={i}>
@@ -140,9 +140,9 @@ function LlmView({ me }: { me: Me }) {
 
 export default function Page() {
   return (
-    <main style={{ maxWidth: 900, margin: "32px auto", padding: "0 24px" }}>
-      <h1 style={{ marginBottom: 4 }}>LLM Gateway</h1>
-      <p style={{ ...muted, marginTop: 0 }}>Manage model access, fallback providers, budgets, and secret redaction.</p>
+    <main className="ops-workspace">
+      <h1 style={{ marginBottom: 4 }}>{t("LLM Gateway")}</h1>
+      <p style={{ ...muted, marginTop: 0 }}>{t("Manage model access, fallback providers, budgets, and secret redaction.")}</p>
       <Gate min="viewer">{(me) => <LlmView me={me} />}</Gate>
     </main>
   );

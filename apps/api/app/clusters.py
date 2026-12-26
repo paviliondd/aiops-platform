@@ -72,7 +72,9 @@ class ClusterConfig(BaseModel):
         for origin in (self.sandbox_server, self.prometheus_url):
             if not origin: continue
             u = urlsplit(origin)
-            if u.scheme != "https" or not u.hostname or u.username or u.password or u.path not in ("", "/") or u.query or u.fragment:
+            # Prometheus inside the same cluster is normally plain HTTP. It never receives a credential.
+            internal = origin == self.prometheus_url and (u.hostname or "").endswith((".svc", ".svc.cluster.local"))
+            if u.scheme not in (("https", "http") if internal else ("https",)) or not u.hostname or u.username or u.password or u.path not in ("", "/") or u.query or u.fragment:
                 raise ValueError("Invalid sandbox origin")
         for path in (self.ca_file, self.token_file, *([self.write_token_file] if self.write_token_file else []), *([self.prometheus_ca_file] if self.prometheus_ca_file else [])):
             if not Path(path).is_absolute():

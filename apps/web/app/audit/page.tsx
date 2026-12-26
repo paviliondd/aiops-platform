@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "../../lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, apiRequest, errorText } from "../../lib/auth";
 import { badge, btn, card, fmtTime, h2, mono, muted, td, th } from "../../lib/ui";
@@ -33,7 +34,7 @@ function AuditView() {
       setItems((prev) => (before ? [...prev, ...b.items] : b.items));
       setNext(b.next_before);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not reach the API");
+      setErr(e instanceof Error ? e.message : t("Could not reach the API"));
     } finally {
       setLoading(false);
     }
@@ -69,7 +70,7 @@ function AuditView() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not load the report.");
+      setErr(e instanceof Error ? e.message : t("Could not load the report."));
     } finally {
       setLoading(false);
     }
@@ -86,36 +87,36 @@ function AuditView() {
   return (
     <>
       <section style={card}>
-        <h2 style={h2}>Audit chain integrity</h2>
+        <h2 style={h2}>{t("Audit chain integrity")}</h2>
         <p style={{ ...muted, marginTop: 0 }}>
-          Each entry contains the previous entry's hash. Verification detects changes and missing entries.
+          {t("Each entry contains the previous entry's hash. Verification detects changes and missing entries.")}
         </p>
         <button style={btn} onClick={runVerify} disabled={busy}>
-          {busy ? "Verifying…" : "Verify audit chain"}
+          {busy ? t("Verifying…") : t("Verify audit chain")}
         </button>
         {verify && (
           <div style={{ marginTop: 8 }}>
-            <span style={badge(verify.ok ? "green" : "red")}>{verify.ok ? "CHAIN VALID" : "CHAIN INVALID"}</span>{" "}
-            <span style={muted}>verified {verify.checked} entries</span>
+            <span style={badge(verify.ok ? "green" : "red")}>{verify.ok ? t("CHAIN VALID") : t("CHAIN INVALID")}</span>{" "}
+            <span style={muted}>{t("verified")}{" "}{verify.checked}{" "}{t("entries")}</span>
             {!verify.ok && (
               <p style={{ color: "#ff8a8a" }}>
-                First invalid entry #{verify.bad_seq}: {verify.reason}
+                {t("First invalid entry #")}{verify.bad_seq}: {verify.reason}
               </p>
             )}
-            {verify.head && <p style={{ ...mono, ...muted }}>head: {verify.head}</p>}
+            {verify.head && <p style={{ ...mono, ...muted }}>{t("head:")}{" "}{verify.head}</p>}
           </div>
         )}
       </section>
 
       <section style={card}>
-        <h2 style={h2}>Audit entries (newest first)</h2>
+        <h2 style={h2}>{t("Audit entries (newest first)")}</h2>
         <form onSubmit={(e) => { e.preventDefault(); applyFilters(); }} className="ops-filters">
-          <label>Actor<input maxLength={200} value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} /></label>
-          <label>Action<input maxLength={150} placeholder="deployment.rollout" value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} /></label>
-          <label>From (local time)<input type="datetime-local" value={filters.since} onChange={(e) => setFilters({ ...filters, since: e.target.value })} /></label>
-          <label>Before (local time)<input type="datetime-local" value={filters.until} onChange={(e) => setFilters({ ...filters, until: e.target.value })} /></label>
-          <button style={btn} disabled={loading}>Apply filters</button>
-          <button type="button" style={btn} disabled={loading} onClick={() => void download()}>Download JSON · up to 200 entries</button>
+          <label>{t("Actor")}<input maxLength={200} value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} /></label>
+          <label>{t("Action")}<input maxLength={150} placeholder={t("deployment.rollout")} value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} /></label>
+          <label>{t("From (local time)")}<input type="datetime-local" value={filters.since} onChange={(e) => setFilters({ ...filters, since: e.target.value })} /></label>
+          <label>{t("Before (local time)")}<input type="datetime-local" value={filters.until} onChange={(e) => setFilters({ ...filters, until: e.target.value })} /></label>
+          <button style={btn} disabled={loading}>{t("Apply filters")}</button>
+          <button type="button" style={btn} disabled={loading} onClick={() => void download()}>{t("Download JSON · up to 200 entries")}</button>
         </form>
         {err && <p role="alert" style={{ color: "#ff8a8a" }}>{err}</p>}
         <div style={{ overflowX: "auto" }}>
@@ -123,7 +124,7 @@ function AuditView() {
             <thead>
               <tr>
                 {["#", "Time", "User", "Action", "Target", "Details", "Hash"].map((h) => (
-                  <th key={h} style={th}>{h}</th>
+                  <th key={h} style={th}>{t(h)}</th>
                 ))}
               </tr>
             </thead>
@@ -145,8 +146,8 @@ function AuditView() {
             </tbody>
           </table>
         </div>
-        {items.length === 0 && !err && !loading && <p style={muted}>No entries found.</p>}
-        {next && <button style={{ ...btn, marginTop: 12 }} disabled={loading} onClick={() => void load(query, next)}>Load more</button>}
+        {items.length === 0 && !err && !loading && <p style={muted}>{t("No entries found.")}</p>}
+        {next && <button style={{ ...btn, marginTop: 12 }} disabled={loading} onClick={() => void load(query, next)}>{t("Load more")}</button>}
       </section>
     </>
   );
@@ -154,9 +155,9 @@ function AuditView() {
 
 export default function Page() {
   return (
-    <main style={{ maxWidth: 1000, margin: "32px auto", padding: "0 24px" }}>
-      <h1 style={{ marginBottom: 4 }}>Audit Log</h1>
-      <p style={{ ...muted, marginTop: 0 }}>Append-only audit history. Approver access or higher required.</p>
+    <main className="ops-workspace">
+      <h1 style={{ marginBottom: 4 }}>{t("Audit Log")}</h1>
+      <p style={{ ...muted, marginTop: 0 }}>{t("Append-only audit history. Approver access or higher required.")}</p>
       <Gate min="approver">{() => <AuditView />}</Gate>
     </main>
   );

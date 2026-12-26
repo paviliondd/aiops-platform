@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export type Scope = { cluster: string; namespace: string };
 
 export function explorerHref(scope: Scope, uid?: string) {
@@ -35,10 +37,10 @@ export function incidentTarget(
   clusters: Parameters<typeof visibleScope>[1],
 ) {
   const scope = visibleScope(search, clusters);
-  if (search && !scope) throw new Error("The linked cluster or namespace is unavailable to your account.");
+  if (search && !scope) throw new Error(t("The linked cluster or namespace is unavailable to your account."));
   const id = hash.slice(1);
   if (id && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
-    throw new Error("The incident link has an invalid ID.");
+    throw new Error(t("The incident link has an invalid ID."));
   }
   return { scope, id: id.toLowerCase() };
 }

@@ -1,53 +1,47 @@
-import AuthPanel from "./AuthPanel";
+"use client";
+import { useEffect, useState } from "react";
+import { authMode, demoMode, logout } from "../lib/auth";
+import { t } from "../lib/i18n";
+import { useMe } from "../lib/useMe";
+import SignIn, { ChangePasswordForm } from "./SignIn";
 
-// Server component chay trong container web: phai goi API qua ten dich vu Docker (API_INTERNAL_URL),
-// khong dung localhost (o trong container, localhost la chinh container web).
-const API_URL =
-  process.env.API_INTERNAL_URL ??
-  process.env.AIOPS_PUBLIC_API_URL ??
-  process.env.NEXT_PUBLIC_API_URL ??
-  "http://localhost:8000";
+type Health = { api: boolean; ready: boolean; checks: Record<string, boolean> };
 
-type Ready = { status: string; checks: Record<string, boolean> } | null;
-
-async function getReady(): Promise<Ready> {
-  try {
-    const res = await fetch(`${API_URL}/ready`, { cache: "no-store", signal: AbortSignal.timeout(4000) });
-    const value = await res.json();
-    return value && typeof value.status === "string" && value.checks &&
-      typeof value.checks === "object" && Object.values(value.checks).every(check => typeof check === "boolean")
-      ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-export const dynamic = "force-dynamic";
-
-export default async function Home() {
-  const ready = await getReady();
-
-  return (
-    <main className="ops-workspace connection-page">
-      <header className="ops-heading">
-        <h1>Connections</h1>
-      </header>
-      {process.env.AIOPS_DEMO_MODE === "true" && <section className="ops-panel" aria-labelledby="demo-title">
-        <h2 id="demo-title">Try a sample incident</h2>
-        <p className="ops-copy">Sign in and follow a synthetic Kubernetes incident from detection through verification.</p>
-        <a className="ops-button" href="/demo">Open sample incident</a>
-      </section>}
-      <div className="connection-grid">
-        <div><AuthPanel /></div>
-        <section className="ops-panel connection-health" aria-labelledby="health-title">
-          <h2 id="health-title">Service health</h2>
-          {ready === null ? <p className="ops-subtle" role="status">API unavailable. Service health could not be checked.</p> : <>
-            <div className="connection-service"><span>API</span><span className={ready.status === "ready" ? "coverage-ok" : "coverage-missing"}>{ready.status}</span></div>
-            {Object.entries(ready.checks).map(([name, ok]) => <div className="connection-service" key={name}><span>{name}</span><span className={ok ? "coverage-ok" : "coverage-missing"}>{ok ? "Ready" : "Needs attention"}</span></div>)}
+export default function Home() {
+  const s = useMe();
+  const [health, setHealth] = useState<Health | null>(null);
+  useEffect(() => {
+    fetch("/service-health", { cache: "no-store" }).then(r => r.json()).then(setHealth)
+      .catch(() => setHealth({ api: false, ready: false, checks: {} }));
+  }, []);
+  return <main className="ops-workspace connection-page">
+    <header className="ops-heading"><h1>{t("Account")}</h1></header>
+    <div className="connection-grid">
+      <div>
+        {s.status === "loading" ? <section className="ops-panel" role="status">{t("Loading…")}</section>
+          : s.status === "must_change" ? <section className="ops-panel ui-signin"><h2>{t("Change password")}</h2><ChangePasswordForm required /></section>
+          : !s.me ? <>{s.error && <p className="ops-panel ui-error" role="alert">{s.error}</p>}<SignIn /></>
+          : <>
+            <section className="ops-panel">
+              <h2>{s.me.username}</h2>
+              <p className="ops-copy">{t("Role")}: {s.me.role ? t(`role:${s.me.role}`) : t("not assigned")}{s.me.email ? ` · ${s.me.email}` : ""}</p>
+              {s.me.role && <p className="ops-subtle">{t(`role-help:${s.me.role}`)}</p>}
+              <div className="ui-actions"><a className="ops-button" href="/now">{t("Open overview")}</a>
+                <button className="ui-button" onClick={() => logout()}>{t("Sign out")}</button></div>
+            </section>
+            {authMode() === "local" && <details className="ops-panel"><summary>{t("Change password")}</summary><ChangePasswordForm /></details>}
           </>}
-          <a className="ops-link connection-refresh" href="/">Refresh status</a>
-        </section>
+        {s.status !== "loading" && demoMode() && <section className="ops-panel"><h2>{t("Try a sample incident")}</h2>
+          <p className="ops-copy">{t("Follow a synthetic Kubernetes incident from detection through verification.")}</p>
+          <a className="ops-button" href="/demo">{t("Open sample incident")}</a></section>}
       </div>
-    </main>
-  );
+      <section className="ops-panel connection-health" aria-labelledby="health-title">
+        <h2 id="health-title">{t("Service health")}</h2>
+        {!health ? <p className="ops-subtle" role="status">{t("Checking…")}</p>
+          : !health.api ? <p className="ui-error" role="alert">{t("The API is not answering.")}</p>
+          : <><div className="connection-service"><span>API</span><span className={health.ready ? "coverage-ok" : "coverage-missing"}>{health.ready ? t("Ready") : t("Needs attention")}</span></div>
+            {Object.entries(health.checks).map(([name, ok]) => <div className="connection-service" key={name}><span>{t(`service:${name}`)}</span><span className={ok ? "coverage-ok" : "coverage-missing"}>{ok ? t("Ready") : t("Needs attention")}</span></div>)}</>}
+      </section>
+    </div>
+  </main>;
 }

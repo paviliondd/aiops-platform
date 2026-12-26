@@ -15,7 +15,10 @@ function publicEndpoint(value: string | undefined): string | undefined {
 
 export function GET() {
   const config = {
-    apiUrl: publicEndpoint(process.env.AIOPS_PUBLIC_API_URL),
+    // Without a public API address, the browser calls this site and app/api forwards to the API service.
+    apiUrl: publicEndpoint(process.env.AIOPS_PUBLIC_API_URL) ?? (process.env.AIOPS_API_INTERNAL_URL ? "same-origin" : undefined),
+    authMode: process.env.AIOPS_AUTH_MODE === "local" ? "local" : "oidc",
+    demoMode: process.env.AIOPS_DEMO_MODE === "true" || undefined,
     keycloakUrl: publicEndpoint(process.env.AIOPS_PUBLIC_KEYCLOAK_URL),
     realm: process.env.AIOPS_PUBLIC_KEYCLOAK_REALM,
     clientId: process.env.AIOPS_PUBLIC_KEYCLOAK_CLIENT_ID,

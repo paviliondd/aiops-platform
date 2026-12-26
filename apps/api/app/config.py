@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql://aiops:aiops_dev_only@localhost:5432/aiops"
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://localhost:6379/0"  # optional: empty skips the readiness check
     temporal_address: str = "localhost:7233"
     execution_task_queue: str = Field(default="aiops-execution",pattern=r"^[a-z][a-z0-9-]{1,63}$")
     vault_addr: str = "http://localhost:8200"

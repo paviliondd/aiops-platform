@@ -1,0 +1,9 @@
+AIOps is installed in namespace {{ .Release.Namespace }}.
+
+Open it:      ./install.sh open
+Admin login:  {{ .Values.adminUsername }} / shown by ./install.sh password
+Health:       ./install.sh status
+{{- if not .Values.llm.providers }}
+
+No AI provider is configured. The built-in rules still diagnose incidents. Add one with: ./install.sh ai
+{{- end }}

@@ -4,6 +4,7 @@ Rollback requires a separate, exact, still-valid bound approval and reuses the
 same execution gate. It has no implicit authority to write to Kubernetes.
 """
 import math
+import re
 import ssl
 from datetime import datetime, timezone
 import httpx
@@ -40,6 +41,36 @@ def prometheus_values(cfg, namespace, name, transport=None):
         return {'status':'available',**values}
     except Exception:
         return {'status':'unavailable','reason':'metrics_query_failed'}
+
+
+RESOURCE_QUERIES = {
+    "memory_max_bytes_1h": 'max by (container) (max_over_time(container_memory_working_set_bytes{SELECTOR}[1h]))',
+    "memory_limit_bytes": 'max by (container) (kube_pod_container_resource_limits{SELECTOR,resource="memory"})',
+    "cpu_cores_avg_10m": 'max by (container) (rate(container_cpu_usage_seconds_total{SELECTOR}[10m]))',
+    "cpu_throttled_ratio_10m": 'max by (container) (rate(container_cpu_cfs_throttled_periods_total{SELECTOR}[10m]) / rate(container_cpu_cfs_periods_total{SELECTOR}[10m]))',
+}
+
+
+def resource_metrics(cfg, namespace, pod, transport=None):
+    """Per-container usage from standard cAdvisor and kube-state-metrics series. Missing series are simply absent."""
+    if not cfg.prometheus_url:
+        return {}
+    if not re.fullmatch(r'[a-z0-9.-]{1,253}', namespace) or not re.fullmatch(r'[a-z0-9.-]{1,253}', pod):
+        return {}
+    selector=f'namespace="{namespace}",pod="{pod}",container!="",container!="POD"'
+    result={}
+    try:
+        context=ssl.create_default_context(cafile=cfg.prometheus_ca_file) if cfg.prometheus_ca_file else True
+        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport,verify=context) as client:
+            for name,query in RESOURCE_QUERIES.items():
+                response=client.get(cfg.prometheus_url.rstrip('/')+'/api/v1/query',params={'query':query.replace('SELECTOR',selector)})
+                if response.status_code!=200 or len(response.content)>32000:continue
+                for row in response.json().get('data',{}).get('result',[])[:10]:
+                    value=float(row['value'][1])
+                    if math.isfinite(value):result.setdefault(str(row['metric'].get('container','?'))[:63],{})[name]=round(value,4)
+    except Exception:
+        return result
+    return result
 
 
 def recovery_verdict(workload,metrics,cfg):

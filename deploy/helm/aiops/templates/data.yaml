@@ -1,0 +1,158 @@
+apiVersion: v1
+kind: Service
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-postgres") | nindent 2 }}
+spec:
+  clusterIP: None
+  selector: {app.kubernetes.io/name: aiops-postgres}
+  ports: [{name: postgres, port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-postgres") | nindent 2 }}
+spec:
+  serviceName: aiops-postgres
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: aiops-postgres}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aiops-postgres
+        {{- include "aiops.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "aiops.pullSecrets" . | nindent 6 }}
+      securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 999) | nindent 8 }}
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - {name: POSTGRES_DB, value: aiops}
+            - {name: POSTGRES_USER, value: aiops}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: POSTGRES_PASSWORD}}
+          ports: [{containerPort: 5432}]
+          securityContext: {{- include "aiops.containerSecurity" . | nindent 12 }}
+          startupProbe: {exec: {command: [pg_isready, -U, aiops, -d, aiops]}, periodSeconds: 3, failureThreshold: 60}
+          readinessProbe: {exec: {command: [pg_isready, -U, aiops, -d, aiops]}, periodSeconds: 10, timeoutSeconds: 5}
+          livenessProbe: {exec: {command: [pg_isready, -U, aiops, -d, aiops]}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {{- toYaml .Values.resources.postgres | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        {{- if not .Values.persistence.enabled }}
+        - {name: data, emptyDir: {}}
+        {{- end }}
+  {{- if .Values.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ .Values.persistence.size }}}}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-opa") | nindent 2 }}
+spec:
+  selector: {app.kubernetes.io/name: aiops-opa}
+  ports: [{name: http, port: 8181}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-opa") | nindent 2 }}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: aiops-opa}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aiops-opa
+        {{- include "aiops.labels" . | nindent 8 }}
+      annotations: {checksum/policy: {{ .Files.Get "policies/aiops.rego" | sha256sum }}}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "aiops.pullSecrets" . | nindent 6 }}
+      securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 1000) | nindent 8 }}
+      containers:
+        - name: opa
+          image: {{ .Values.images.opa }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args: [run, --server, --addr=0.0.0.0:8181, --disable-telemetry, /policies/aiops.rego]
+          ports: [{containerPort: 8181}]
+          securityContext: {{- include "aiops.containerSecurity" . | nindent 12 }}
+          readinessProbe: {httpGet: {path: /health, port: 8181}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /health, port: 8181}, periodSeconds: 20, failureThreshold: 5}
+          resources: {{- toYaml .Values.resources.opa | nindent 12 }}
+          volumeMounts: [{name: policy, mountPath: /policies, readOnly: true}]
+      volumes: [{name: policy, configMap: {name: aiops-policy}}]
+{{- if .Values.backup.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-backup") | nindent 2 }}
+  # Backups outlive the release on purpose.
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: {requests: {storage: {{ .Values.backup.size }}}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-backup") | nindent 2 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: aiops-backup
+            {{- include "aiops.labels" . | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          {{- include "aiops.pullSecrets" . | nindent 10 }}
+          securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 999) | nindent 12 }}
+          containers:
+            - name: backup
+              image: {{ .Values.images.postgres }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              command: [bash, -ceu]
+              args:
+                - |
+                  set -o pipefail
+                  file=/backup/aiops-$(date -u +%Y%m%dT%H%M%SZ).dump
+                  pg_dump -h aiops-postgres -U aiops -d aiops -Fc -f "$file.part"
+                  # A dump that cannot be listed cannot be restored.
+                  test "$(pg_restore --list "$file.part" | grep -c 'TABLE DATA')" -ge 5
+                  mv "$file.part" "$file"
+                  ls -1t /backup/aiops-*.dump | tail -n +{{ add1 .Values.backup.keep }} | xargs -r rm --
+                  ls -lh "$file"
+              env:
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: POSTGRES_PASSWORD}}
+              securityContext: {{- include "aiops.containerSecurity" . | nindent 16 }}
+              resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
+              volumeMounts: [{name: backup, mountPath: /backup}, {name: tmp, mountPath: /tmp}]
+          volumes:
+            - {name: backup, persistentVolumeClaim: {claimName: aiops-backup}}
+            - {name: tmp, emptyDir: {}}
+{{- end }}

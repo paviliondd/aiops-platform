@@ -1,64 +1,71 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import { useState } from "react";
+import { getJson } from "../../lib/auth";
+import { pick, t, when, type Localized } from "../../lib/i18n";
+import { atLeast, type Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import {apiFetch,errorText} from "../../lib/auth";
-import {explorerHref,incidentHref,visibleScope,type Scope} from "../../lib/scope-link";
-type Cluster={id:string;display_name:string;environment:string;namespaces:string[]};
-type Workload={uid:string;name:string;kind:string;state:string;ready:number|null;desired:number|null};
-type Inventory={observed_at:string;partial:boolean;coverage:Record<string,string>;items:Workload[]};
-type Incident={id:string;pod:string;severity:string;signals:string[];last_seen:string;observation?:{state:string;checked_at?:string|null}};
-type History={items:Incident[];total:number};
-type Snapshot={fetched_at:string;inventory:Inventory|null;history:History|null;observed:number|null;critical:number|null;errors:string[]};
-async function read<T>(path:string):Promise<T>{const r=await apiFetch(path);if(r.status!==200)throw new Error(errorText(r.status,r.body));return r.body as T;}
-function Now(){
- const [clusters,setClusters]=useState<Cluster[]>([]),[cluster,setCluster]=useState(""),[namespace,setNamespace]=useState("");
- const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);const generation=useRef(0);
- useEffect(()=>{
-  let active=true;
-  read<{items:Cluster[]}>("/api/clusters").then(({items})=>{
-   if(!active)return;
-   setClusters(items);
-   const search=window.location.search;
-   if(!search)return;
-   const scope=visibleScope(search,items);
-   if(!scope){setError("The cluster or namespace in this link is unavailable to your account.");return;}
-   setCluster(scope.cluster);
-   setNamespace(scope.namespace);
-   void load(scope);
-  }).catch(e=>{if(active)setError(String(e));});
-  return()=>{active=false;generation.current++;};
- },[]);
+import { Ago, Empty, ErrorNote, Severity, Status, Trend, usePolling, type Cluster } from "../shared";
 
- function clear(){
-  generation.current++;
-  window.history.replaceState(null,"","/now");
-  setData(null);
-  setError("");
-  setBusy(false);
- }
+type Row = { id: string; namespace: string; pod: string; workload: { kind: string; name: string }; signals: string[]; severity: string; status: string;
+  assignee: string | null; first_seen: string; analysis_status: string; title: Localized | null };
+type Pattern = { id: string; namespace: string; workload: string; severity: string; sample: string; total: number; last_seen: string; series?: { at: string; count: number }[] };
+type Overview = {
+  clusters: Cluster[]; incidents: { active: number; critical: number; unacknowledged: number; items: Row[] };
+  approvals_pending: number | null; error_logs: { patterns_24h: number; items: Pattern[] };
+  workers: Record<string, "up" | "down" | "unknown">; llm_configured: boolean; llm_available: boolean;
+};
 
- async function load({cluster,namespace}:Scope){
-  const request=++generation.current;
-  window.history.replaceState(null,"",`/now?${new URLSearchParams({cluster,namespace})}`);
-  setBusy(true);setData(null);setError("");
-  const scope=new URLSearchParams({cluster_id:cluster,namespace});
-  const results=await Promise.allSettled([read<Inventory>(`/api/clusters/${encodeURIComponent(cluster)}/workloads?${new URLSearchParams({namespace})}`),read<History>(`/api/incidents?${scope}&limit=10`),read<History>(`/api/incidents?${scope}&observation=observed&limit=1`),read<History>(`/api/incidents?${scope}&observation=observed&severity=critical&limit=1`)]);
-  if(request!==generation.current)return;
-  const [inventory,history,observed,critical]=results;const names=['Workloads','Incident history','Observed incidents','Critical incidents'];
-  setData({fetched_at:new Date().toISOString(),inventory:inventory.status==='fulfilled'?inventory.value as Inventory:null,history:history.status==='fulfilled'?history.value as History:null,observed:observed.status==='fulfilled'?(observed.value as History).total:null,critical:critical.status==='fulfilled'?(critical.value as History).total:null,errors:results.flatMap((r,i)=>r.status==='rejected'?[`${names[i]}: ${String(r.reason)}`]:[])});setBusy(false);
- }
- const current=clusters.find(c=>c.id===cluster);const inventory=data?.inventory;
- const attention=inventory?.items.filter(w=>w.state!=='ready'&&w.state!=='scaled_to_zero')??[];
- function exportSnapshot(){if(!data)return;const safe={version:1,cluster_id:cluster,namespace,fetched_at:data.fetched_at,coverage:inventory?.coverage??null,partial:inventory?.partial??true,workloads:inventory?.items.map(({uid,name,kind,state,ready,desired})=>({uid,name,kind,state,ready,desired}))??null,incident_total:data.history?.total??null,observed_incidents:data.observed,critical_observed:data.critical,incidents:data.history?.items.map(i=>({id:i.id,pod:i.pod,severity:i.severity,signals:i.signals,last_seen:i.last_seen,observation:i.observation?.state??'unknown',observation_checked_at:i.observation?.checked_at??null}))??null,errors:data.errors};const url=URL.createObjectURL(new Blob([JSON.stringify(safe,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=`aiops-now-${cluster}-${namespace}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- const cards=[['Workloads inspected',inventory?inventory.items.length:null],['Controllers needing attention',inventory?attention.length:null],['Observed incidents',data?.observed??null],['Observed critical incidents',data?.critical??null]];
- return <><header className="ops-heading"><div><div className="ops-eyebrow">RESPOND / NOW</div><h1>Operations overview</h1><p>Kubernetes workload and incident status within your scope.</p></div><button className="ops-button" disabled={!data||busy} onClick={exportSnapshot}>Export snapshot</button></header>
- <section className="ops-panel"><div className="ops-filters"><select aria-label="Cluster" value={cluster} onChange={e=>{clear();setCluster(e.target.value);setNamespace("");}}><option value="">Select a cluster</option>{clusters.map(c=><option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}</select><select aria-label="Namespace" value={namespace} onChange={e=>{clear();setNamespace(e.target.value);}}><option value="">Select a namespace</option>{current?.namespaces.map(ns=><option key={ns}>{ns}</option>)}</select><button className="ops-button" disabled={!cluster||!namespace||busy} onClick={()=>load({cluster,namespace})}>{busy?'Loading…':'Load overview'}</button></div>
- {error&&<p role="alert" className="ops-callout">{error}</p>}
- {!data&&!busy&&<p className="ops-copy">Select a scope and load data to view its status.</p>}
- {data&&<><p className="ops-subtle">Snapshot {new Date(data.fetched_at).toLocaleString('en-US',{timeZone:'Asia/Ho_Chi_Minh'})} · refresh manually.</p>{data.errors.map(e=><p className="ops-callout" role="alert" key={e}>{e}</p>)}{inventory?.partial&&<p className="ops-callout">Partial coverage: {Object.entries(inventory.coverage).filter(([,v])=>v!=='available').map(([k,v])=>`${k}: ${v}`).join(' · ')}. Counts include accessible workloads only.</p>}
- <div className="now-metrics">{cards.map(([label,value])=><article className="now-metric" key={String(label)}><div className="ops-eyebrow">{label}</div><strong>{value??'—'}</strong><small>{value===null?'No data':'Within the selected scope'}</small></article>)}</div><p className="ops-subtle">Controller status reports Kubernetes readiness. Check the latest timestamp in each incident before acting on an observation.</p></>}
- </section>
- {data&&<div className="now-columns"><section className="ops-panel"><h2>Workloads to investigate</h2>{!inventory?<p className="ops-copy">Could not load inventory.</p>:attention.length?attention.slice(0,8).map(w=><article className="now-row" key={w.uid}><div><strong>{w.name}</strong><p>{w.kind} · {w.state} · {w.ready??'—'}/{w.desired??'—'} ready</p></div><a href={explorerHref({cluster,namespace},w.uid)}>Investigate ↗</a></article>):<p className="ops-copy">No controllers need attention in the available inventory.</p>}<a href={explorerHref({cluster,namespace})}>Open Workload Explorer ↗</a></section><section className="ops-panel"><h2>Recent incidents</h2>{!data.history?<p className="ops-copy">Could not load incident history.</p>:data.history.items.length?data.history.items.map(i=><article className="now-row" key={i.id}><div><strong>{i.pod}</strong><p>{i.severity} · {i.signals.join(', ')} · {i.observation?.state??'unknown'}</p><small>Last check: {i.observation?.checked_at?new Date(i.observation.checked_at).toLocaleString('en-US',{timeZone:'Asia/Ho_Chi_Minh'}):'Unknown'}</small></div><a href={incidentHref({cluster,namespace},i.id)}>View evidence ↗</a></article>):<p className="ops-copy">No incidents recorded in this scope.</p>}<p className="ops-subtle">Showing up to 10 of {data.history?.total??'—'} recorded incidents.</p></section></div>}
- <section className="ops-panel"><h2>Investigate, approve, and verify</h2><div className="ops-filters"><a href={cluster&&namespace?incidentHref({cluster,namespace}):"/incidents"}>Evidence & RCA ↗</a><a href="/gitops">GitOps PR ↗</a><a href="/runbooks">Runbook Memory ↗</a><a href="/approvals">Approvals ↗</a><a href="/alerts">Alerts & on-call ↗</a></div><p className="ops-subtle">Open FinOps to analyze a local cost CSV.</p></section></>;
+function Setup({ data, me }: { data: Overview; me: Me }) {
+  const notes: { key: string; text: string; href?: string; link?: string }[] = [];
+  if (!data.clusters.length) notes.push({ key: "none", text: t("No cluster is available to your account.") });
+  data.clusters.filter(c => c.reachable === false).forEach(c => notes.push({ key: c.id, text: t("Cluster {name} is not answering. The data below may be old.", { name: c.display_name }) }));
+  if (data.workers.collector !== "up") notes.push({ key: "collector", text: t("The collector is not reporting. New incidents are not being detected.") });
+  if (data.workers["log-scanner"] === "down") notes.push({ key: "scanner", text: t("Log scanning has stopped. New error logs are not being stored.") });
+  if (!data.llm_configured) notes.push({ key: "llm", text: t("No AI provider yet. Incidents are diagnosed with built-in rules only."), href: atLeast(me.role, "admin") ? "/llm" : undefined, link: t("Set up AI") });
+  else if (!data.llm_available) notes.push({ key: "llm", text: t("Automatic AI analysis is paused until the budget resets."), href: "/llm", link: t("View usage") });
+  if (!notes.length) return null;
+  return <section className="ui-notes" aria-label={t("System notices")}>{notes.map(n => <p key={n.key}><span aria-hidden="true">● </span>{n.text}{n.href && <> <a href={n.href}>{n.link}</a></>}</p>)}</section>;
 }
-export default function Page(){return <main className="ops-workspace"><Gate min="viewer">{()=> <Now/>}</Gate></main>;}
+
+function View({ me }: { me: Me }) {
+  const [data, setData] = useState<Overview | null>(null), [error, setError] = useState(""), [at, setAt] = useState("");
+  usePolling(() => {
+    getJson<Overview>("/api/overview").then(value => { setData(value); setError(""); setAt(new Date().toISOString()); }).catch((e: Error) => setError(e.message));
+  }, 30, "overview");
+  if (!data) return error ? <ErrorNote text={error} /> : <p role="status">{t("Loading…")}</p>;
+  const { incidents, error_logs: logs } = data;
+  const headline = incidents.critical ? t("{n} critical incidents need you", { n: incidents.critical })
+    : incidents.active ? t("{n} incidents are open", { n: incidents.active }) : t("No open incidents");
+  return <>
+    <header className="ops-heading"><div><h1>{headline}</h1><p>{t("Updated {time}. Refreshes every 30 seconds.", { time: when(at) })}</p></div></header>
+    <ErrorNote text={error && `${t("Showing the last data received.")} ${error}`} />
+    <Setup data={data} me={me} />
+    <div className="now-metrics">
+      <a className="now-metric" href="/incidents"><span>{t("Open incidents")}</span><strong>{incidents.active}</strong><small>{t("{n} critical", { n: incidents.critical })}</small></a>
+      <a className="now-metric" href="/incidents"><span>{t("Waiting for someone")}</span><strong>{incidents.unacknowledged}</strong><small>{t("Not acknowledged yet")}</small></a>
+      {data.approvals_pending !== null && <a className="now-metric" href="/approvals"><span>{t("Waiting for approval")}</span><strong>{data.approvals_pending}</strong><small>{t("Requests expire after 10 minutes")}</small></a>}
+      <a className="now-metric" href="/logs"><span>{t("Error log patterns")}</span><strong>{logs.patterns_24h}</strong><small>{t("In the last 24 hours")}</small></a>
+    </div>
+    <div className="now-columns">
+      <section className="ops-panel"><h2>{t("Handle first")}</h2>
+        {incidents.items.map(row => <a className="ui-row" key={row.id} href={`/incidents?incident=${row.id}`}>
+          <div className="ui-row-top"><Severity value={row.severity} /><Status value={row.status} /><small><Ago at={row.first_seen} /></small></div>
+          <strong>{row.workload.name}</strong>
+          <p>{pick(row.title) || row.signals.join(", ")}</p>
+          <small>{row.namespace}{row.assignee ? ` · ${t("Assigned to {name}", { name: row.assignee })}` : ""}{row.analysis_status === "complete" ? ` · ${t("AI analysis ready")}` : ""}</small>
+        </a>)}
+        {!incidents.items.length && <Empty title={t("Nothing needs attention.")}>{t("New incidents appear here within a few seconds of detection.")}</Empty>}
+        {incidents.active > incidents.items.length && <a href="/incidents">{t("View all {n} incidents", { n: incidents.active })}</a>}
+      </section>
+      <section className="ops-panel"><h2>{t("Most frequent error logs")}</h2>
+        {logs.items.map(p => <a className="ui-row" key={p.id} href={`/logs?pattern=${p.id}`}>
+          <div className="ui-row-top"><Severity value={p.severity} /><small>{t("{n} times", { n: p.total })} · <Ago at={p.last_seen} /></small></div>
+          <strong>{p.workload}</strong><code>{p.sample}</code>
+        </a>)}
+        {!logs.items.length && <Empty title={t("No error logs in the last 24 hours.")} />}
+      </section>
+    </div>
+  </>;
+}
+
+export default function Page() { return <main className="ops-workspace"><Gate min="viewer">{me => <View me={me} />}</Gate></main>; }

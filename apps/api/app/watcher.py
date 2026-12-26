@@ -4,9 +4,11 @@ Run as a separate worker: python -m app.watcher. Holds no Kubernetes write crede
 so a restart continues without duplicates.
 """
 import signal
+import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from .analyzer import analyze_incidents
 from .clusters import ClusterError, KubeReader, namespaces_of
@@ -17,6 +19,8 @@ from .logscan import LogScanner
 from .notifications import get_notifier
 from .outbox import drain
 from .routes_clusters import get_incident_store, get_registry
+
+ALIVE = Path(tempfile.gettempdir()) / "aiops-collector-alive"
 
 
 class FailureLog:
@@ -83,6 +87,9 @@ def every(stop, seconds, name, work, audit, status):
                         audit.record("event-watcher", "worker.failed", name, {"type": type(error).__name__})
                     except Exception:
                         pass
+            if name == "collector":
+                # Kubernetes restarts the pod if this file stops changing. A failed cycle still proves the loop runs.
+                ALIVE.touch()
             stop.wait(seconds)
     thread = threading.Thread(target=loop, name=name)
     thread.start()

@@ -1,0 +1,163 @@
+{{- range $svc := (ternary (list "aiops-api" "aiops-executor") (list "aiops-api") .Values.executor.enabled) }}
+{{- $writer := eq $svc "aiops-executor" }}
+apiVersion: v1
+kind: Service
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" $svc) | nindent 2 }}
+spec:
+  selector: {app.kubernetes.io/name: {{ $svc }}}
+  ports: [{name: http, port: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" $svc) | nindent 2 }}
+spec:
+  replicas: 1
+  {{- if $writer }}
+  strategy: {type: Recreate}
+  {{- end }}
+  selector: {matchLabels: {app.kubernetes.io/name: {{ $svc }}}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $svc }}
+        {{- include "aiops.labels" $ | nindent 8 }}
+      annotations: {checksum/config: {{ toJson $.Values | sha256sum }}}
+    spec:
+      serviceAccountName: {{ ternary "aiops-executor" "aiops-reader" $writer }}
+      automountServiceAccountToken: false
+      {{- include "aiops.pullSecrets" $ | nindent 6 }}
+      securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 1000) | nindent 8 }}
+      containers:
+        - name: {{ $svc }}
+          image: {{ $.Values.images.api }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          {{- include "aiops.apiEnv" $ | nindent 10 }}
+            {{- if $writer }}
+            - {name: EXECUTION_BACKEND, value: inline}
+            - {name: K8S_CLUSTERS, value: {{ include "aiops.registry" (dict "ctx" $ "writer" true) | quote }}}
+            {{- end }}
+          ports: [{containerPort: 8000}]
+          securityContext: {{- include "aiops.containerSecurity" $ | nindent 12 }}
+          startupProbe: {httpGet: {path: /health, port: 8000}, periodSeconds: 3, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /ready, port: 8000}, periodSeconds: 10, timeoutSeconds: 8}
+          livenessProbe: {httpGet: {path: /health, port: 8000}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 5}
+          resources: {{- toYaml (ternary $.Values.resources.executor $.Values.resources.api $writer) | nindent 12 }}
+          volumeMounts:
+            - {name: kube, mountPath: /run/aiops, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        {{- include "aiops.kubeToken" $ | nindent 8 }}
+        - {name: tmp, emptyDir: {}}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-collector") | nindent 2 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: aiops-collector}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aiops-collector
+        {{- include "aiops.labels" . | nindent 8 }}
+      annotations: {checksum/config: {{ toJson .Values | sha256sum }}}
+    spec:
+      serviceAccountName: aiops-reader
+      automountServiceAccountToken: false
+      {{- include "aiops.pullSecrets" . | nindent 6 }}
+      securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 1000) | nindent 8 }}
+      containers:
+        - name: collector
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [python, -m, app.watcher]
+          {{- include "aiops.apiEnv" . | nindent 10 }}
+          securityContext: {{- include "aiops.containerSecurity" . | nindent 12 }}
+          livenessProbe:
+            exec: {command: [python, -c, "import os,sys,time; sys.exit(time.time()-os.path.getmtime('/tmp/aiops-collector-alive')>600)"]}
+            initialDelaySeconds: 120
+            periodSeconds: 60
+            timeoutSeconds: 10
+          resources: {{- toYaml .Values.resources.collector | nindent 12 }}
+          volumeMounts:
+            - {name: kube, mountPath: /run/aiops, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        {{- include "aiops.kubeToken" . | nindent 8 }}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-web") | nindent 2 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector: {app.kubernetes.io/name: aiops-web}
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
+      {{- with .Values.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-web") | nindent 2 }}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: aiops-web}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aiops-web
+        {{- include "aiops.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "aiops.pullSecrets" . | nindent 6 }}
+      securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 1000) | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ .Values.images.web }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - {name: AIOPS_AUTH_MODE, value: local}
+            - {name: AIOPS_DEFAULT_LANGUAGE, value: {{ .Values.language | quote }}}
+            - {name: AIOPS_API_INTERNAL_URL, value: "http://aiops-api:8000"}
+            {{- if .Values.executor.enabled }}
+            - {name: AIOPS_EXECUTOR_INTERNAL_URL, value: "http://aiops-executor:8000"}
+            {{- end }}
+          ports: [{containerPort: 3000}]
+          securityContext: {{- include "aiops.containerSecurity" . | nindent 12 }}
+          readinessProbe: {httpGet: {path: /runtime-config.js, port: 3000}, periodSeconds: 10, timeoutSeconds: 5}
+          livenessProbe: {httpGet: {path: /runtime-config.js, port: 3000}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 5}
+          resources: {{- toYaml .Values.resources.web | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}, {name: cache, mountPath: /app/.next/cache}]
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: cache, emptyDir: {}}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-web") | nindent 2 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ required "ingress.host is required" .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: aiops-web, port: {name: http}}}
+  {{- with .Values.ingress.tlsSecret }}
+  tls: [{hosts: [{{ $.Values.ingress.host | quote }}], secretName: {{ . }}}]
+  {{- end }}
+{{- end }}

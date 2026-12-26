@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { apiFetch, errorText } from "../../lib/auth";
 
@@ -47,7 +48,7 @@ export default function IncidentChange({ incident }: { incident: Incident }) {
       if (response.status !== 200) throw new Error(errorText(response.status, response.body));
       setTargets((response.body as { items: Target[] }).items);
     }).catch(() => {
-      if (active) setTargetsError("Could not load GitOps targets.");
+      if (active) setTargetsError(t("Could not load GitOps targets."));
     }).finally(() => {
       if (active) setLoadingTargets(false);
     });
@@ -68,45 +69,45 @@ export default function IncidentChange({ incident }: { incident: Incident }) {
       if (response.status !== 201) throw new Error(errorText(response.status, response.body));
       setProposal(response.body as Proposal);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the approval request.");
+      setError(err instanceof Error ? err.message : t("Could not create the approval request."));
     } finally {
       setBusy(false);
     }
   }
 
-  if (!action) return <p className="ops-subtle">No RCA action is linked to this workload.</p>;
+  if (!action) return <p className="ops-subtle">{t("No RCA action is linked to this workload.")}</p>;
 
-  return <section aria-label="Proposed remediation">
-    <h3>Proposed remediation</h3>
+  return <section aria-label={t("Proposed remediation")}>
+    <h3>{t("Proposed remediation")}</h3>
     <div className="ops-filters">
-      <label>RCA action <select value={selected} disabled={busy} onChange={(event) => {
+      <label>{t("RCA action")}{" "}<select value={selected} disabled={busy} onChange={(event) => {
         setSelected(Number(event.target.value));
         setTargetId("");
         setProposal(null);
         setError("");
       }}>{actions.map((item, index) => <option key={index} value={index}>{item.type} · {item.name}</option>)}</select></label>
-      {matching.length > 1 && <label>Target GitOps <select value={targetId} disabled={busy}
+      {matching.length > 1 && <label>{t("Target GitOps")}{" "}<select value={targetId} disabled={busy}
         onChange={(event) => setTargetId(event.target.value)}>
-        <option value="">Select a target</option>
+        <option value="">{t("Select a target")}</option>
         {matching.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
       </select></label>}
     </div>
-    {gitops && <p className="ops-callout">GitOps manages this workload. Preview the change as a pull request.</p>}
+    {gitops && <p className="ops-callout">{t("GitOps manages this workload. Preview the change as a pull request.")}</p>}
     {targetsError && <p role="status" className="ops-subtle">{targetsError}</p>}
     {!loadingTargets && !targetsError && canProposePr && !matching.length &&
-      <p className="ops-subtle">No GitOps target matches this workload and namespace.</p>}
+      <p className="ops-subtle">{t("No GitOps target matches this workload and namespace.")}</p>}
     <div className="ops-filters">
-      <button className="ops-button" disabled={busy || gitops} onClick={() => propose("hotfix")}>Preview hotfix</button>
-      <button className="ops-button" disabled={busy || !target || !canProposePr} onClick={() => propose("gitops")}>Preview GitOps PR</button>
+      <button className="ops-button" disabled={busy || gitops} onClick={() => propose("hotfix")}>{t("Preview hotfix")}</button>
+      <button className="ops-button" disabled={busy || !target || !canProposePr} onClick={() => propose("gitops")}>{t("Preview GitOps PR")}</button>
     </div>
-    {busy && <p role="status">Preparing preview and approval request…</p>}
+    {busy && <p role="status">{t("Preparing preview and approval request…")}</p>}
     {error && <p className="ops-callout" role="alert">{error}</p>}
     {proposal && <>
-      <p role="status">Preview ready. Another user must review the request.</p>
+      <p role="status">{t("Preview ready. Another user must review the request.")}</p>
       {proposal.binding?.preview !== undefined && <pre className="ops-code" style={{ whiteSpace: "pre-wrap", maxHeight: 360, overflow: "auto" }}>
         {JSON.stringify(proposal.binding.preview, null, 2)}
       </pre>}
-      <a className="ops-link" href={`/approvals#${encodeURIComponent(proposal.id)}`}>Open approval request ↗</a>
+      <a className="ops-link" href={`/approvals#${encodeURIComponent(proposal.id)}`}>{t("Open approval request ↗")}</a>
     </>}
   </section>;
 }

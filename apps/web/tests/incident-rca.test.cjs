@@ -1,14 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const ts = require("typescript");
+const { load } = require("./load.cjs");
 
-const source = fs.readFileSync(path.join(__dirname, "../lib/incident-rca.ts"), "utf8");
-const target = { exports: {} };
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
-new Function("exports", outputText)(target.exports);
-const { rcaSummary, evidenceGaps } = target.exports;
+const { rcaSummary, evidenceGaps } = load("incident-rca.ts", { document: { documentElement: { lang: "en" } } });
 
 test("validated RCA retains cause, explanation, score and change count", () => {
   assert.deepEqual(rcaSummary({
