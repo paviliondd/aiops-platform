@@ -136,9 +136,9 @@ def render(domain, target, node, node_ip, tag):
     service('aiops-opa', 8181)
     deploy('aiops-keycloak', 'quay.io/keycloak/keycloak:26.8.2', 8080, '1536Mi', '512Mi',
            env={'KC_DB': 'postgres', 'KC_DB_URL': 'jdbc:postgresql://aiops-sso-postgres:5432/keycloak',
-                'KC_HOSTNAME': origin + '/auth',
-                # The admin console is not public: it opens through an SSH tunnel to this address.
-                'KC_HOSTNAME_ADMIN': 'http://localhost:8080/auth', 'KC_HTTP_RELATIVE_PATH': '/auth',
+                # The address comes from the host proxy (one fixed domain) or from an SSH tunnel to localhost,
+                # so administration works through the tunnel while the proxy keeps it off the internet.
+                'KC_HOSTNAME_STRICT': 'false', 'KC_HTTP_RELATIVE_PATH': '/auth',
                 'KC_HTTP_ENABLED': 'true', 'KC_PROXY_HEADERS': 'xforwarded'}, secret='aiops-sso',
            args=['start', '--import-realm'], volumes=[{'name': 'realm', 'configMap': {'name': 'aiops-realm'}}],
            mounts=[{'name': 'realm', 'mountPath': '/opt/keycloak/data/import', 'readOnly': True}],
