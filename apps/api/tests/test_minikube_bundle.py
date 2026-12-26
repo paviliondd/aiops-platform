@@ -103,3 +103,22 @@ def test_secrets_private_reused_and_not_public(tmp_path):
             renderer.write_outputs(out, bundle, caddy)
     with pytest.raises(ValueError):
         renderer.write_outputs(tmp_path, bundle, caddy)
+
+
+def test_every_workload_has_a_liveness_check_that_ignores_dependencies():
+    bundle, _ = build()
+    for item in (x for x in bundle['items'] if x['kind'] == 'Deployment'):
+        live = item['spec']['template']['spec']['containers'][0]['livenessProbe']
+        assert live.get('httpGet', {}).get('path') != '/ready'
+        assert {'httpGet', 'tcpSocket', 'exec'} & set(live)
+
+
+def test_data_services_accept_only_their_own_callers():
+    bundle, _ = build()
+    policies = {x['metadata']['name']: x['spec'] for x in bundle['items'] if x['kind'] == 'NetworkPolicy'}
+    assert set(policies) == {'aiops-postgres', 'aiops-sso-postgres', 'aiops-redis', 'aiops-opa'}
+    assert [f['podSelector']['matchLabels']['app'] for f in policies['aiops-sso-postgres']['ingress'][0]['from']] == ['aiops-keycloak']
+
+
+def test_the_chart_ships_the_tested_policy():
+    assert (ROOT / 'packages/policies/aiops.rego').read_text() == (ROOT / 'deploy/helm/aiops/policies/aiops.rego').read_text()

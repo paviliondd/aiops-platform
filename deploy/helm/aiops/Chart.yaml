@@ -4,4 +4,4 @@ description: AIOps control panel for one Kubernetes cluster. Includes its databa
 type: application
 version: 0.4.0
 appVersion: "0.4.0"
-kubeVersion: ">=1.25.0-0"
+kubeVersion: ">=1.26.0-0"

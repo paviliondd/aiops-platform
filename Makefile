@@ -4,7 +4,7 @@ VENV ?= .venv
 PYTEST = $(VENV)/bin/pytest
 TEST_DB_URL ?= postgresql://aiops:aiops_dev_only@localhost:5432/aiops_test
 
-.PHONY: help up down logs venv test test-db opa-test sandbox-image sandbox-proxy sandbox-selftest
+.PHONY: check help up down logs venv test test-db opa-test sandbox-image sandbox-proxy sandbox-selftest
 
 help: ## Hien thi danh sach lenh
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-17s %s\n", $$1, $$2}'
@@ -36,6 +36,11 @@ test-db: venv ## Chay test day du tren Postgres that (dung container postgres cu
 
 opa-test: ## Chay test chinh sach OPA (rego) bang container opa
 	docker run --rm -v "$(CURDIR)/packages/policies:/policies:ro" openpolicyagent/opa:1.0.0 test /policies -v
+
+check: ## Kiem tra cu phap script va chart truoc khi day len Git
+	bash -n install.sh scripts/demo-incident.sh
+	docker run --rm -v "$(CURDIR):/w:ro" koalaman/shellcheck:stable -S warning /w/install.sh /w/scripts/demo-incident.sh /w/scripts/check_generated_iac.sh
+	helm lint deploy/helm/aiops
 
 sandbox-image: ## Build image Sandbox Runner (lan dau co the vai phut, ~vai GB)
 	docker build -t aiops-sandbox-runner:latest workers/sandbox-runner

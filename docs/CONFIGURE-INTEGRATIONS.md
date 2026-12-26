@@ -172,3 +172,35 @@ Retry chỉ khi Telegram xác nhận HTTP/API 429, tuân theo retry_after (tối
 Admin xem UI `/alerts`, hoặc `GET /api/notifications/outbox` (chỉ counts tổng hợp), rồi đối chiếu audit `notification.delivery_started`, sent/failed/unknown/pending/canceled. Sent nghĩa là provider chấp nhận, **không phải acknowledge của người trực**. Không gửi test message liên tiếp để “kiểm tra” một ca unknown; đối chiếu kênh/nhà cung cấp trước. Chưa có requeue/ack bằng người dùng, lịch trực/escalation/voice; không dùng làm kênh paging duy nhất.
 
 Phần giới hạn best-effort ở checkpoint cũ chỉ còn áp dụng khi NOTIFICATION_OUTBOX_ENABLED=false. Adapter Slack/Teams và Alertmanager inbound có xác thực chưa triển khai; lựa chọn đang dùng là Telegram, email chờ cấu hình, gọi điện chờ provider/đích nhận và consent.
+
+## Nhận cảnh báo từ Alertmanager
+
+Mọi cảnh báo có nhãn `namespace` và một nhãn chỉ workload (`pod`, `deployment`, `statefulset`, `daemonset`, `cronjob`, `job_name`, `service`) đều trở thành sự cố: tỷ lệ lỗi 5xx, độ trễ, đầy đĩa, SLO. Cảnh báo về workload đã có sự cố thì được gộp vào sự cố đó.
+
+1. Tạo khóa ngẫu nhiên từ 16 ký tự trở lên, đặt vào biến `ALERTMANAGER_WEBHOOK_SECRET` của API. Bản cài bằng script đọc biến này từ Secret `aiops-integrations`.
+2. Khai báo trong Alertmanager:
+
+```yaml
+receivers:
+  - name: aiops
+    webhook_configs:
+      - url: https://DIA_CHI_AIOPS/api/integrations/alertmanager/webhook
+        send_resolved: true
+        http_config:
+          authorization:
+            credentials: KHOA_VUA_TAO
+```
+
+Khi theo dõi nhiều cụm, thêm nhãn `cluster` trùng mã cụm trong AIOps.
+
+## Duyệt từ Slack, Teams hoặc Telegram
+
+AIOps nhận quyết định từ một bot trung gian của bạn; dự án chưa kèm bot này. Vai trò không bao giờ lấy từ nội dung tin nhắn. Quản trị viên khai báo trước mã người dùng nào ứng với tài khoản nào:
+
+```json
+{"slack:U012ABCDEF": {"username": "lan", "role": "approver"}}
+```
+
+- Đặt JSON trên vào `CHATOPS_IDENTITIES` (với Helm là `chatopsIdentities`) và khóa ký từ 16 ký tự vào `CHATOPS_SIGNING_SECRET`.
+- Bot gửi `POST /api/integrations/chatops/decision` với hai header `X-ChatOps-Timestamp` (giây Unix) và `X-ChatOps-Signature: sha256=HMAC`, trong đó HMAC-SHA256 tính trên `timestamp + "." + body`.
+- Yêu cầu cũ hơn 5 phút, chữ ký sai hoặc người dùng chưa khai báo đều bị từ chối và ghi audit. Quy tắc người tạo không được tự duyệt vẫn áp dụng.

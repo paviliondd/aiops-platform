@@ -1,0 +1,74 @@
+# AI phân tích log và đề xuất xử lý
+
+AIOps tự làm bốn việc với mỗi lỗi: **lưu lại, gom nhóm, tìm nguyên nhân, đề xuất cách xử lý**. Mọi thay đổi lên cụm vẫn phải được người có quyền duyệt.
+
+## Log lỗi được lưu thế nào
+
+1. Bộ thu thập đọc log mới của các pod đang theo dõi, mặc định mỗi 60 giây. Pod vừa khởi động lại thì đọc thêm log của lần chạy trước.
+2. Chỉ dòng lỗi và stack trace được giữ. Mật khẩu, token và khóa bị che **trước** khi ghi vào cơ sở dữ liệu.
+3. Số, mã định danh và địa chỉ được thay bằng ký hiệu chung, nên cùng một lỗi lặp 10.000 lần chỉ là một dòng, kèm số lần, lần đầu, lần cuối và biểu đồ theo giờ.
+4. Lỗi tăng đột biến, hoặc lỗi nghiêm trọng mới xuất hiện, sẽ mở sự cố.
+
+Xem ở mục **Log lỗi**. Lỗi đã biết và chấp nhận được thì bấm **Tắt báo mẫu này**. Log lỗi được giữ 30 ngày; đổi bằng `LOG_RETENTION_DAYS`. Đây là kho lỗi, không thay thế Loki hay Elasticsearch lưu toàn bộ log.
+
+## Hai lớp phân tích
+
+| Lớp | Khi nào chạy | Kết quả |
+|---|---|---|
+| Bộ luật có sẵn | Ngay khi phát hiện, không cần AI hay Internet | Nguyên nhân thường gặp, bằng chứng, các bước xử lý, lệnh kiểm tra chỉ đọc |
+| AI | Tự chạy sau khoảng 30 giây nếu đã kết nối nhà cung cấp | Nguyên nhân gốc, độ tin cậy, trích dẫn bằng chứng, cách xử lý kèm rủi ro, cách kiểm tra và cách quay lui, việc phòng ngừa, dữ liệu còn thiếu |
+
+Sự cố nghiêm trọng được phân tích trước. Nếu nhà cung cấp lỗi, hệ thống thử lại sau 2, 4, 8 phút, tối đa 3 lần. Mỗi lần phân tích đều được lưu trong tab **Lịch sử AI** của sự cố.
+
+### Vì sao có thể kiểm chứng câu trả lời
+
+- Mỗi trích dẫn của AI được so với dữ liệu gốc. Trích dẫn không tìm thấy trong bằng chứng bị đánh dấu, và độ tin cậy bị hạ.
+- Log chỉ được xem là dữ liệu. Dòng log chứa "hãy chạy lệnh…" không trở thành chỉ thị.
+- AI không viết lệnh. Nó chỉ chọn trong các hành động có sẵn như khởi động lại, đổi số bản sao, quay về bản trước, chỉnh CPU và bộ nhớ. Hành động nào cũng qua kiểm tra chính sách và phê duyệt.
+- Bạn có thể hỏi tiếp trên từng sự cố. Câu trả lời chỉ dựa trên bằng chứng đã thu thập.
+
+## Kết nối nhà cung cấp
+
+```bash
+./install.sh ai
+```
+
+Script hỏi nhà cung cấp, model và khóa API. Khóa được lưu trong Secret của cụm, không hiện trên màn hình.
+
+| Nhà cung cấp | `--provider` | Ghi chú |
+|---|---|---|
+| Anthropic | `anthropic` | Mặc định `claude-sonnet-5-6`. Chọn `claude-opus-5-6` khi cần phân tích sâu, `claude-haiku-5-5` khi cần rẻ |
+| OpenAI | `openai` | Nhập model và đơn giá |
+| Groq | `groq` | Nhập model và đơn giá |
+| Tự chạy hoặc tương thích OpenAI | `openai_compatible` | Dùng `--url`, ví dụ Ollama, vLLM. Dữ liệu không rời mạng của bạn |
+
+Chạy không cần hỏi, khóa lấy từ biến môi trường:
+
+```bash
+ANTHROPIC_API_KEY=... ./install.sh ai --provider anthropic --key-env ANTHROPIC_API_KEY --yes
+```
+
+### Giới hạn chi phí
+
+Mức trần mặc định là **5 USD mỗi ngày**. Khi chạm trần, hệ thống ngừng gọi AI và tiếp tục dùng bộ luật. Lỗi giống hệt lần trước không bị phân tích lại. Xem chi tiêu ở mục **Nhà cung cấp AI**. Đơn giá là số bạn khai báo, nên hãy cập nhật khi nhà cung cấp đổi giá.
+
+## Đo chất lượng
+
+Trang **Nhà cung cấp AI** có bài đo **Chất lượng chẩn đoán** trên các ca sự cố đã biết trước đáp án. Kết quả cho biết bộ luật và AI nhận đúng nguyên nhân bao nhiêu phần trăm. Các ca này do nhóm phát triển tự viết theo dạng lỗi thật, nên điểm số **không** phải tỷ lệ đúng trên hệ thống của bạn.
+
+Khi AI chẩn đoán sai một sự cố thật:
+
+1. Ghi nguyên nhân thật vào **Diễn biến và ghi chú** của sự cố.
+2. Thêm một ca vào `apps/api/app/rca_cases.py` với tín hiệu, log đã che và nguyên nhân đúng.
+3. Nếu lỗi có dấu hiệu rõ ràng, thêm luật vào `apps/api/app/knowledge.py`, kèm một test đúng và một test không được khớp.
+4. Chạy lại bài đo.
+
+## Khi AI không chạy
+
+| Hiện tượng | Nguyên nhân thường gặp |
+|---|---|
+| "Chưa kết nối AI" | Chưa chạy `./install.sh ai` |
+| "Hết ngân sách trong ngày" | Chạm mức trần; tăng `llm.dailyBudgetUsd` hoặc chờ sang ngày |
+| Lỗi 401 hoặc 403 | Khóa sai hoặc hết hạn; chạy lại `./install.sh ai` |
+| Hết thời gian chờ | Cụm không ra được Internet, hoặc NetworkPolicy đang chặn |
+| Độ tin cậy thấp | Thiếu dữ liệu; xem mục **Thông tin còn thiếu** và kết nối Prometheus |

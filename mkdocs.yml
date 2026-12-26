@@ -18,13 +18,18 @@ nav:
   - Giới thiệu: README.md
   - Bắt đầu:
       - Mục lục: INDEX.md
+      - Cài vào cụm Kubernetes: INSTALL.md
+      - Install (English): INSTALL-EN.md
       - Chạy thử cục bộ: QUICKSTART.md
-      - Cài trên Kubernetes: COMMUNITY-HELM.md
+      - Chart rời với OIDC có sẵn: COMMUNITY-HELM.md
       - Phạm vi hỗ trợ: COMMUNITY-COMPATIBILITY.md
   - Kết nối dữ liệu:
       - Kubernetes: CONNECT-NEW-K8S-CLUSTER.md
       - AWS FinOps: CONNECT-AWS-FINOPS.md
   - Sử dụng:
+      - AI phân tích và đề xuất: AI-ANALYSIS.md
+      - Tạo Terraform từ mô tả: IAC-GENERATOR.md
+      - Runbook vận hành: OPERATIONS-RUNBOOK.md
       - Điều tra sự cố: COMMUNITY-INVESTIGATION.md
       - Vận hành và khắc phục lỗi: COMMUNITY-OPERATIONS.md
 validation:

@@ -13,7 +13,7 @@ const groups: { label: string; items: Item[] }[] = [
     { href: "/clusters", label: "Pods & logs" }, { href: "/explorer", label: "Workloads" }, { href: "/posture", label: "Configuration check" }] },
   { label: "Change", items: [
     { href: "/approvals", label: "Approvals" }, { href: "/runbooks", label: "Runbooks" },
-    { href: "/gitops", label: "GitOps PR", min: "operator" }, { href: "/iac", label: "Cloud templates" }] },
+    { href: "/gitops", label: "GitOps PR", min: "operator" }, { href: "/iac", label: "Create infrastructure" }] },
   { label: "Review", items: [
     { href: "/reports", label: "Reports" }, { href: "/decisions", label: "Decisions" }, { href: "/finops", label: "Costs" }, { href: "/audit", label: "Audit", min: "approver" }] },
   { label: "Settings", items: [

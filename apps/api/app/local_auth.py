@@ -224,3 +224,28 @@ class LocalAuth:
                 raise LocalAuthError("last_admin", 409)
             return out
         return self.store.mutate(username, change)
+
+
+def main() -> None:
+    """Recovery for someone who can already exec into the API pod: python -m app.local_auth reset NAME"""
+    import argparse
+
+    from .audit import AuditService, PostgresAuditStore
+    from .config import settings
+
+    parser = argparse.ArgumentParser(prog="python -m app.local_auth")
+    parser.add_argument("command", choices=["reset"])
+    parser.add_argument("username")
+    args = parser.parse_args()
+    auth = LocalAuth(PostgresUserStore(settings.database_url), settings.local_auth_secret)
+    password = secrets.token_urlsafe(18)
+    try:
+        auth.update(args.username, password=password, disabled=False)
+    except LocalAuthError as error:
+        parser.exit(1, f"{error.code}\n")
+    AuditService(PostgresAuditStore(settings.database_url)).record("local-recovery", "auth.password_reset", args.username, {"via": "pod_exec"})
+    print(f"Temporary password for {args.username} (shown once, change it at sign in): {password}")
+
+
+if __name__ == "__main__":
+    main()

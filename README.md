@@ -3,10 +3,18 @@
 > **Trạng thái dự án:** Bản Community self-hosted miễn phí đang được phát triển. [Quickstart](docs/QUICKSTART.md) hướng dẫn chạy demo cục bộ. [Checklist](docs/CHECKLIST.md) ghi phạm vi đã kiểm chứng và các mục đang chờ nghiệm thu.
 > **Tài liệu bàn giao & triển khai toàn diện:** [`docs/HANDOVER-AND-DEPLOYMENT-GUIDE.md`](docs/HANDOVER-AND-DEPLOYMENT-GUIDE.md) · **Hướng dẫn sử dụng:** [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) · **Checklist nghiệm thu:** [`docs/CHECKLIST.md`](docs/CHECKLIST.md)
 
+## Cài vào cụm của bạn
+
+```bash
+git clone https://github.com/paviliondd/aiops-platform.git && cd aiops-platform && ./install.sh
+```
+
+Script tự nhận cụm mà `kubectl` đang trỏ tới (minikube, kind, k3s, EKS, GKE, AKS, OpenShift…), chọn cấu hình phù hợp và mở bảng điều khiển trong terminal. Mặc định chỉ đọc. [Hướng dẫn cài](docs/INSTALL.md) · [English](docs/INSTALL-EN.md) · [AI phân tích log](docs/AI-ANALYSIS.md) · [Tạo Terraform từ mô tả](docs/IAC-GENERATOR.md) · [Runbook vận hành](docs/OPERATIONS-RUNBOOK.md)
+
 Nền tảng điều khiển hợp nhất (**Unified Enterprise Control Plane**) kết hợp **3 phân hệ cốt lõi** trên cùng một kiến trúc bảo mật **Zero-Trust / Human-in-the-Loop**:
 
 1. **Kubernetes AIOps & Autonomous SRE:** Tự động phát hiện 6 nhóm sự cố Pod/Workload, gom ngữ cảnh đa chiều (Pod, Events, Logs, Prometheus Metrics, Controller Owner, GitOps markers) qua bộ lọc bí mật (`aiops_scrubber`), phân tích nguyên nhân gốc (**AI RCA Graph Agent**), hỏi đáp điều tra chỉ đọc trên bằng chứng, đối chiếu **Runbook Memory (pgvector)**, xem trước tác động (`kubectl diff` / `--dry-run=server`), thực thi hot-fix hoặc mở **GitOps PR/MR** (GitHub & GitLab, hỗ trợ cả Kubernetes YAML/JSON và Helm `values.yaml`), và tự động hoàn tác qua **Watchdog 180s** khi SLO suy giảm.
-2. **Infrastructure-as-Code (AWS / Azure / GCP):** Catalog, soạn thảo và xuất bản nháp Terraform/CloudFormation để review. Luồng duyệt metadata kiểm hash và policy rồi ghi kết quả validation. Cloud apply, identity cloud và các công cụ kiểm định bên ngoài thuộc phạm vi nghiệm thu riêng.
+2. **Tạo hạ tầng từ mô tả (AWS / Azure / GCP):** Gõ yêu cầu bằng lời, hệ thống dựng Terraform hoàn chỉnh theo quyền tối thiểu, kèm pipeline có người duyệt. AIOps không tự tạo tài nguyên cloud. Xem [hướng dẫn](docs/IAC-GENERATOR.md).
 3. **Cloud FinOps & Cost Intelligence:** Phân tích chi phí đa chiều từ CSV chuẩn hóa hoặc **AWS Billing View (STS AssumeRole chỉ đọc)** với độ chính xác tuyệt đối (**Integer Millionths**), đối soát thác nước (**Waterfall Reconciliation**), tách biệt động lực tăng/giảm theo dịch vụ, tài khoản, vùng, team và **Trợ lý AI FinOps chỉ đọc** (`POST /api/finops/explain`) có kiểm tra đối soát toán học (`total - previous == delta`) chống bịa đặt số liệu.
 
 ---
@@ -101,7 +109,8 @@ flowchart TB
 │   │   │   ├── runbooks.py         # Runbook Memory trên PostgreSQL + pgvector (chỉ gợi ý, cần Approve)
 │   │   │   ├── iac_catalog.py      # Quản lý catalog Terraform đa đám mây & kiểm tra tham số nghiêm ngặt
 │   │   │   ├── iac_roles.py        # Sinh Scoped IAM Role quyền tối thiểu theo từng template (cấm '*')
-│   │   │   ├── iac_cloud.py        # Tự động sinh file Terraform HCL & AWS CloudFormation YAML,
+│   │   │   ├── iac_architect.py    # Đọc yêu cầu, kiểm lại, dựng Terraform từ các khối trong iac_blocks/
+│   │   │   ├── iac_cloud.py        # Catalog mẫu cũ, ước tính chi phí, plan nhị phân
 │   │   │   │                       #   quét Checkov/cfn-nag + OPA, dự phóng Infracost, Ephemeral Creds & Drift
 │   │   │   ├── aws_costs.py        # Kết nối AWS Cost Explorer chỉ đọc qua STS AssumeRole & Billing View
 │   │   │   ├── routes_*.py         # 18 module định tuyến REST API theo từng phân hệ

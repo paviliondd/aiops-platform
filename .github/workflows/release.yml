@@ -1,0 +1,41 @@
+# A tag such as v0.4.0 publishes the images that install.sh uses on remote clusters.
+name: Release images
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - {name: api, context: ., dockerfile: apps/api/Dockerfile}
+          - {name: web, context: apps/web, dockerfile: apps/web/Dockerfile}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag matches the version in the installer and the chart
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          test "$(./install.sh --version)" = "$version"
+          grep -qx "appVersion: \"$version\"" deploy/helm/aiops/Chart.yaml
+      - name: Build for amd64 and arm64, then push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repo=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker run --rm --privileged tonistiigi/binfmt --install arm64
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=true --sbom=true --push \
+            -t "$repo/aiops-${{ matrix.name }}:${GITHUB_REF_NAME#v}" -f "${{ matrix.dockerfile }}" "${{ matrix.context }}"

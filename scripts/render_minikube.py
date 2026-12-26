@@ -15,6 +15,8 @@ import secrets
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = 'aiops'
+# The collector touches this file after every round.
+COLLECTOR_ALIVE = ['python', '-c', "import os,sys,time; sys.exit(time.time()-os.path.getmtime('/tmp/aiops-collector-alive')>600)"]
 
 
 def obj(kind, name, spec=None, namespace=NS, api='v1', **extra):
@@ -79,7 +81,7 @@ def render(domain, target, node, node_ip, tag):
         items.append(obj('Service', name, spec))
 
     def deploy(name, image, port, memory, request, env=None, volumes=None, mounts=None,
-               secret=None, configmap=None, command=None, args=None, probe=None, pinned=False, reader=False):
+               secret=None, configmap=None, command=None, args=None, probe=None, pinned=False, reader=False, live=None):
         c = {'name': name, 'image': image, 'imagePullPolicy': 'IfNotPresent', 'ports': [{'containerPort': port}],
              'resources': {'requests': {'cpu': '100m', 'memory': request}, 'limits': {'cpu': '2', 'memory': memory}},
              'securityContext': {'allowPrivilegeEscalation': False, 'capabilities': {'drop': ['ALL']}}}
@@ -95,6 +97,8 @@ def render(domain, target, node, node_ip, tag):
         ready = {'httpGet': {'path': probe, 'port': port}} if probe else {'tcpSocket': {'port': port}}
         c['readinessProbe'] = {**ready, 'periodSeconds': 10, 'timeoutSeconds': 5}
         c['startupProbe'] = {**ready, 'periodSeconds': 5, 'timeoutSeconds': 5, 'failureThreshold': 120}
+        # Liveness checks the process itself, never its dependencies, so a database outage cannot restart everything.
+        c['livenessProbe'] = {**(live or ready), 'periodSeconds': 20, 'timeoutSeconds': 5, 'failureThreshold': 6}
         spec = {'automountServiceAccountToken': False, 'containers': [c],
                 'securityContext': {'seccompProfile': {'type': 'RuntimeDefault'}}}
         if volumes:
@@ -112,7 +116,8 @@ def render(domain, target, node, node_ip, tag):
         deploy(name, 'pgvector/pgvector:pg16' if db == 'aiops' else 'postgres:16-alpine', 5432, '768Mi', '192Mi',
                env={'POSTGRES_DB': db, 'POSTGRES_USER': db, 'PGDATA': '/var/lib/postgresql/data/pgdata'}, secret=secret,
                volumes=[{'name': 'data', 'persistentVolumeClaim': {'claimName': name}}],
-               mounts=[{'name': 'data', 'mountPath': '/var/lib/postgresql/data'}], pinned=True)
+               mounts=[{'name': 'data', 'mountPath': '/var/lib/postgresql/data'}], pinned=True,
+               live={'exec': {'command': ['pg_isready', '-U', db, '-d', db]}})
         # Postgres init starts as root to prepare PVC ownership, then drops to postgres.
         items[-1]['spec']['template']['spec']['containers'][0]['securityContext']['capabilities']['drop'] = []
         service(name, 5432)
@@ -130,18 +135,20 @@ def render(domain, target, node, node_ip, tag):
     service('aiops-opa', 8181)
     deploy('aiops-keycloak', 'quay.io/keycloak/keycloak:26.8.2', 8080, '1536Mi', '512Mi',
            env={'KC_DB': 'postgres', 'KC_DB_URL': 'jdbc:postgresql://aiops-sso-postgres:5432/keycloak',
-                'KC_HOSTNAME': origin + '/auth', 'KC_HTTP_RELATIVE_PATH': '/auth',
+                'KC_HOSTNAME': origin + '/auth',
+                # The admin console is not public: it opens through an SSH tunnel to this address.
+                'KC_HOSTNAME_ADMIN': 'http://localhost:8080/auth', 'KC_HTTP_RELATIVE_PATH': '/auth',
                 'KC_HTTP_ENABLED': 'true', 'KC_PROXY_HEADERS': 'xforwarded'}, secret='aiops-sso',
            args=['start', '--import-realm'], volumes=[{'name': 'realm', 'configMap': {'name': 'aiops-realm'}}],
            mounts=[{'name': 'realm', 'mountPath': '/opt/keycloak/data/import', 'readOnly': True}],
-           probe='/auth/realms/aiops/.well-known/openid-configuration')
+           probe='/auth/realms/aiops/.well-known/openid-configuration', live={'tcpSocket': {'port': 8080}})
     service('aiops-keycloak', 8080, 31808)
     projected = {'name': 'reader', 'projected': {'defaultMode': 292, 'sources': [
         {'serviceAccountToken': {'path': 'token', 'expirationSeconds': 600}},
         {'configMap': {'name': 'kube-root-ca.crt', 'items': [{'key': 'ca.crt', 'path': 'ca.crt'}]}}]}}
     deploy('aiops-api', f'aiops-api:{tag}', 8000, '768Mi', '192Mi', secret='aiops-api-db', configmap='aiops-api',
            volumes=[projected], mounts=[{'name': 'reader', 'mountPath': '/run/aiops-reader', 'readOnly': True}],
-           reader=True, probe='/ready')
+           reader=True, probe='/ready', live={'httpGet': {'path': '/health', 'port': 8000}})
     service('aiops-api', 8000, 31800)
     deploy('aiops-collector', f'aiops-api:{tag}', 8000, '384Mi', '96Mi', secret='aiops-api-db', configmap='aiops-api',
            volumes=[projected], mounts=[{'name': 'reader', 'mountPath': '/run/aiops-reader', 'readOnly': True}],
@@ -149,9 +156,15 @@ def render(domain, target, node, node_ip, tag):
     worker = items[-1]['spec']['template']['spec']['containers'][0]
     for key in ('ports', 'startupProbe', 'readinessProbe'):
         worker.pop(key)
+    worker['livenessProbe'] = {'exec': {'command': COLLECTOR_ALIVE}, 'initialDelaySeconds': 60, 'periodSeconds': 30, 'timeoutSeconds': 10, 'failureThreshold': 4}
     deploy('aiops-web', f'aiops-web:{tag}', 3000, '512Mi', '128Mi',
-           env={'API_INTERNAL_URL': 'http://aiops-api:8000'}, probe='/')
+           env={'AIOPS_API_INTERNAL_URL': 'http://aiops-api:8000'}, probe='/runtime-config.js')
     service('aiops-web', 3000, 31300)
+    # Data services answer only the workloads that use them. The host proxy reaches the other three.
+    for name, port, callers in [('aiops-postgres', 5432, ['aiops-api', 'aiops-collector']), ('aiops-sso-postgres', 5432, ['aiops-keycloak']),
+                                ('aiops-redis', 6379, ['aiops-api', 'aiops-collector']), ('aiops-opa', 8181, ['aiops-api', 'aiops-collector'])]:
+        items.append(obj('NetworkPolicy', name, {'podSelector': {'matchLabels': {'app': name}}, 'policyTypes': ['Ingress'], 'ingress': [
+            {'from': [{'podSelector': {'matchLabels': {'app': caller}}} for caller in callers], 'ports': [{'port': port}]}]}, api='networking.k8s.io/v1'))
     caddy = f'''# Merge this site into the host Caddy configuration; do not replace other sites.
 {domain} {{
     @api path /api /api/*

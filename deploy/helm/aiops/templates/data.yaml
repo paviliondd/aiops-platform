@@ -50,7 +50,7 @@ spec:
         {{- end }}
   {{- if .Values.persistence.enabled }}
   volumeClaimTemplates:
-    - metadata: {name: data}
+    - metadata: {name: data, labels: {app.kubernetes.io/part-of: aiops}}
       spec:
         accessModes: [ReadWriteOnce]
         {{- with .Values.persistence.storageClass }}

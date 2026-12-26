@@ -1,0 +1,618 @@
+#!/usr/bin/env bash
+# AIOps control panel: installs into whichever Kubernetes cluster kubectl points at, then manages it.
+#   ./install.sh                 menu
+#   ./install.sh install         detect the cluster, ask what is unclear, install or upgrade
+#   ./install.sh help            every command and option
+# Works with bash 3.2 or newer on Linux and macOS.
+set -euo pipefail
+umask 077
+
+VERSION="0.4.0"
+REPO="${AIOPS_REPO:-paviliondd/aiops-platform}"
+REF="${AIOPS_REF:-main}"
+HELM_VERSION="v3.19.0"
+RELEASE="aiops"
+NS="aiops"
+CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0
+REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; PULL_SECRET="" ; PROM_URL=""
+YES=0 ; DRY=0 ; DELETE_DATA=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
+AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL=""
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/aiops"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+case "${AIOPS_LANG:-${LC_ALL:-${LANG:-}}}" in vi*) L="vi" ;; *) L="en" ;; esac
+
+# ------------------------------------------------------------------ output and questions
+if [ -t 1 ]; then B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; D=$'\033[2m'; N=$'\033[0m'; else B=''; G=''; Y=''; R=''; D=''; N=''; fi
+m()    { if [ "$L" = vi ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+say()  { m "$1" "$2"; printf '\n'; }
+ok()   { printf '%s✓%s ' "$G" "$N"; say "$1" "$2"; }
+warn() { printf '%s!%s ' "$Y" "$N"; say "$1" "$2"; }
+die()  { { printf '%s✗%s ' "$R" "$N"; say "$1" "$2"; } >&2; exit 1; }
+title(){ printf '\n%s' "$B"; m "$1" "$2"; printf '%s\n' "$N"; }
+row()  { printf '  %s: %s\n' "$(m "$1" "$2")" "$3"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+tty()  { [ "$YES" = 0 ] && { : </dev/tty; } 2>/dev/null; }
+
+ask() { # ask VAR "vi" "en" default
+  local reply=""
+  if tty; then printf '%s%s [%s]: ' "$(m "$2" "$3")" "" "$4" >/dev/tty; IFS= read -r reply </dev/tty || true; fi
+  printf -v "$1" '%s' "${reply:-$4}"
+}
+secret() { # secret VAR "vi" "en"   (never echoed)
+  local reply=""
+  tty || die "Thiếu $1. Hãy đặt biến môi trường rồi chạy lại." "$1 is missing. Set it as an environment variable and run again."
+  printf '%s: ' "$(m "$2" "$3")" >/dev/tty; IFS= read -rs reply </dev/tty || true; printf '\n' >/dev/tty
+  printf -v "$1" '%s' "$reply"
+}
+confirm() { # confirm "vi" "en" ; yes without a terminal only with --yes
+  [ "$YES" = 1 ] && return 0
+  tty || die "Cần xác nhận. Thêm --yes nếu bạn chắc chắn." "Confirmation needed. Add --yes if you are sure."
+  local reply; printf '%s [y/N]: ' "$(m "$1" "$2")" >/dev/tty; IFS= read -r reply </dev/tty || true
+  case "$reply" in y|Y|yes|c|C|co|có) return 0 ;; *) return 1 ;; esac
+}
+json() { # JSON string
+  local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\t'/\\t}; s=${s//$'\r'/}; printf '"%s"' "$s"
+}
+json_list() { set -f; local out="" item; for item in $(printf '%s' "$1" | tr ',' ' '); do out="$out${out:+,}$(json "$item")"; done; set +f; printf '[%s]' "$out"; }
+
+usage() {
+  if [ "$L" = vi ]; then cat <<'U'
+AIOps: cài và quản lý trên cụm Kubernetes hiện tại
+
+  ./install.sh [lệnh] [tùy chọn]
+
+Lệnh
+  (không có)     mở menu
+  detect         xem cụm và những gì sẽ được chọn; không thay đổi gì
+  install        cài mới hoặc nâng cấp (giữ nguyên mật khẩu và dữ liệu)
+  status         tình trạng hệ thống
+  open           mở giao diện qua cổng trên máy này
+  password       xem tài khoản quản trị ban đầu
+  ai             kết nối nhà cung cấp AI
+  notify         gửi cảnh báo tới Telegram, Slack hoặc Teams
+  fixes on|off   cho phép hoặc tắt việc thực thi thay đổi đã duyệt (mặc định: tắt)
+  expose         mở giao diện qua Ingress
+  doctor         tìm lỗi thường gặp và cách sửa
+  backup         sao lưu database ngay
+  uninstall      gỡ cài đặt (giữ dữ liệu, trừ khi thêm --delete-data)
+
+Tùy chọn
+  --context TÊN          dùng kubeconfig context này
+  --namespace TÊN        namespace để cài (mặc định: aiops)
+  --watch a,b            chỉ theo dõi các namespace này (mặc định: tất cả)
+  --env dev|staging|production   production cần hai người duyệt mỗi thay đổi
+  --name "TÊN"           tên cụm hiển thị
+  --storage-class TÊN    StorageClass cho database
+  --ephemeral            không lưu dữ liệu; mất hết khi pod khởi động lại
+  --host TÊN [--tls-secret TÊN] [--ingress-class TÊN]   mở qua Ingress
+  --node-port SỐ         mở qua NodePort
+  --prometheus URL       địa chỉ Prometheus (tự tìm nếu bỏ trống)
+  --registry KHO [--push] [--tag THẺ] [--pull-secret TÊN]   dùng image từ kho này; --push để build và đẩy lên
+  --build | --no-build   luôn build từ mã nguồn, hoặc không bao giờ
+  --port SỐ, --address IP   cho lệnh open (mặc định 127.0.0.1:8080)
+  --provider, --model, --key-env, --url, --price-in, --price-out   cho lệnh ai
+  --channel telegram|slack|teams   cho lệnh notify
+  --lang vi|en   --yes   --dry-run
+U
+  else cat <<'U'
+AIOps: install and manage on the current Kubernetes cluster
+
+  ./install.sh [command] [options]
+
+Commands
+  (none)         open the menu
+  detect         show the cluster and what would be chosen; changes nothing
+  install        install or upgrade (keeps passwords and data)
+  status         health of the platform
+  open           open the interface through a port on this machine
+  password       show the first administrator account
+  ai             connect an AI provider
+  notify         send alerts to Telegram, Slack or Teams
+  fixes on|off   allow or stop running approved changes (default: off)
+  expose         publish the interface through an Ingress
+  doctor         find common problems and how to fix them
+  backup         back up the database now
+  uninstall      remove (keeps data unless --delete-data is given)
+
+Options
+  --context NAME         use this kubeconfig context
+  --namespace NAME       namespace to install into (default: aiops)
+  --watch a,b            watch only these namespaces (default: all)
+  --env dev|staging|production   production needs two approvers for each change
+  --name "NAME"          cluster name to display
+  --storage-class NAME   StorageClass for the database
+  --ephemeral            store nothing; everything is lost when a pod restarts
+  --host NAME [--tls-secret NAME] [--ingress-class NAME]   publish through an Ingress
+  --node-port NUMBER     publish through a NodePort
+  --prometheus URL       Prometheus address (found automatically when omitted)
+  --registry REPO [--push] [--tag TAG] [--pull-secret NAME]   use images from this registry; --push builds and pushes
+  --build | --no-build   always build from source, or never
+  --port NUMBER, --address IP   for open (default 127.0.0.1:8080)
+  --provider, --model, --key-env, --url, --price-in, --price-out   for ai
+  --channel telegram|slack|teams   for notify
+  --lang vi|en   --yes   --dry-run
+U
+  fi
+}
+
+# ------------------------------------------------------------------ tools
+KUBECTL="" ; HELM=""
+k() { if [ -n "$CONTEXT" ]; then $KUBECTL --context "$CONTEXT" "$@"; else $KUBECTL "$@"; fi; }
+kn() { k -n "$NS" "$@"; }
+h() { if [ -n "$CONTEXT" ]; then "$HELM" --kube-context "$CONTEXT" -n "$NS" "$@"; else "$HELM" -n "$NS" "$@"; fi; }
+
+find_kubectl() {
+  if have kubectl; then KUBECTL=kubectl; elif have oc; then KUBECTL=oc; elif have k3s; then KUBECTL="k3s kubectl"
+  elif have microk8s; then KUBECTL="microk8s kubectl"; elif have minikube; then KUBECTL="minikube kubectl --"
+  else die "Chưa có kubectl. Cài theo https://kubernetes.io/docs/tasks/tools/ rồi chạy lại." "kubectl is missing. Install it from https://kubernetes.io/docs/tasks/tools/ and run again."; fi
+  if [ -z "${KUBECONFIG:-}" ] && [ ! -s "$HOME/.kube/config" ] && [ -z "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    local f; for f in /etc/rancher/k3s/k3s.yaml /etc/rancher/rke2/rke2.yaml /etc/kubernetes/admin.conf /var/snap/microk8s/current/credentials/client.config; do
+      if [ -r "$f" ]; then export KUBECONFIG="$f"; break; fi
+    done
+  fi
+}
+
+sha256() { if have sha256sum; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+find_helm() {
+  if have helm && helm version --short 2>/dev/null | grep -E '^v(3\.(1[4-9]|[2-9][0-9])|[4-9])' >/dev/null; then HELM=helm; return; fi
+  HELM="$CACHE/helm-$HELM_VERSION"
+  [ -x "$HELM" ] && return
+  local os arch want file
+  os=$(uname -s | tr '[:upper:]' '[:lower:]'); case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) arch=unknown ;; esac
+  case "$os-$arch" in
+    linux-amd64)  want=a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496 ;;
+    linux-arm64)  want=440cf7add0aee27ebc93fada965523c1dc2e0ab340d4348da2215737fc0d76ad ;;
+    darwin-amd64) want=09a108c0abda42e45af172be65c49125354bf7cd178dbe10435e94540e49c7b9 ;;
+    darwin-arm64) want=31513e1193da4eb4ae042eb5f98ef9aca7890cfa136f4707c8d4f70e2115bef6 ;;
+    *) die "Hãy cài Helm 3.14 trở lên cho $os/$arch." "Install Helm 3.14 or newer for $os/$arch." ;;
+  esac
+  file="helm-$HELM_VERSION-$os-$arch.tar.gz"
+  say "Đang tải Helm $HELM_VERSION…" "Downloading Helm $HELM_VERSION…"
+  curl -fsSL --retry 3 -o "$TMP/$file" "https://get.helm.sh/$file" || die "Không tải được Helm." "Could not download Helm."
+  [ "$(sha256 "$TMP/$file")" = "$want" ] || die "Helm tải về sai mã kiểm tra nên không dùng." "The Helm download failed its checksum and was not used."
+  mkdir -p "$CACHE"; tar -xzf "$TMP/$file" -C "$TMP"; install -m 0755 "$TMP/$os-$arch/helm" "$HELM"
+}
+
+SOURCE=""
+find_source() { # the repository this script belongs to, or a downloaded copy
+  local here=""; here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)
+  if [ -f "$here/deploy/helm/aiops/Chart.yaml" ]; then SOURCE="$here"; return; fi
+  say "Đang tải mã nguồn ${REPO}@${REF}…" "Downloading source ${REPO}@${REF}…"
+  mkdir -p "$TMP/src"
+  curl -fsSL --retry 3 "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$TMP/src" --strip-components 1 || die "Không tải được mã nguồn." "Could not download the source."
+  SOURCE="$TMP/src"
+  [ -f "$SOURCE/deploy/helm/aiops/Chart.yaml" ] || die "Bản $REF không có chart cài đặt." "Version $REF has no installation chart."
+}
+
+# ------------------------------------------------------------------ detection (read only)
+DISTRO="" ; DISTRO_NAME="" ; LOCAL=0 ; K8S="" ; NODES=0 ; ARCHS="" ; INGRESSES="" ; METRICS=0 ; DEFAULT_SC="" ; ALL_SC="" ; OPENSHIFT=false ; INSTALLED="" ; NODE1=""
+
+choose_context() {
+  [ -n "$CONTEXT" ] && { $KUBECTL config get-contexts "$CONTEXT" >/dev/null 2>&1 || die "Không có context $CONTEXT." "There is no context $CONTEXT."; return; }
+  local current all count choice i=0 c
+  current=$($KUBECTL config current-context 2>/dev/null || true)
+  all=$($KUBECTL config get-contexts -o name 2>/dev/null || true); count=$(printf '%s\n' "$all" | grep -c . || true)
+  if [ "$count" -gt 1 ] && tty && [ "${1:-}" = ask ]; then
+    title "Chọn cụm" "Choose a cluster"
+    for c in $all; do i=$((i+1)); printf '  %s) %s%s\n' "$i" "$c" "$([ "$c" = "$current" ] && m '  (đang dùng)' '  (current)')"; done
+    ask choice "Số" "Number" "$(printf '%s\n' "$all" | grep -nxF -- "$current" | cut -d: -f1 | head -1)"
+    current=$(printf '%s\n' "$all" | sed -n "${choice:-1}p")
+    [ -n "$current" ] || die "Lựa chọn không hợp lệ." "That choice is not valid."
+  fi
+  CONTEXT="$current"
+}
+
+detect() {
+  local version provider labels name
+  version=$(k get --raw /version 2>"$TMP/err" | tr -d ' \n' || true)
+  [ -n "$version" ] || die "Không kết nối được tới cụm${CONTEXT:+ $CONTEXT}: $(tail -1 "$TMP/err")" "Cannot reach the cluster${CONTEXT:+ $CONTEXT}: $(tail -1 "$TMP/err")"
+  K8S=$(printf '%s' "$version" | sed -n 's/.*"gitVersion":"\([^"]*\)".*/\1/p')
+  k get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.providerID}{"\t"}{.status.nodeInfo.architecture}{"\t"}{.metadata.labels}{"\n"}{end}' > "$TMP/nodes" 2>/dev/null || true
+  NODES=$(grep -c . "$TMP/nodes" || true); NODE1=$(head -1 "$TMP/nodes" | cut -f1); ARCHS=$(cut -f3 "$TMP/nodes" | sort -u | tr '\n' ' ' | sed 's/ $//')
+  provider=$(head -1 "$TMP/nodes" | cut -f2); labels=$(cut -f4 "$TMP/nodes" | head -1); name=$NODE1
+  k api-versions 2>/dev/null > "$TMP/apis" || true
+  if grep -q '^config.openshift.io/' "$TMP/apis"; then DISTRO=openshift; DISTRO_NAME=OpenShift; OPENSHIFT=true
+  elif printf '%s' "$labels" | grep 'minikube.k8s.io/' >/dev/null; then DISTRO=minikube; DISTRO_NAME=minikube; LOCAL=1
+  else case "$K8S|$provider|$name" in
+    *'|kind://'*) DISTRO=kind; DISTRO_NAME=kind; LOCAL=1 ;;
+    *'|k3d-'*) DISTRO=k3d; DISTRO_NAME=k3d; LOCAL=1 ;;
+    *-eks-*|*'|aws://'*) DISTRO=eks; DISTRO_NAME="Amazon EKS"; case "$K8S" in *-eks-*) ;; *) DISTRO=aws; DISTRO_NAME="Kubernetes on AWS" ;; esac ;;
+    *-gke.*) DISTRO=gke; DISTRO_NAME="Google GKE" ;;
+    *'|azure://'*) DISTRO=aks; DISTRO_NAME="Azure AKS" ;;
+    *'|digitalocean://'*) DISTRO=doks; DISTRO_NAME="DigitalOcean Kubernetes" ;;
+    *+rke2*) DISTRO=rke2; DISTRO_NAME=RKE2 ;;
+    *'|lima-rancher-desktop') DISTRO=rancher-desktop; DISTRO_NAME="Rancher Desktop"; LOCAL=1 ;;
+    *+k3s*) DISTRO=k3s; DISTRO_NAME=k3s ;;
+    *'|docker-desktop'|*'|desktop-'*) DISTRO=docker-desktop; DISTRO_NAME="Docker Desktop"; LOCAL=1 ;;
+    *) DISTRO=kubernetes; DISTRO_NAME=Kubernetes; if printf '%s' "$labels" | grep 'microk8s.io/cluster' >/dev/null; then DISTRO=microk8s; DISTRO_NAME=MicroK8s; elif printf '%s' "$labels" | grep 'node-role.kubernetes.io/control-plane' >/dev/null; then DISTRO=kubeadm; DISTRO_NAME="Kubernetes (kubeadm)"; fi ;;
+  esac; fi
+  # A cluster whose only node is this machine can receive images directly.
+  if [ "$LOCAL" = 0 ] && [ "$NODES" = 1 ] && [ "$(hostname | tr '[:upper:]' '[:lower:]')" = "$name" ]; then case "$DISTRO" in k3s|microk8s|kubeadm) LOCAL=1 ;; esac; fi
+
+  k get storageclass -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.annotations.storageclass\.kubernetes\.io/is-default-class}{"\n"}{end}' > "$TMP/sc" 2>/dev/null || true
+  DEFAULT_SC=$(awk -F'\t' '$2=="true"{print $1; exit}' "$TMP/sc"); ALL_SC=$(cut -f1 "$TMP/sc" | tr '\n' ' ' | sed 's/ $//')
+  INGRESSES=$(k get ingressclass -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null | sed 's/ $//' || true)
+  if k get apiservice v1beta1.metrics.k8s.io -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null | grep True >/dev/null; then METRICS=1; fi
+  if [ -z "$PROM_URL" ]; then
+    PROM_URL=$(k get svc -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.metadata.labels.app\.kubernetes\.io/name}{"\t"}{range .spec.ports[*]}{.port},{end}{"\n"}{end}' 2>/dev/null | awk -F'\t' '
+      $2 !~ /(alertmanager|node-exporter|pushgateway|operator|kube-state|grafana|adapter|headless|operated|thanos)/ && ($3=="prometheus" || $2 ~ /prometheus/) {
+        n=split($4,p,","); port=""; for(i=1;i<=n;i++){ if(p[i]=="9090"){port=9090; break} if(p[i]=="80") port=80 } if(port!=""){ print "http://" $2 "." $1 ".svc:" port; exit } }' || true)
+  fi
+  INSTALLED=$(kn get deploy aiops-api -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}/{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+}
+
+show_cluster() {
+  title "Cụm Kubernetes" "Kubernetes cluster"
+  row "Context" "Context" "${CONTEXT:-$(m '(trong cụm)' '(in cluster)')}"
+  row "Loại" "Type" "$DISTRO_NAME $K8S"
+  row "Node" "Nodes" "$NODES ($ARCHS)"
+  row "Lưu trữ" "Storage" "${DEFAULT_SC:-$(m 'không có StorageClass mặc định' 'no default StorageClass')}"
+  row "Ingress" "Ingress" "${INGRESSES:-$(m 'không có' 'none')}"
+  row "Prometheus" "Prometheus" "${PROM_URL:-$(m 'không thấy' 'not found')}"
+  row "metrics-server" "metrics-server" "$([ "$METRICS" = 1 ] && m 'có' 'yes' || m 'không có' 'no')"
+  case "$INSTALLED" in "") row "AIOps" "AIOps" "$(m 'chưa cài' 'not installed')" ;; *) row "AIOps" "AIOps" "$(m 'đã cài' 'installed'): ${INSTALLED#*/}" ;; esac
+}
+
+preflight() {
+  local minor; minor=$(printf '%s' "$K8S" | sed -n 's/^v1\.\([0-9]*\).*/\1/p')
+  [ -n "$minor" ] && [ "$minor" -lt 26 ] && die "Cần Kubernetes 1.26 trở lên, cụm này là $K8S." "Kubernetes 1.26 or newer is needed; this cluster is $K8S."
+  case " $ARCHS " in *" amd64 "*|*" arm64 "*) ;; *) die "Chỉ hỗ trợ node amd64 và arm64." "Only amd64 and arm64 nodes are supported." ;; esac
+  case "$INSTALLED" in ""|Helm/*) ;; *) die "Namespace $NS đã có AIOps được cài bằng cách khác. Để không ghi đè, hãy chọn --namespace khác." "Namespace $NS already has AIOps installed another way. To avoid overwriting it, choose another --namespace." ;; esac
+  local check; for check in "create namespaces" "create deployments.apps" "create statefulsets.apps" "create secrets" "create networkpolicies.networking.k8s.io" "create $([ -z "$NAMESPACES" ] && echo clusterroles || echo roles).rbac.authorization.k8s.io"; do
+    # shellcheck disable=SC2086
+    k auth can-i $check -n "$NS" >/dev/null 2>&1 || die "Tài khoản kubectl này không có quyền: $check. Hãy dùng tài khoản quản trị cụm." "This kubectl account may not: $check. Use a cluster administrator account."
+  done
+}
+
+# ------------------------------------------------------------------ images
+IMG_API="" ; IMG_WEB=""
+source_tag() { # changes whenever the source does, so an upgrade always rolls out
+  (cd "$SOURCE" && find apps/api apps/web packages workers/sandbox-runner templates -type f -not -path '*/node_modules/*' -not -path '*/.next/*' -not -path '*/__pycache__/*' -not -path '*/tests/*' -exec cksum {} + | LC_ALL=C sort) | cksum | cut -d' ' -f1
+}
+build_context() { case "$1" in web) echo "$SOURCE/apps/web" ;; *) echo "$SOURCE" ;; esac; }
+builder() { if have docker && docker info >/dev/null 2>&1; then echo docker; elif have podman; then echo podman; fi; }
+
+load_image() { # put a local image into the cluster's nodes
+  local image=$1 b=$2 profile node
+  case "$DISTRO" in
+    minikube) profile=$(sed -n 's/.*minikube.k8s.io\/name[": ]*\([^",}]*\).*/\1/p' "$TMP/nodes" | head -1)
+      have minikube || die "Cần lệnh minikube để nạp image." "The minikube command is needed to load images."
+      "$b" save "$image" -o "$TMP/image.tar"; minikube -p "${profile:-minikube}" image load "$TMP/image.tar" ;;
+    kind|k3d) for node in $(cut -f1 "$TMP/nodes"); do "$b" save "$image" | "$b" exec -i "$node" ctr -n k8s.io images import - >/dev/null; done ;;
+    k3s) "$b" save "$image" | as_root k3s ctr -n k8s.io images import - >/dev/null ;;
+    microk8s) "$b" save "$image" | as_root microk8s ctr -n k8s.io images import - >/dev/null ;;
+    kubeadm) "$b" save "$image" | as_root ctr -n k8s.io images import - >/dev/null ;;
+    docker-desktop|rancher-desktop) : ;; # shares images with the local engine
+  esac
+}
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+prepare_images() {
+  local b arch tag image part platforms
+  if [ -n "$REGISTRY" ] && [ "$PUSH" = 0 ]; then
+    IMG_API="$REGISTRY/aiops-api:${TAG:-$VERSION}"; IMG_WEB="$REGISTRY/aiops-web:${TAG:-$VERSION}"; return
+  fi
+  b=$(builder); tag="${TAG:-$VERSION-$(source_tag)}"
+  if [ "$PUSH" = 1 ]; then
+    [ -n "$REGISTRY" ] || die "--push cần --registry." "--push needs --registry."
+    [ "$b" = docker ] || die "--push cần Docker." "--push needs Docker."
+    platforms=$(for arch in $ARCHS; do printf 'linux/%s,' "$arch"; done); platforms=${platforms%,}
+    for part in api web; do
+      say "Đang build và đẩy $REGISTRY/aiops-$part:$tag…" "Building and pushing $REGISTRY/aiops-$part:$tag…"
+      docker buildx build --platform "$platforms" --push -t "$REGISTRY/aiops-$part:$tag" -f "$SOURCE/apps/$part/Dockerfile" "$(build_context "$part")" >"$TMP/build.log" 2>&1 || { tail -20 "$TMP/build.log" >&2; die "Không build hoặc đẩy được image." "The image could not be built or pushed."; }
+    done
+    IMG_API="$REGISTRY/aiops-api:$tag"; IMG_WEB="$REGISTRY/aiops-web:$tag"; return
+  fi
+  if [ "$BUILD" != no ] && [ "$LOCAL" = 1 ] && [ -n "$b" ]; then
+    IMG_API="docker.io/library/aiops-api:$tag"; IMG_WEB="docker.io/library/aiops-web:$tag"
+    for part in api web; do
+      image="docker.io/library/aiops-$part:$tag"
+      if ! "$b" image inspect "$image" >/dev/null 2>&1; then
+        say "Đang build aiops-$part từ mã nguồn (vài phút ở lần đầu)…" "Building aiops-$part from source (a few minutes the first time)…"
+        "$b" build -t "$image" -f "$SOURCE/apps/$part/Dockerfile" "$(build_context "$part")" >"$TMP/build.log" 2>&1 || { tail -20 "$TMP/build.log" >&2; die "Build image thất bại." "The image build failed."; }
+      fi
+      say "Đang đưa aiops-$part vào cụm…" "Loading aiops-$part into the cluster…"
+      load_image "$image" "$b" || die "Không nạp được image vào cụm." "The image could not be loaded into the cluster."
+    done
+    return
+  fi
+  [ "$BUILD" = yes ] && die "Cụm này ở xa, không nạp image trực tiếp được. Dùng --registry KHO --push." "This cluster is remote, so images cannot be loaded directly. Use --registry REPO --push."
+  REGISTRY="ghcr.io/$REPO"; TAG="${TAG:-$VERSION}"
+  if ! curl -fsS -o /dev/null -H "Authorization: Bearer $(curl -fsS "https://ghcr.io/token?scope=repository:$REPO/aiops-api:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$REPO/aiops-api/manifests/$TAG" 2>/dev/null; then
+    die "Chưa có image phát hành $REGISTRY/aiops-api:$TAG. Hãy build và đẩy lên kho của bạn: ./install.sh install --registry KHO --push" "There is no published image $REGISTRY/aiops-api:$TAG. Build and push to your own registry: ./install.sh install --registry REPO --push"
+  fi
+  IMG_API="$REGISTRY/aiops-api:$TAG"; IMG_WEB="$REGISTRY/aiops-web:$TAG"
+}
+
+# ------------------------------------------------------------------ secrets
+random() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "$1" || true; }
+
+ensure_secret() { # created once; an existing one is never touched, or the database would lock itself out
+  k get namespace "$NS" >/dev/null 2>&1 || k create namespace "$NS" >/dev/null
+  kn get secret aiops-secrets >/dev/null 2>&1 && return
+  if kn get pvc 2>/dev/null | grep aiops >/dev/null-postgres; then die "Namespace $NS còn database cũ nhưng mất Secret aiops-secrets. Hãy khôi phục Secret, hoặc chạy uninstall --delete-data để bắt đầu lại." "Namespace $NS still has an old database but the aiops-secrets Secret is gone. Restore the Secret, or run uninstall --delete-data to start over."; fi
+  local db; db=$(random 40)
+  kn create -f - >/dev/null <<S
+{"apiVersion":"v1","kind":"Secret","metadata":{"name":"aiops-secrets","labels":{"app.kubernetes.io/part-of":"aiops"}},"type":"Opaque","stringData":{
+"POSTGRES_PASSWORD":"$db","DATABASE_URL":"postgresql://aiops:$db@aiops-postgres:5432/aiops","LOCAL_AUTH_SECRET":"$(random 64)","LOCAL_ADMIN_PASSWORD":"$(random 20)"}}
+S
+}
+
+set_integration() { # set_integration NAME VALUE ; the value travels on stdin only, not in the process list
+  kn get secret aiops-integrations >/dev/null 2>&1 || kn create secret generic aiops-integrations >/dev/null
+  printf '{"stringData":{%s:%s}}' "$(json "$1")" "$(json "$2")" > "$TMP/patch"
+  kn patch secret aiops-integrations --type merge --patch-file "$TMP/patch" >/dev/null
+  rm -f "$TMP/patch"
+}
+
+# ------------------------------------------------------------------ helm
+apply_chart() { # apply_chart values.json
+  local args="--reset-then-reuse-values"
+  find_source; find_helm
+  if [ "$DRY" = 1 ]; then h upgrade --install "$RELEASE" "$SOURCE/deploy/helm/aiops" $args -f "$1" --dry-run=server >"$TMP/dry" 2>&1 || { tail -20 "$TMP/dry" >&2; exit 1; }
+    ok "Chạy thử thành công, chưa thay đổi gì." "The dry run succeeded; nothing was changed."; return; fi
+  say "Đang triển khai (thường 1–3 phút)…" "Deploying (usually 1–3 minutes)…"
+  if ! h upgrade --install "$RELEASE" "$SOURCE/deploy/helm/aiops" $args -f "$1" --wait --timeout 10m >"$TMP/helm" 2>&1; then
+    tail -5 "$TMP/helm" >&2; explain_pods; die "Triển khai chưa xong. Sửa lỗi trên rồi chạy lại lệnh này; dữ liệu không bị mất." "The deployment did not finish. Fix the problem above and run this command again; no data is lost."
+  fi
+}
+installed() { [ -n "$INSTALLED" ] || die "Chưa cài AIOps trong namespace $NS. Chạy: ./install.sh install" "AIOps is not installed in namespace $NS. Run: ./install.sh install"; case "$INSTALLED" in Helm/*) ;; *) die "Bản trong namespace $NS không do script này cài." "The installation in namespace $NS was not made by this script." ;; esac; }
+restart() { kn rollout restart deploy -l app.kubernetes.io/part-of=aiops >/dev/null; kn rollout status deploy/aiops-api --timeout 180s >/dev/null || { explain_pods; return 1; }; }
+
+explain_pods() {
+  local pod reason
+  kn get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\t"}{range .status.containerStatuses[*]}{.ready}{" "}{.state.waiting.reason}{" "}{.lastState.terminated.reason}{" "}{end}{range .status.conditions[?(@.type=="PodScheduled")]}{.message}{end}{"\n"}{end}' 2>/dev/null | while IFS=$'\t' read -r pod phase reason; do
+    case "$phase $reason" in Succeeded*|"Running true"*) continue ;; esac
+    printf '  %s%s%s: %s %s\n' "$B" "$pod" "$N" "$phase" "$reason"
+    case "$reason" in
+      *ImagePull*|*ErrImage*) say "    Cụm không tải được image. Kiểm tra --registry, --pull-secret hoặc mạng ra internet." "    The cluster cannot pull the image. Check --registry, --pull-secret or internet access." ;;
+      *"unbound"*|*"persistentvolumeclaim"*) say "    Chưa có ổ đĩa. Chọn --storage-class; các loại hiện có: ${ALL_SC:-không có}" "    No disk is available. Choose --storage-class; available: ${ALL_SC:-none}" ;;
+      *"Insufficient"*) say "    Node thiếu CPU hoặc RAM. Cần khoảng 0,5 CPU và 1,2 GB RAM trống." "    The nodes lack CPU or memory. About 0.5 CPU and 1.2 GB of memory must be free." ;;
+      *CrashLoop*|*Error*|*"Running false"*) kn logs "$pod" --all-containers --tail 5 2>/dev/null | sed 's/^/    /' ;;
+      *OOMKilled*) say "    Hết RAM. Tăng resources của thành phần này trong Helm values." "    Out of memory. Raise the resources of this component in the Helm values." ;;
+    esac
+  done
+}
+
+# ------------------------------------------------------------------ commands
+cmd_install() {
+  choose_context ask; detect; show_cluster; preflight
+  local fresh=1 watch; [ -n "$INSTALLED" ] && fresh=0
+  if [ "$fresh" = 1 ]; then
+    if [ -z "$ENVIRONMENT" ]; then ENVIRONMENT=production; [ "$LOCAL" = 1 ] && ENVIRONMENT=dev; title "Lựa chọn" "Choices"
+      ask ENVIRONMENT "Môi trường: dev, staging hoặc production (production cần 2 người duyệt)" "Environment: dev, staging or production (production needs 2 approvers)" "$ENVIRONMENT"; fi
+    [ -n "$CLUSTER_NAME" ] || ask CLUSTER_NAME "Tên hiển thị của cụm" "Display name of the cluster" "$(printf '%s' "${CONTEXT:-$DISTRO_NAME}" | sed 's/.*[/:@]//')"
+    if [ -z "$NAMESPACES" ]; then ask watch "Theo dõi namespace nào (* là tất cả)" "Namespaces to watch (* means all)" "*"; [ "$watch" = "*" ] || NAMESPACES="$watch"; fi
+  fi
+  case "$ENVIRONMENT" in ""|dev|staging|production) ;; *) die "Môi trường phải là dev, staging hoặc production." "Environment must be dev, staging or production." ;; esac
+  if [ "$EPHEMERAL" = 0 ] && [ -z "$STORAGE_CLASS$DEFAULT_SC" ] && [ "$fresh" = 1 ]; then
+    [ -n "$ALL_SC" ] && die "Không có StorageClass mặc định. Chọn một loại bằng --storage-class: $ALL_SC" "There is no default StorageClass. Choose one with --storage-class: $ALL_SC"
+    die "Cụm không có StorageClass nên không lưu được dữ liệu. Cài một CSI driver, hoặc dùng --ephemeral để thử." "The cluster has no StorageClass, so data cannot be kept. Install a CSI driver, or use --ephemeral to try it out."
+  fi
+  if [ "$fresh" = 1 ]; then
+    title "Sẽ cài" "About to install"
+    row "Namespace" "Namespace" "$NS"; row "Theo dõi" "Watching" "${NAMESPACES:-$(m 'tất cả namespace' 'every namespace')}"
+    row "Môi trường" "Environment" "$ENVIRONMENT"; row "Quyền trên cụm" "Cluster access" "$(m 'chỉ đọc, không đọc Secret' 'read only, no access to Secrets')"
+  fi
+  [ "$DRY" = 1 ] || confirm "Tiếp tục?" "Continue?" || exit 0
+  find_source
+  if [ "$DRY" = 1 ]; then IMG_API=aiops-api:dry; IMG_WEB=aiops-web:dry; k get namespace "$NS" >/dev/null 2>&1 || { ok "Đủ điều kiện để cài. Chưa thay đổi gì." "Ready to install. Nothing was changed."; return; }
+  else prepare_images; ensure_secret; fi
+
+  CLUSTER_ID=$(printf '%s' "${CLUSTER_ID:-$CLUSTER_NAME}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-*//;s/-*$//' | cut -c1-40)
+  { printf '{"images":{"api":%s,"web":%s,"pullSecret":%s}' "$(json "$IMG_API")" "$(json "$IMG_WEB")" "$(json "$PULL_SECRET")"
+    if [ "$fresh" = 1 ]; then
+      printf ',"cluster":{"id":%s,"displayName":%s,"environment":%s,"namespaces":%s}' "$(json "${CLUSTER_ID:-cluster}")" "$(json "$CLUSTER_NAME")" "$(json "$ENVIRONMENT")" "$(json_list "${NAMESPACES:-*}")"
+      printf ',"language":%s,"openshift":%s' "$(json "$L")" "$OPENSHIFT"
+      printf ',"persistence":{"enabled":%s,"storageClass":%s},"backup":{"enabled":%s}' "$([ "$EPHEMERAL" = 1 ] && echo false || echo true)" "$(json "$STORAGE_CLASS")" "$([ "$EPHEMERAL" = 1 ] && echo false || echo true)"
+    else
+      # An upgrade changes only what was asked for.
+      local part=""
+      [ -n "$ENVIRONMENT" ] && part="$part,\"environment\":$(json "$ENVIRONMENT")"; [ -n "$CLUSTER_NAME" ] && part="$part,\"displayName\":$(json "$CLUSTER_NAME")"; [ -n "$NAMESPACES" ] && part="$part,\"namespaces\":$(json_list "$NAMESPACES")"
+      [ -n "$part" ] && printf ',"cluster":{%s}' "${part#,}"
+    fi
+    [ -n "$PROM_URL" ] && printf ',"prometheus":{"url":%s}' "$(json "$PROM_URL")"
+    [ -n "$NODE_PORT" ] && printf ',"service":{"type":"NodePort","nodePort":%s}' "$NODE_PORT"
+    [ -n "$HOST" ] && ingress_values
+    printf '}'; } > "$TMP/values.json"
+  apply_chart "$TMP/values.json"
+  [ "$DRY" = 1 ] && return
+  ok "AIOps đã chạy trên $DISTRO_NAME." "AIOps is running on $DISTRO_NAME."
+  if [ "$fresh" = 1 ]; then cmd_password; title "Bước tiếp theo" "Next steps"
+    row "./install.sh open" "./install.sh open" "$(m 'mở giao diện' 'open the interface')"
+    row "./install.sh ai" "./install.sh ai" "$(m 'bật phân tích bằng AI' 'turn on AI analysis')"
+    row "./install.sh notify" "./install.sh notify" "$(m 'nhận cảnh báo' 'receive alerts')"; fi
+}
+
+ingress_values() {
+  [ -n "$INGRESS_CLASS" ] || INGRESS_CLASS=${INGRESSES%% *}
+  printf ',"ingress":{"enabled":true,"host":%s,"className":%s,"tlsSecret":%s},"publicUrl":%s' "$(json "$HOST")" "$(json "$INGRESS_CLASS")" "$(json "$TLS_SECRET")" "$(json "$([ -n "$TLS_SECRET" ] && echo https || echo http)://$HOST")"
+}
+
+cmd_expose() {
+  installed; [ -n "$HOST" ] || ask HOST "Tên miền" "Host name" ""
+  [ -n "$HOST" ] || die "Cần --host." "--host is required."
+  [ -n "$INGRESSES$INGRESS_CLASS" ] || die "Cụm chưa có Ingress controller. Hãy cài một loại trước, hoặc dùng: ./install.sh install --node-port 30080" "The cluster has no Ingress controller. Install one first, or use: ./install.sh install --node-port 30080"
+  [ -n "$TLS_SECRET" ] || warn "Chưa có --tls-secret nên mật khẩu sẽ đi qua HTTP không mã hóa." "Without --tls-secret, passwords travel over unencrypted HTTP."
+  [ -n "$TLS_SECRET" ] || confirm "Vẫn tiếp tục?" "Continue anyway?" || exit 0
+  { printf '{'; ingress_values | sed 's/^,//'; printf '}'; } > "$TMP/values.json"
+  apply_chart "$TMP/values.json"; ok "Đã mở tại $([ -n "$TLS_SECRET" ] && echo https || echo http)://$HOST" "Published at $([ -n "$TLS_SECRET" ] && echo https || echo http)://$HOST"
+}
+
+cmd_password() {
+  local user pass; pass=$(kn get secret aiops-secrets -o jsonpath='{.data.LOCAL_ADMIN_PASSWORD}' 2>/dev/null | { base64 -d 2>/dev/null || base64 -D; }) || true
+  [ -n "$pass" ] || die "Không đọc được Secret aiops-secrets trong namespace $NS." "Cannot read the aiops-secrets Secret in namespace $NS."
+  user=$(kn get configmap aiops-config -o jsonpath='{.data.LOCAL_ADMIN_USERNAME}' 2>/dev/null || true)
+  title "Tài khoản quản trị" "Administrator account"; row "Tên đăng nhập" "Username" "${user:-admin}"; row "Mật khẩu ban đầu" "First password" "$pass"
+  say "  ${D}Nếu bạn đã đổi mật khẩu trong giao diện thì mật khẩu này không còn dùng được.${N}" "  ${D}If you changed it in the interface, this one no longer works.${N}"
+}
+
+cmd_open() {
+  installed; local url="http://localhost:$PORT"
+  title "Mở $url" "Open $url"
+  [ -n "${SSH_CONNECTION:-}" ] && say "  Bạn đang ở máy từ xa. Trên máy của bạn, chạy: ssh -L $PORT:localhost:$PORT <máy chủ này>" "  You are on a remote machine. On your own computer run: ssh -L $PORT:localhost:$PORT <this server>"
+  say "  Nhấn Ctrl+C để đóng." "  Press Ctrl+C to close."
+  if [ -z "${SSH_CONNECTION:-}" ]; then (sleep 2; if have xdg-open; then xdg-open "$url"; elif have open; then open "$url"; fi) >/dev/null 2>&1 & fi
+  kn port-forward --address "$ADDRESS" svc/aiops-web "$PORT:80"
+}
+
+api() { kn exec deploy/aiops-api -c api -- python -c "import sys,urllib.request as u
+try: print(u.urlopen('http://127.0.0.1:8000$1',timeout=8).read().decode())
+except Exception as e: print(getattr(e,'read',lambda:str(e).encode())().decode())" 2>/dev/null; }
+
+cmd_status() {
+  installed; title "AIOps trong namespace $NS" "AIOps in namespace $NS"
+  kn get deploy,statefulset -l app.kubernetes.io/part-of=aiops -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.readyReplicas}{"/"}{.spec.replicas}{"\n"}{end}' | while IFS=$'\t' read -r name ready; do
+    case "$ready" in 0/0) ;; /*|0/*) printf '  %s✗%s %-24s %s\n' "$R" "$N" "$name" "${ready/#\//0/}" ;; *) printf '  %s✓%s %-24s %s\n' "$G" "$N" "$name" "$ready" ;; esac
+  done
+  local ready; ready=$(api /ready || true); case "$ready" in *'"ready"'*|*'"ok"'*) ok "API, database và chính sách đều sẵn sàng" "API, database and policy engine are ready" ;; *) warn "API chưa sẵn sàng: ${ready:-không phản hồi}" "API is not ready: ${ready:-no answer}" ;; esac
+  find_helm; h get values "$RELEASE" -a -o json > "$TMP/v" 2>/dev/null || true
+  row "Image" "Image" "${INSTALLED#*/}"
+  row "Phân tích AI" "AI analysis" "$(grep -q '"providers":\[{' "$TMP/v" && m 'đã kết nối' 'connected' || m 'chưa kết nối; vẫn chẩn đoán bằng bộ luật' 'not connected; built-in rules still diagnose')"
+  row "Thực thi thay đổi" "Running changes" "$(kn get deploy aiops-executor >/dev/null 2>&1 && m 'bật, chỉ sau khi duyệt' 'on, only after approval' || m 'tắt' 'off')"
+  row "Sao lưu gần nhất" "Last backup" "$(kn get cronjob aiops-backup -o jsonpath='{.status.lastSuccessfulTime}' 2>/dev/null | grep . || m 'chưa có' 'none yet')"
+  explain_pods
+}
+
+cmd_ai() {
+  installed
+  if [ -z "$AI_PROVIDER" ]; then
+    title "Nhà cung cấp AI" "AI provider"
+    say "  1) Anthropic Claude" "  1) Anthropic Claude"; say "  2) OpenAI" "  2) OpenAI"; say "  3) Máy chủ riêng tương thích OpenAI (Ollama, vLLM…): dữ liệu không rời hệ thống" "  3) Your own OpenAI-compatible server (Ollama, vLLM…): data stays with you"
+    local c; ask c "Số" "Number" 1; case "$c" in 1) AI_PROVIDER=anthropic ;; 2) AI_PROVIDER=openai ;; 3) AI_PROVIDER=openai_compatible ;; *) die "Lựa chọn không hợp lệ." "That choice is not valid." ;; esac
+  fi
+  local key_name="" key="" extra=""
+  case "$AI_PROVIDER" in
+    anthropic) key_name=ANTHROPIC_API_KEY; [ -n "$AI_MODEL" ] || ask AI_MODEL "Model" "Model" claude-sonnet-5-6
+      if [ -z "$AI_PRICE_IN" ]; then case "$AI_MODEL" in claude-sonnet-5-6) AI_PRICE_IN=2 AI_PRICE_OUT=10 ;; claude-opus-5-6) AI_PRICE_IN=4 AI_PRICE_OUT=20 ;; claude-fable-5-2) AI_PRICE_IN=8 AI_PRICE_OUT=40 ;; esac; fi ;;
+    openai|groq) key_name=$([ "$AI_PROVIDER" = groq ] && echo GROQ_API_KEY || echo OPENAI_API_KEY); [ -n "$AI_MODEL" ] || ask AI_MODEL "Tên model" "Model name" "" ;;
+    openai_compatible) [ -n "$AI_URL" ] || ask AI_URL "Địa chỉ, ví dụ http://ollama.ai.svc:11434/v1" "Address, such as http://ollama.ai.svc:11434/v1" ""; [ -n "$AI_MODEL" ] || ask AI_MODEL "Tên model" "Model name" ""
+      [ -n "$AI_URL" ] || die "Cần địa chỉ máy chủ (--url)." "The server address is needed (--url)."; extra=",\"base_url\":$(json "$AI_URL")"; [ -n "$AI_KEY_ENV" ] && key_name=OPENAI_COMPATIBLE_API_KEY; AI_PRICE_IN=${AI_PRICE_IN:-0}; AI_PRICE_OUT=${AI_PRICE_OUT:-0} ;;
+    *) die "Provider phải là anthropic, openai, groq hoặc openai_compatible." "Provider must be anthropic, openai, groq or openai_compatible." ;;
+  esac
+  [ -n "$AI_MODEL" ] || die "Cần tên model (--model)." "A model name is needed (--model)."
+  if [ -z "$AI_PRICE_IN" ]; then
+    ask AI_PRICE_IN "Giá đầu vào, USD cho 1 triệu token" "Input price, USD per million tokens" ""; ask AI_PRICE_OUT "Giá đầu ra, USD cho 1 triệu token" "Output price, USD per million tokens" ""
+    [ -n "$AI_PRICE_IN" ] && [ -n "$AI_PRICE_OUT" ] || die "Cần giá của model để giới hạn chi phí mỗi ngày (--price-in, --price-out)." "The model's price is needed to enforce the daily budget (--price-in, --price-out)."
+  fi
+  case "$AI_PRICE_IN$AI_PRICE_OUT" in *[!0-9.]*) die "Giá phải là số." "The price must be a number." ;; esac
+  if [ -n "$key_name" ]; then
+    if [ -n "$AI_KEY_ENV" ]; then key=${!AI_KEY_ENV:-}; [ -n "$key" ] || die "Biến $AI_KEY_ENV đang trống." "The variable $AI_KEY_ENV is empty."
+    else secret key "API key (không hiện khi gõ)" "API key (hidden while typing)"; [ -n "$key" ] || die "Chưa nhập API key." "No API key was entered."; fi
+    set_integration "$key_name" "$key"; key=""
+  fi
+  printf '{"llm":{"providers":[{"provider":%s,"model":%s,"api_key_env":%s,"input_usd_per_mtok":%s,"output_usd_per_mtok":%s%s}]}}' "$(json "$AI_PROVIDER")" "$(json "$AI_MODEL")" "$(json "$key_name")" "$AI_PRICE_IN" "$AI_PRICE_OUT" "$extra" > "$TMP/values.json"
+  apply_chart "$TMP/values.json"; restart
+  ok "Đã kết nối $AI_MODEL. Sự cố mới sẽ được AI tự phân tích; log được che bí mật trước khi gửi." "Connected to $AI_MODEL. New incidents are analysed automatically; secrets are removed from logs before sending."
+}
+
+cmd_notify() {
+  installed
+  if [ -z "$CHANNEL" ]; then title "Kênh cảnh báo" "Alert channel"; say "  1) Telegram   2) Slack   3) Microsoft Teams" "  1) Telegram   2) Slack   3) Microsoft Teams"; local c; ask c "Số" "Number" 1; case "$c" in 1) CHANNEL=telegram ;; 2) CHANNEL=slack ;; 3) CHANNEL=teams ;; esac; fi
+  case "$CHANNEL" in
+    telegram) [ -n "${TELEGRAM_BOT_TOKEN:-}" ] || secret TELEGRAM_BOT_TOKEN "Bot token từ @BotFather (không hiện khi gõ)" "Bot token from @BotFather (hidden while typing)"
+      [ -n "${TELEGRAM_CHAT_ID:-}" ] || ask TELEGRAM_CHAT_ID "Chat ID" "Chat ID" ""; [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] || die "Cần token và chat ID." "A token and a chat ID are needed."
+      set_integration TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN"; set_integration TELEGRAM_CHAT_ID "$TELEGRAM_CHAT_ID" ;;
+    slack) [ -n "${SLACK_WEBHOOK_URL:-}" ] || secret SLACK_WEBHOOK_URL "Slack webhook URL (không hiện khi gõ)" "Slack webhook URL (hidden while typing)"; set_integration SLACK_WEBHOOK_URL "$SLACK_WEBHOOK_URL" ;;
+    teams) [ -n "${TEAMS_WEBHOOK_URL:-}" ] || secret TEAMS_WEBHOOK_URL "Teams webhook URL (không hiện khi gõ)" "Teams webhook URL (hidden while typing)"; set_integration TEAMS_WEBHOOK_URL "$TEAMS_WEBHOOK_URL" ;;
+    *) die "Kênh phải là telegram, slack hoặc teams." "The channel must be telegram, slack or teams." ;;
+  esac
+  printf '{"notifications":{"channels":[{"type":%s}]}}' "$(json "$CHANNEL")" > "$TMP/values.json"
+  apply_chart "$TMP/values.json"; restart; ok "Cảnh báo sẽ gửi tới $CHANNEL." "Alerts will go to $CHANNEL."
+}
+
+cmd_fixes() {
+  installed
+  case "$FIXES" in
+    on) warn "Bộ thực thi được quyền sửa Deployment và StatefulSet trong các namespace được theo dõi. Mỗi thay đổi vẫn phải có người khác duyệt." "The executor may change Deployments and StatefulSets in the watched namespaces. Every change still needs approval from someone else."
+        confirm "Bật?" "Turn on?" || exit 0; printf '{"executor":{"enabled":true}}' > "$TMP/values.json" ;;
+    off) printf '{"executor":{"enabled":false}}' > "$TMP/values.json" ;;
+    *) die "Dùng: ./install.sh fixes on hoặc off" "Use: ./install.sh fixes on or off" ;;
+  esac
+  apply_chart "$TMP/values.json"; ok "Thực thi thay đổi: $FIXES" "Running changes: $FIXES"
+}
+
+cmd_backup() {
+  installed; local job; job="aiops-backup-$(date +%Y%m%d%H%M%S)"
+  kn create job --from=cronjob/aiops-backup "$job" >/dev/null || die "Chưa bật sao lưu." "Backups are not enabled."
+  kn wait --for=condition=complete "job/$job" --timeout=300s >/dev/null || { kn logs "job/$job" --tail 10; die "Sao lưu thất bại." "The backup failed."; }
+  ok "Đã sao lưu và kiểm tra đọc lại được. Bản sao nằm trong ổ aiops-backup của cụm; hãy chép thêm một bản ra ngoài." "Backed up and verified as readable. It is on the aiops-backup volume in this cluster; keep another copy elsewhere."
+}
+
+cmd_doctor() {
+  show_cluster; title "Kiểm tra" "Checks"
+  [ "$METRICS" = 1 ] && ok "metrics-server hoạt động" "metrics-server works" || warn "Không có metrics-server: thiếu số liệu CPU và RAM. Cài: https://github.com/kubernetes-sigs/metrics-server" "No metrics-server, so CPU and memory figures are missing. Install: https://github.com/kubernetes-sigs/metrics-server"
+  [ -n "$PROM_URL" ] && ok "Có Prometheus: $PROM_URL" "Prometheus found: $PROM_URL" || warn "Không thấy Prometheus: SLO và xu hướng tài nguyên sẽ trống. Có thể chỉ định bằng install --prometheus URL" "No Prometheus found, so SLO and resource trends stay empty. You can point to one with install --prometheus URL"
+  [ -n "$DEFAULT_SC" ] && ok "StorageClass mặc định: $DEFAULT_SC" "Default StorageClass: $DEFAULT_SC" || warn "Không có StorageClass mặc định (hiện có: ${ALL_SC:-không})" "No default StorageClass (available: ${ALL_SC:-none})"
+  if k get ds -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null | grep -E 'calico|cilium|weave|antrea|kube-router|canal|azure-npm|aws-node|anetd|kindnet' >/dev/null; then ok "Mạng của cụm áp dụng NetworkPolicy" "The cluster network enforces NetworkPolicy"; else warn "Không chắc mạng của cụm có áp dụng NetworkPolicy. Database vẫn có mật khẩu." "The cluster network may not enforce NetworkPolicy. The database still needs a password."; fi
+  if [ -n "$INSTALLED" ]; then cmd_status; title "Lỗi gần đây trong log của AIOps" "Recent errors in AIOps logs"
+    local d; for d in aiops-api aiops-collector aiops-executor aiops-web; do kn logs "deploy/$d" --tail 300 2>/dev/null | grep -E 'ERROR|CRITICAL|Traceback' | tail -3 | sed "s/^/  $d: /" || true; done
+    kn get events --field-selector type=Warning --sort-by=.lastTimestamp -o custom-columns=T:.lastTimestamp,R:.reason,M:.message --no-headers 2>/dev/null | tail -5 | sed 's/^/  /'; fi
+}
+
+cmd_uninstall() {
+  installed; find_helm
+  if [ "$DELETE_DATA" = 1 ]; then warn "Sẽ xóa hẳn AIOps cùng toàn bộ sự cố, log, nhật ký kiểm toán, bản sao lưu và mật khẩu trong namespace $NS." "This permanently deletes AIOps with every incident, log, audit record, backup and password in namespace $NS."
+    if [ "$YES" = 0 ]; then local typed; ask typed "Gõ tên namespace để xác nhận" "Type the namespace name to confirm" ""; [ "$typed" = "$NS" ] || die "Đã hủy." "Cancelled."; fi
+  else confirm "Gỡ AIOps khỏi namespace $NS (giữ dữ liệu và mật khẩu)?" "Remove AIOps from namespace $NS (data and passwords stay)?" || exit 0; fi
+  h uninstall "$RELEASE" --wait >/dev/null
+  if [ "$DELETE_DATA" = 1 ]; then kn delete pvc -l app.kubernetes.io/part-of=aiops --ignore-not-found >/dev/null; kn delete secret aiops-secrets aiops-integrations --ignore-not-found >/dev/null; ok "Đã xóa. Namespace $NS vẫn còn, bạn có thể tự xóa." "Deleted. Namespace $NS itself is still there; remove it yourself if you like."
+  else ok "Đã gỡ. Chạy install để dùng lại với dữ liệu cũ." "Removed. Run install to use it again with the same data."; fi
+}
+
+menu() {
+  local c again=1
+  choose_context ask
+  while [ "$again" = 1 ]; do
+    detect; show_cluster; title "Bạn muốn làm gì?" "What would you like to do?"
+    if [ -z "$INSTALLED" ]; then say "  1) Cài AIOps vào cụm này" "  1) Install AIOps into this cluster"; else say "  1) Nâng cấp" "  1) Upgrade"; fi
+    say "  2) Mở giao diện          3) Xem tình trạng" "  2) Open the interface    3) Status"
+    say "  4) Kết nối AI            5) Nhận cảnh báo" "  4) Connect AI            5) Alerts"
+    say "  6) Xem mật khẩu admin    7) Bật/tắt thực thi thay đổi" "  6) Admin password        7) Turn running changes on/off"
+    say "  8) Tìm lỗi               9) Sao lưu ngay" "  8) Find problems         9) Back up now"
+    say "  u) Gỡ cài đặt            q) Thoát" "  u) Uninstall             q) Quit"
+    ask c "Chọn" "Choose" q
+    case "$c" in 1) c=install ;; 2) c=open ;; 3) c=status ;; 4) c=ai ;; 5) c=notify ;; 6) c=password ;; 7) if kn get deploy aiops-executor >/dev/null 2>&1; then c="fixes off"; else c="fixes on"; fi ;; 8) c=doctor ;; 9) c=backup ;; u) c=uninstall ;; q|"") return ;; *) continue ;; esac
+    # Each choice runs on its own, so an error returns here instead of ending the menu.
+    # shellcheck disable=SC2086
+    AIOPS_LANG=$L "$BASH" "${BASH_SOURCE[0]}" $c --context "$CONTEXT" --namespace "$NS" || true
+    ask c "Enter để về menu, q để thoát" "Enter for the menu, q to quit" ""; [ "$c" = q ] && again=0
+  done
+}
+
+# ------------------------------------------------------------------ arguments
+COMMAND=""
+need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 cần một giá trị." "$1 needs a value."; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--lang) need "$@" ;;
+  esac
+  case "$1" in
+    --context) CONTEXT=$2; shift ;; -n|--namespace) NS=$2; shift ;; --watch) NAMESPACES=$2; shift ;; --env) ENVIRONMENT=$2; shift ;; --name) CLUSTER_NAME=$2; shift ;; --id) CLUSTER_ID=$2; shift ;;
+    --storage-class) STORAGE_CLASS=$2; shift ;; --ephemeral) EPHEMERAL=1 ;; --host) HOST=$2; shift ;; --tls-secret) TLS_SECRET=$2; shift ;; --ingress-class) INGRESS_CLASS=$2; shift ;; --node-port) NODE_PORT=$2; shift ;;
+    --prometheus) PROM_URL=$2; shift ;; --registry) REGISTRY=${2%/}; shift ;; --push) PUSH=1 ;; --tag) TAG=$2; shift ;; --pull-secret) PULL_SECRET=$2; shift ;; --build) BUILD=yes ;; --no-build) BUILD=no ;;
+    --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
+    --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --lang) L=$2; shift ;;
+    -y|--yes) YES=1 ;; --dry-run) DRY=1 ;; --delete-data) DELETE_DATA=1 ;; -h|--help|help) COMMAND=help ;; --version) echo "$VERSION"; exit 0 ;;
+    on|off) FIXES=$1 ;;
+    -*) die "Không có tùy chọn $1. Xem: ./install.sh help" "Unknown option $1. See: ./install.sh help" ;;
+    *) [ -z "$COMMAND" ] || die "Chỉ dùng một lệnh mỗi lần." "Use one command at a time."; COMMAND=$1 ;;
+  esac
+  shift
+done
+case "$L" in vi|en) ;; *) die "Ngôn ngữ phải là vi hoặc en." "Language must be vi or en." ;; esac
+case "$NS" in *[!a-z0-9-]*|-*|*-|"") die "Tên namespace không hợp lệ." "The namespace name is not valid." ;; esac
+case "$NODE_PORT$PORT" in *[!0-9]*) die "Cổng phải là số." "The port must be a number." ;; esac
+
+if [ "$COMMAND" = help ]; then usage; exit 0; fi
+find_kubectl
+case "${COMMAND:-menu}" in
+  menu) if tty; then menu; else usage; fi ;;
+  install|upgrade) cmd_install ;;
+  detect) choose_context; detect; show_cluster ;;
+  status|open|password|ai|notify|fixes|expose|doctor|backup|uninstall) choose_context; detect; "cmd_$COMMAND" ;;
+  *) die "Không có lệnh $COMMAND. Xem: ./install.sh help" "Unknown command $COMMAND. See: ./install.sh help" ;;
+esac

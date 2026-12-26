@@ -122,7 +122,7 @@ sequenceDiagram
   - Tính toán chi phí USD/tháng theo từng loại tài nguyên và đối chiếu hạn mức ngân sách dự án (`iac_budget.rego`, `iac_deploy.rego`).
 - **Triển khai Cloud (`apps/api/app/routes_iac_cloud.py`):**
   - Xin mở rộng quyền IAM riêng (`POST /api/iac/templates/{provider}/{slug}/permission-requests`).
-  - **Trình Sinh Mã Tự Động Terraform & AWS CloudFormation (`POST /api/iac/generate` & `POST /api/iac/generate/export`):** Khi người dùng nhập yêu cầu hạ tầng bằng ngôn ngữ tự nhiên (ví dụ: *"Tạo stack payment-prod CIDR 10.60.0.0/16 tại ap-southeast-1 gồm VPC riêng, EC2 t3.medium, RDS PostgreSQL Multi-AZ và S3 bucket mã hóa"*), hệ thống tự động tổng hợp trực tiếp toàn bộ bộ file `main.tf`, `variables.tf`, `outputs.tf`, `terraform.tfvars.json`, `manifest.yaml`, `scoped-iam-role.json` (cho **Terraform HCL** trên AWS/Azure/GCP) hoặc `template.yaml`, `parameters.json`, `manifest.yaml`, `scoped-iam-role.json` (cho **AWS CloudFormation YAML**), quét bảo mật phía máy chủ (Checkov / `cfn-nag` + OPA, cấm comment bỏ qua check), tính toán chi phí Infracost và nạp thẳng lên **Monaco Editor** để chỉnh sửa & tải gói `.zip`.
+  - **Tạo Terraform từ mô tả (`POST /api/iac/generate`, `/generate/check`, `/generate/export`):** xem [hướng dẫn](IAC-GENERATOR.md). Trình tạo CloudFormation cũ đã được gỡ.
   - Cấp Credentials liên kết tạm thời (`POST /api/iac/cloud/credentials`, TTL 60–900 giây).
   - Tạo Plan & khóa đồng thời `plan_sha256` + `plan_binary_sha256` vào Approval bắt buộc quyền Admin (`POST /api/iac/cloud/plans`, từ chối lưu dữ liệu nhạy cảm `422 sensitive_binding_rejected`) → Admin Duyệt → Admin Thực thi Apply (`POST /api/iac/cloud/plans/{approval_id}/apply`), chặn mọi hành vi sửa đổi plan sau khi duyệt (`409 iac_plan_tampered`).
   - Xuất bản template có chữ ký SHA-256 kèm quét bảo mật phía server (`POST /api/iac/templates/publish`) và kiểm tra Drift / TTL môi trường (`POST /api/iac/cloud/drift-check`).
@@ -288,11 +288,11 @@ Chart tự động khởi tạo:
         - url: 'https://aiops.linuxunity.com/api/integrations/alertmanager/webhook'
           send_resolved: true
           http_config:
-            headers:
-              X-Alertmanager-Secret: '<ALERTMANAGER_WEBHOOK_SECRET>'
+            authorization:
+              credentials: '<ALERTMANAGER_WEBHOOK_SECRET>'
   ```
 - **Trên Gateway ChatOps (Slack / Microsoft Teams):**
-  Khi người duyệt bấm nút Approve/Reject trên tin nhắn tương tác, bot gửi request tới `POST /api/integrations/chatops/decision` kèm header `X-ChatOps-Signature: sha256=<HMAC_HEX>` được tính bằng khóa `CHATOPS_SIGNING_SECRET` trên toàn bộ raw body.
+  Khi người duyệt bấm nút Approve/Reject trên tin nhắn tương tác, bot gửi request tới `POST /api/integrations/chatops/decision` có chữ ký và mốc thời gian. Danh tính người duyệt khai báo ở server. Xem [cấu hình tích hợp](CONFIGURE-INTEGRATIONS.md#duyet-tu-slack-teams-hoac-telegram).
 
 ### 6.3. Sinh Scoped IAM Role & Kiểm Định Plan Terraform Đa Đám Mây (Mục 4.2, 4.6, 5.3)
 - **Sinh chính sách IAM/RBAC theo từng Template qua CLI hoặc API:**
