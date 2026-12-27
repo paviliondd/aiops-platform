@@ -280,7 +280,7 @@ class KubeReader:
                             body.extend(chunk)
                             if len(body) > 20_000_000: raise ClusterError("kubernetes_response_too_large", 502)
                 return json.loads(body)
-            except httpx.ConnectError as error:
+            except (httpx.ConnectError, httpx.ConnectTimeout) as error:  # a firewall that drops packets gives a timeout
                 if verify is not False and "CERTIFICATE_VERIFY_FAILED" in str(error): continue
                 raise ClusterError("node_unreachable", 502) from None
             except ClusterError: raise

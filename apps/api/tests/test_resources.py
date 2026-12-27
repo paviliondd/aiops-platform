@@ -216,3 +216,13 @@ def test_nodes_are_asked_with_an_account_that_can_do_nothing_else(tmp_path):
     assert calls[1] == ("GET", "https://10.0.0.7:10250/stats/summary", "Bearer narrow")
     with pytest.raises(ClusterError, match="node_stats_not_configured"): KubeReader(config(tmp_path), httpx.MockTransport(answer)).node_stats(node())
     with pytest.raises(ClusterError, match="node_address_unknown"): reader.node_stats({"status": {"addresses": [{"type": "InternalIP", "address": "evil.example/x"}]}})
+
+
+@pytest.mark.parametrize("problem", [httpx.ConnectError("refused"), httpx.ConnectTimeout("dropped by a firewall")])
+def test_a_blocked_kubelet_port_is_named_as_the_reason(tmp_path, problem):
+    def answer(request):
+        if request.url.path.endswith("/token"): return httpx.Response(201, json={"status": {"token": "short"}})
+        raise problem
+    r = KubeReader(config(tmp_path).model_copy(update={"stats_account": "aiops/aiops-node-stats"}), httpx.MockTransport(answer))
+    with pytest.raises(ClusterError) as error: r.node_stats(node())
+    assert error.value.code == "node_unreachable"
