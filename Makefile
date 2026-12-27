@@ -39,7 +39,7 @@ opa-test: ## Chay test chinh sach OPA (rego) bang container opa
 
 check: ## Kiem tra cu phap script va chart truoc khi day len Git
 	bash -n install.sh scripts/demo-incident.sh
-	docker run --rm -v "$(CURDIR):/w:ro" koalaman/shellcheck:stable -S warning /w/install.sh /w/scripts/demo-incident.sh /w/scripts/check_generated_iac.sh
+	docker run --rm -v "$(CURDIR):/w:ro" koalaman/shellcheck:stable -S warning /w/install.sh /w/scripts/demo-incident.sh /w/scripts/check_generated_iac.sh /w/scripts/dev/check.sh /w/scripts/dev/preview.sh /w/scripts/dev/deploy_vps.sh
 	helm lint deploy/helm/aiops
 
 sandbox-image: ## Build image Sandbox Runner (lan dau co the vai phut, ~vai GB)

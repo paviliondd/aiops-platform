@@ -52,6 +52,12 @@ ANTHROPIC_API_KEY=... ./install.sh ai --provider anthropic --key-env ANTHROPIC_A
 
 Mức trần mặc định là **5 USD mỗi ngày**. Khi chạm trần, hệ thống ngừng gọi AI và tiếp tục dùng bộ luật. Lỗi giống hệt lần trước không bị phân tích lại. Xem chi tiêu ở mục **Nhà cung cấp AI**. Đơn giá là số bạn khai báo, nên hãy cập nhật khi nhà cung cấp đổi giá.
 
+### Gửi ít token hơn cho cùng một bằng chứng
+
+- Dòng log lặp lại chỉ khác thời gian, mã định danh hay bộ đếm được gom lại: giữ nguyên văn hai dòng đầu và dòng cuối, kèm số dòng đã lược. Dòng có mã trạng thái, mã thoát hay địa chỉ IP khác thì luôn được giữ. Bản lưu trong cơ sở dữ liệu không đổi, nên trích dẫn vẫn được đối chiếu với log đầy đủ.
+- Đo trên log mẫu tự tạo: log kiểm tra sức khỏe lẫn lỗi kết nối giảm 85%, stack trace lặp giảm 93%, log ngắn không đổi. Log của bạn sẽ cho con số khác.
+- Với model có suy luận, thêm `"effort": "low"`, `"medium"` hoặc `"high"` vào từng mục của `LLM_PROVIDERS`. Mức thấp dùng ít token đầu ra hơn nhưng có thể kém chính xác hơn, nên chạy `scripts/evaluate_ai.py` trước và sau khi đổi. Bỏ trống thì giữ mặc định của nhà cung cấp. Chỉ khai báo khi model hỗ trợ, nếu không nhà cung cấp sẽ từ chối yêu cầu.
+
 ### Chọn model theo chi phí
 
 Ước tính cho một sự cố khoảng 15.000 token đầu vào và 2.000 token đầu ra, theo bảng giá Anthropic tháng 12/2026:

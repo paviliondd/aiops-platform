@@ -214,3 +214,4 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Trang CPU và RAM, thêm biểu đồ trong từng sự cố. Database lên migration 6, chỉ thêm bảng `pod_usage`; quyền Kubernetes không đổi.
 - Kiểm thử: toàn bộ test bộ nhớ và PostgreSQL, 52 test web. Đã thao tác thật trên trình duyệt với dữ liệu mẫu, bản VI, EN và điện thoại. Tìm trong 5000 bài học mất 0,56 giây.
 - Chưa kiểm: nhà cung cấp AI thật có dùng gợi ý tốt hơn không, huấn luyện mô hình thật, số liệu metrics-server trên cụm thật. Chưa đưa lên VPS.
+- **2026-12-27 14:38:19 +07** — Dựng harness cho AI coding agent: AGENTS.md gọn, 3 skill dự án, giới hạn kết quả lệnh và ngữ cảnh, scripts/dev (check, preview, deploy_vps, tokens). Prompt phân tích sự cố gom dòng log lặp, giữ nguyên mã trạng thái/IP khác nhau; thêm effort cho LLM_PROVIDERS. Test: api 1188, Postgres 366, web 52, docs và chart đạt. Chưa đo với nhà cung cấp AI thật.

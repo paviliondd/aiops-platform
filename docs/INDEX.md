@@ -30,4 +30,5 @@
 ## Dự án
 
 - [Đánh phiên bản và phát hành](RELEASING.md)
+- [Harness cho AI coding agent](AGENT-HARNESS.md)
 - [So sánh với Versus Incident](VERSUS-COMPARISON.md)

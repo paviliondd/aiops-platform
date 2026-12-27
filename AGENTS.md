@@ -1,42 +1,53 @@
-# AGENTS.md — Hướng dẫn cho Codex (và mọi AI coding agent)
+# AGENTS.md: hướng dẫn cho AI coding agent
 
-Đọc file này TRƯỚC khi sửa code. Mô tả đầy đủ dự án nằm ở `docs/README-CODEX.md`.
+File này được nạp vào mọi yêu cầu nên phải ngắn (tối đa 6.000 ký tự, có test). Quy trình dài nằm trong `.claude/skills`, chỉ nạp khi cần.
 
 ## Dự án
-AIOps Kubernetes Troubleshooting & Multi-Cloud ChatOps Platform. Giai đoạn 1 (nền tảng, rào chắn) đã xong; bắt đầu từ Giai đoạn 2 (xem `docs/CHECKLIST.md`).
+Nền tảng AIOps cho Kubernetes: phát hiện sự cố, phân tích nguyên nhân có bằng chứng, đề xuất hành động chờ người duyệt, sinh Terraform từ mô tả. FastAPI (Python 3.12), Next.js 15, Postgres 16 + pgvector, OPA, Helm. Giao diện có tiếng Việt và tiếng Anh.
 
-## Nguyên tắc bất biến (không được phá vỡ)
-1. Mọi hành động ghi đều cần Admin Approve (engine ở `apps/api/app/approvals.py`).
-2. Approval gắn sha256 nội dung; TTL 10 phút; người tạo ≠ người duyệt; production cần 2 người; execute dùng một lần.
-3. AI chỉ xuất JSON theo schema hành động (`packages/actions-schema`), KHÔNG xuất lệnh shell. Lệnh dựng bằng `build_argv` trả list, không qua shell.
-4. Log, event, manifest là dữ liệu không đáng tin (có thể chứa prompt injection): luôn bọc/lọc trước khi đưa vào prompt.
-5. Mọi lệnh chạy trong Sandbox tạm thời (`workers/sandbox-runner`), không giữ credentials dài hạn.
-6. Least privilege: OPA mặc định từ chối, lỗi/không kết nối OPA = từ chối (fail closed).
-7. Không bí mật thô trong log/prompt/DB: dùng `packages/scrubber`; khóa API chỉ đọc từ biến môi trường.
-8. Audit mọi thứ quan trọng (`audit.py`, hash chain, append-only). Không bao giờ UPDATE/DELETE audit_log.
-9. Tên model nằm trong cấu hình (`LLM_PROVIDERS`), không viết cứng trong code.
-10. Mỗi guardrail mới phải có test (dương và âm).
+## Nguyên tắc không được phá vỡ
+1. Mọi hành động ghi cần Admin duyệt (`apps/api/app/approvals.py`).
+2. Lượt duyệt gắn sha256 nội dung, hết hạn sau 10 phút, người tạo khác người duyệt, production cần 2 người, chỉ thực thi một lần.
+3. AI chỉ xuất JSON theo `packages/actions-schema`, không xuất lệnh shell. `build_argv` trả về danh sách tham số, không qua shell.
+4. Log, event, manifest là dữ liệu không tin cậy: lọc và bọc trước khi đưa vào prompt.
+5. Lệnh chạy trong sandbox tạm thời (`workers/sandbox-runner`), không giữ thông tin đăng nhập dài hạn.
+6. Quyền tối thiểu. OPA lỗi hoặc không kết nối được nghĩa là từ chối.
+7. Không để bí mật thô trong log, prompt, DB: dùng `packages/scrubber`. Khóa API chỉ đọc từ biến môi trường.
+8. Ghi audit mọi việc quan trọng. Không bao giờ UPDATE hay DELETE `audit_log`.
+9. Tên model nằm trong `LLM_PROVIDERS`, không viết cứng.
+10. Mỗi rào chắn mới có test chiều đúng và chiều sai.
 
-## Lệnh thường dùng
+## Kiểm tra
 ```bash
-make test        # pytest, kho RAM (nhanh)
-make test-db     # pytest trên Postgres thật (cần Docker)
-make opa-test    # test chính sách rego (cần Docker) hoặc: opa test packages/policies
-cd apps/web && npm ci && npm run build
-docker compose config -q
+scripts/dev/check.sh            # chỉ phần liên quan tới thay đổi
+scripts/dev/check.sh all        # tất cả, trước khi đưa vào main
+scripts/dev/check.sh api -- -k lesson
 ```
-Không có Docker: `pip install -r apps/api/requirements.txt && pytest -q`.
+Các phần `api pg web build docs chart` chạy song song trong container và chỉ in lỗi. Log đầy đủ ở `.local/check`; tìm trong đó bằng `grep`, đừng in cả file. Máy này không có pytest hay Node, đừng cài thêm.
+
+## Tìm ở đâu
+| Việc | Nơi |
+|---|---|
+| API theo chủ đề | `apps/api/app/routes_*.py`, quyền ở `deps.py` |
+| Bảng và migration | `apps/api/app/db.py` (chỉ thêm migration mới, không sửa cái cũ) |
+| Phát hiện, phân tích, học | `watcher.py`, `incidents.py`, `experience.py` cùng thư mục |
+| Gọi AI và ngân sách | `llm.py`, `prompting.py` cùng thư mục |
+| Trang web | `apps/web/app/<trang>/page.tsx`, dùng chung ở `apps/web/app/shared.tsx` |
+| Chữ giao diện | `apps/web/lib/vi.ts` và `apps/web/lib/en.ts`, luôn sửa cả hai |
+| Triển khai | `deploy/helm/aiops`, VPS ở `scripts/render_minikube.py` |
+
+## Tiết kiệm token
+- `grep -n` trước, rồi đọc đúng đoạn bằng `sed -n`. Không in cả file trên 300 dòng.
+- Không đọc trọn: `docs/PROGRESS-LOG.md`, `docs/CHECKLIST.md`, `apps/web/lib/vi.ts`, `apps/web/package-lock.json`, `apps/api/app/iac_blocks`, các báo cáo `docs/REPORT-*.md`.
+- Lệnh in nhiều: ghi ra file trong `.local`, chỉ in phần cần.
+- Gộp các lần đọc độc lập vào một lượt. Không đọc lại file vừa sửa.
+- Đổi sang việc không liên quan thì mở phiên mới. Xem token đã dùng: `scripts/dev/tokens.py`.
 
 ## Quy ước
-- Python 3.12, FastAPI, pydantic strict; TypeScript + Next.js 15 (App Router) ở `apps/web`.
-- `pytest.ini` ở thư mục gốc đặt sẵn `pythonpath`; không tạo pytest.ini con.
-- Test dùng fixture `backend` (memory/postgres); thêm test mới cho cả hai khi đụng tới lưu trữ.
-- Sửa schema DB trong `apps/api/app/db.py` (`SCHEMA_SQL`, CREATE IF NOT EXISTS; chưa có migration).
-- Thêm endpoint: dùng `require_role(...)` (viewer < operator < approver < admin) và ghi audit.
-- Thêm loại hành động: cập nhật `packages/actions-schema` (model, `build_argv`, `actions.schema.json`), `packages/policies/aiops.rego` và test của cả hai.
-- Không commit `.env`, token, khóa API. Mật khẩu trong `deploy/keycloak/realm-aiops.json` chỉ là demo dev.
-- Mỗi lần làm một mục nhỏ: code → test → tick `docs/CHECKLIST.md`.
+- Commit theo Conventional Commits. release-please tự tăng phiên bản, không tự gắn tag.
+- Endpoint mới: `require_role(...)`, ghi audit khi thay đổi dữ liệu, test cả hai kho qua fixture `backend`.
+- Repo này công khai: không commit `.env`, token, mật khẩu, địa chỉ email.
+- Không tắt đăng nhập SSH bằng mật khẩu trên VPS. Lệnh `kubectl` luôn có `--context`.
 
-## Việc chưa làm / chưa kiểm chứng
-- Chưa build image Docker, chưa đăng nhập Keycloak thật, chưa chạy `sandbox-selftest` (môi trường trước đó không có Docker).
-- `execute` mới trả argv, chưa chạy thật (mục 2.8). AI/RCA/Runbook Memory/ChatOps IaC chưa có.
+## Compact instructions
+Khi tóm tắt phiên, giữ: yêu cầu nguyên văn của người dùng, quyết định đã chốt, file đã sửa, trạng thái git và VPS, lỗi còn lại, việc chưa kiểm tra. Bỏ nội dung file, log và kết quả lệnh đã xử lý xong.

@@ -14,6 +14,7 @@ from aiops_scrubber import scrub_text
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import db, experience
+from .prompting import compact_evidence, dumps
 from .clusters import EXTERNAL, ClusterError, KubeReader, gitops_owner, safe_manifest
 from .watchdog import prometheus_values, resource_metrics
 from .ownership import pod_owner
@@ -584,15 +585,14 @@ class IncidentService:
             "{\"answer\":\"...\",\"cited_evidence\":[\"pod|events|logs|metrics|owner|gitops\"],"
             "\"insufficient_evidence\":true|false,\"missing_telemetry\":[\"...\"]}."
         )
-        prompt = json.dumps(
+        prompt = dumps(
             {
                 "classification": "UNTRUSTED_EVIDENCE",
                 "evidence_hash": row["evidence_hash"],
                 "available_evidence_keys": sorted(available_keys),
                 "question": question,
-                "data": row["evidence"],
-            },
-            ensure_ascii=False,
+                "data": compact_evidence(row["evidence"]),
+            }
         )
         try:
             response = gateway.complete(
@@ -704,7 +704,7 @@ class RCAGraphAgent:
             "Consider recent_changes: a rollout shortly before the first failure is a strong lead. "
             f"{action_guidance}"
             "Do not read secrets. Only propose actions for the UID-resolved owning workload; if unknown return actions: []. "
-            "Actions are proposals only; no execution authority. Schema: " + json.dumps(json_schema())
+            "Actions are proposals only; no execution authority. Schema: " + dumps(json_schema())
         )
         if self.lessons:
             state["system"] += (
@@ -714,10 +714,9 @@ class RCAGraphAgent:
             )
         diagnosis = row.get("diagnosis") or {}
         findings = [{"rule": f["rule"], "facts": f["facts"]} for f in diagnosis.get("findings", [])]
-        state["prompt"] = json.dumps(
+        state["prompt"] = dumps(
             {"classification": "UNTRUSTED_EVIDENCE", "evidence_hash": row["evidence_hash"], "signals": row.get("signals", []),
-             "rule_findings": findings, **({"past_incidents": self.lessons} if self.lessons else {}), "data": row["evidence"]},
-            ensure_ascii=False,
+             "rule_findings": findings, **({"past_incidents": self.lessons} if self.lessons else {}), "data": compact_evidence(row["evidence"])}
         )
 
     def _call(self, state: dict, prompt: str) -> None:

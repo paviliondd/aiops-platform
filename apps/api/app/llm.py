@@ -28,6 +28,7 @@ from aiops_scrubber import scrub, scrub_text
 from . import db
 
 SUPPORTED_PROVIDERS = ("anthropic", "openai", "groq", "openai_compatible")
+EFFORTS = ("low", "medium", "high")
 
 
 class LLMError(Exception):
@@ -53,6 +54,7 @@ class ProviderConfig:
     api_key_env: str
     input_usd_per_mtok: float = 0.0
     output_usd_per_mtok: float = 0.0
+    effort: str | None = None    # how much a reasoning model may think; unset keeps the provider's default
     base_url: str | None = None  # openai_compatible only, for example an in-cluster Ollama or vLLM
 
 
@@ -100,7 +102,10 @@ def parse_providers(raw: str) -> list[ProviderConfig]:
             raise ValueError(f"LLM_PROVIDERS[{i}]: don gia phai la so") from e
         if not math.isfinite(pin) or not math.isfinite(pout) or pin < 0 or pout < 0:
             raise ValueError(f"LLM_PROVIDERS[{i}]: don gia khong duoc am")
-        out.append(ProviderConfig(provider, model.strip(), env.strip(), pin, pout, base))
+        effort = item.get("effort")
+        if effort is not None and effort not in EFFORTS:
+            raise ValueError(f"LLM_PROVIDERS[{i}].effort phai thuoc {EFFORTS}")
+        out.append(ProviderConfig(provider, model.strip(), env.strip(), pin, pout, effort, base))
     return out
 
 
@@ -117,7 +122,7 @@ class Completion:
 
 
 class Provider(Protocol):
-    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion: ...
+    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str, effort: str | None = None) -> Completion: ...
 
 
 def _check_status(resp: httpx.Response) -> None:
@@ -134,10 +139,12 @@ class AnthropicProvider:
     def __init__(self, timeout: float = 180.0, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False, follow_redirects=False)
 
-    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
+    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str, effort: str | None = None) -> Completion:
         body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
         if system:
             body["system"] = system
+        if effort:
+            body["output_config"] = {"effort": effort}
         try:
             resp = self._client.post(
                 self.URL,
@@ -163,13 +170,13 @@ class OpenAIProvider:
     def __init__(self, timeout: float = 180.0, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(timeout=timeout, transport=transport, trust_env=False, follow_redirects=False)
 
-    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str) -> Completion:
+    def complete(self, model: str, system: str, prompt: str, max_tokens: int, api_key: str, effort: str | None = None) -> Completion:
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         try:
             resp = self._client.post(
                 self.URL,
                 headers={"content-type": "application/json", **({"Authorization": f"Bearer {api_key}"} if api_key else {})},
-                json={"model": model, "messages": messages, self.LIMIT_FIELD: max_tokens},
+                json={"model": model, "messages": messages, self.LIMIT_FIELD: max_tokens, **({"reasoning_effort": effort} if effort else {})},
             )
         except httpx.HTTPError as e:
             raise ProviderError(f"network: {type(e).__name__}") from e
@@ -419,7 +426,7 @@ class LLMGateway:
                 attempts.append({"provider": p.provider, "model": p.model, "error": "missing_api_key"})
                 continue
             try:
-                comp = self._impl(p).complete(p.model, clean_system, clean_prompt, max_tokens, key)
+                comp = self._impl(p).complete(p.model, clean_system, clean_prompt, max_tokens, key, **({"effort": p.effort} if p.effort else {}))
             except ProviderError as e:
                 self.usage.add(UsageRecord(now, actor, purpose, p.provider, p.model, "error", cost_usd=worst_case, error=str(e)[:200]))
                 spent += worst_case

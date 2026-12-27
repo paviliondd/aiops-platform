@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs the web console with sample data and takes pictures. Nothing here touches the live system.
+#   scripts/dev/preview.sh up                          build the web app and start it
+#   scripts/dev/preview.sh shot vi phone /usage        LANG (vi|en) SIZE (desk|phone) PATH...   INCIDENT in a path becomes the sample incident's id
+#   scripts/dev/preview.sh down
+set -euo pipefail
+cd "$(dirname "$0")/../.."; ROOT=$PWD; OUT=$ROOT/.local/preview; N=aiops-preview; mkdir -p "$OUT"
+down() { docker rm -f $N-web $N-api $N-db >/dev/null 2>&1 || true; docker network rm $N >/dev/null 2>&1 || true; }
+case ${1:-} in
+  up)
+    down; scripts/dev/check.sh build || exit 1
+    tag=aiops-check:$(cat apps/api/requirements.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
+    docker image inspect "$tag" >/dev/null 2>&1 || docker build -q -t "$tag" -f scripts/dev/Dockerfile . >/dev/null
+    (umask 077; head -c 15 /dev/urandom | base64 | tr -d '+/=' >"$OUT/.password")
+    docker network create $N >/dev/null
+    docker run -d --rm --name $N-db --network $N --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD=t pgvector/pgvector:pg16 >/dev/null
+    for _ in $(seq 60); do docker exec $N-db psql -U postgres -h 127.0.0.1 -c 'select 1' >/dev/null 2>&1 && break; sleep .5; done
+    docker run -d --name $N-api --network $N -e "PW=$(cat "$OUT/.password")Aa1" -e DATABASE_URL=postgresql://postgres:t@$N-db:5432/postgres -e PYTHONDONTWRITEBYTECODE=1 \
+      -v "$ROOT:/w:ro" -w /tmp "$tag" python /w/scripts/dev/preview/server.py >/dev/null
+    docker run -d --rm --name $N-web --network container:$N-api -v "$ROOT/.local/web:/w" -w /w node:22-alpine npx next start -p 3000 >/dev/null
+    for _ in $(seq 40); do [[ $(docker logs $N-api 2>&1) == *incident* ]] && { echo ready; exit 0; }; sleep 1; done
+    docker logs --tail 15 $N-api; exit 1;;
+  shot)
+    shift; docker image inspect $N-shot >/dev/null 2>&1 || docker build -q -t $N-shot scripts/dev/preview >/dev/null
+    id=$(docker logs $N-api 2>&1 | awk '/^incident/{print $2}')
+    docker run --rm --network container:$N-api -e "PW=$(cat "$OUT/.password")Aa1" -v "$ROOT/scripts/dev/preview/shot.js:/s/shot.js:ro" -v "$OUT:/out" $N-shot timeout 55 node shot.js "${@//INCIDENT/$id}"
+    echo "pictures are in .local/preview";;
+  down) down;;
+  *) sed -n '2,6p' "$0"; exit 2;;
+esac
