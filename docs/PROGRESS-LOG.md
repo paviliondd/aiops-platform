@@ -205,4 +205,5 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Sửa lỗi: không tạo được tài khoản quản trị đầu tiên khi API chạy trước database; cảnh báo gửi vào làm mất bằng chứng đã đọc từ cụm.
 - Phát hành theo SemVer bằng release-please, xem `docs/RELEASING.md`. Workflow phát hành chưa chạy trên GitHub.
 - Chưa kiểm: nhà cung cấp AI thật, gửi thật tới các kênh, hệ thống log ngoài thật, EKS/GKE/AKS.
+- Đã đưa lên VPS (`1878702b665a`), chỉ thêm quyền đọc trong `aiops-demo`. Chưa xem được giao diện sau đăng nhập trên VPS: mật khẩu `aiops-admin` đang lưu đã cũ.
 - Kiểm thử: 1152 test bộ nhớ, 339 test trên PostgreSQL, 66 test OPA, 48 test web.
