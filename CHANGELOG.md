@@ -2,6 +2,22 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.6.0](https://github.com/paviliondd/aiops-platform/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* **ai:** add an agent harness and send fewer tokens per analysis ([fd425d4](https://github.com/paviliondd/aiops-platform/commit/fd425d4699487d4d08b2ef6e86c3fe1f617005f6))
+* install.sh can add storage to clusters that have none ([93f24e4](https://github.com/paviliondd/aiops-platform/commit/93f24e41f934f761ca8e4e76c01749adde80a8fc))
+* learn from confirmed incidents and chart CPU and memory per pod ([eb02cbb](https://github.com/paviliondd/aiops-platform/commit/eb02cbbfc18579f50915b3df75f5f2ab8772e265))
+
+
+### Fixes
+
+* **install:** install on any amd64 or arm64 machine, with or without Kubernetes ([adea3dd](https://github.com/paviliondd/aiops-platform/commit/adea3dde889830e281166905dc3d6b6346961329))
+* **install:** say that Kubernetes is missing before asking for root ([2aa1ffc](https://github.com/paviliondd/aiops-platform/commit/2aa1ffcc1801f014cabe36e6e23fe3032295c99e))
+* **install:** tell the kubectl of k3s where the configuration is ([7c2dd7e](https://github.com/paviliondd/aiops-platform/commit/7c2dd7e888091591c21dee6fefe65977ee884f1d))
+
 ## 0.5.0 (2026-12-27)
 
 ### Features
