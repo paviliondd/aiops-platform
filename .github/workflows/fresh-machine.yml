@@ -68,13 +68,17 @@ jobs:
           export KUBECONFIG=$HOME/.kube/config; echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
           "$INSTALLER" status
           kubectl -n aiops get deploy aiops-api aiops-web -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}'
-      - name: Open the website and sign in
+      - name: Open the website on this machine only and sign in
         if: steps.can.outputs.run
         run: |
           "$INSTALLER" open --port 8090 > open.log 2>&1 &
-          curl -fsS -o /dev/null --retry 20 --retry-delay 3 --retry-all-errors http://127.0.0.1:8090/now
+          site=http://127.0.0.1:8090
+          # Releases before 0.7.0 have no secret part in the address.
+          if kubectl -n aiops get deploy aiops-web -o jsonpath='{.spec.template.spec.containers[*].name}' | grep -w panel; then
+            site=$site/$(kubectl -n aiops get secret aiops-panel -o jsonpath='{.data.PANEL_ENTRY}' | base64 -d); fi
+          curl -fsSL -c jar -o /dev/null --retry 20 --retry-delay 3 --retry-all-errors "$site/now"
           password=$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data.LOCAL_ADMIN_PASSWORD}' | base64 -d)
-          curl -fsS -o /dev/null -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$password\"}" http://127.0.0.1:8090/api/auth/login
+          curl -fsS -o /dev/null -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$password\"}" "$site/api/auth/login"
       - name: The printed address and account work, and nobody else gets in
         if: steps.can.outputs.run
         run: |

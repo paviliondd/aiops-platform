@@ -4,7 +4,7 @@ import { getJson } from "../../lib/auth";
 import { pick, t, when, type Localized } from "../../lib/i18n";
 import { atLeast, type Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import { Ago, Empty, ErrorNote, Severity, State, Status, usePolling, type Cluster } from "../shared";
+import { Ago, place, Empty, ErrorNote, Severity, State, Status, usePolling, type Cluster } from "../shared";
 
 type Row = { id: string; namespace: string; pod: string; workload: { kind: string; name: string }; signals: string[]; severity: string; status: string;
   assignee: string | null; first_seen: string; analysis_status: string; title: Localized | null };
@@ -61,7 +61,7 @@ function View({ me }: { me: Me }) {
           <div className="ui-row-top"><Severity value={row.severity} /><Status value={row.status} /><small><Ago at={row.first_seen} /></small></div>
           <strong>{row.workload.name}</strong>
           <p>{pick(row.title) || row.signals.join(", ")}</p>
-          <small>{row.namespace}{row.assignee ? ` · ${t("Assigned to {name}", { name: row.assignee })}` : ""}{row.analysis_status === "complete" ? ` · ${t("AI analysis ready")}` : ""}</small>
+          <small>{place(row.namespace)}{row.assignee ? ` · ${t("Assigned to {name}", { name: row.assignee })}` : ""}{row.analysis_status === "complete" ? ` · ${t("AI analysis ready")}` : ""}</small>
         </a>)}
         {!incidents.items.length && <Empty title={t("Nothing needs attention.")}>{t("New incidents appear here within a few seconds of detection.")}</Empty>}
         {incidents.active > incidents.items.length && <a href="/incidents">{t("View all {n} incidents", { n: incidents.active })}</a>}

@@ -14,7 +14,7 @@ from typing import Any
 from aiops_scrubber import scrub_text
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import oncall
+from . import oncall, resources
 from .clusters import ClusterError, KubeReader, visible_scopes
 from .incident_history import IncidentQuery
 from .inventory import snapshots
@@ -51,6 +51,7 @@ class Toolbox:
         "search_logs": "Stored error log patterns with counts. Arguments: text?, namespace?, workload? (Kind/name), hours? (1-168).",
         "recent_changes": "Deployments, scaling and configuration changes. Arguments: namespace?, workload? (Kind/name), hours? (1-168).",
         "slo_status": "SLOs, error budget used and burn rate. No arguments.",
+        "resources": "Nodes, volumes, quotas and jobs of a cluster with CPU, memory, disk and network use, and what runs out first. Arguments: cluster_id?.",
         "early_warnings": "Expiring certificates, filling volumes, Kubernetes version and limits almost reached. No arguments.",
         "on_call": "Who is on duty now. No arguments.",
         "pods": "Live pods of a namespace. Arguments: cluster_id?, namespace.",
@@ -112,6 +113,19 @@ class Toolbox:
 
     def _slo_status(self): return {"items": [{**{k: d["spec"][k] for k in ("name", "namespace", "workload", "target", "window_days")}, "status": d.get("status")} for d in self._slos()[:30]]}
     def _early_warnings(self): return {"items": self._warnings()[:40]}
+    def _resources(self, cluster_id=None):
+        items = []
+        for name in sorted(self.scopes) if not cluster_id else [cluster_id] if cluster_id in self.scopes else []:
+            doc = self.documents.get(resources.KIND, name)
+            if doc is None: continue
+            seen = resources.view(doc, self.scopes, resources.trends(self.telemetry, name, self.now), self.now)
+            use = lambda row, *parts: {p: row[p]["percent"] for p in parts}  # noqa: E731
+            items.append({"cluster_id": name, "measured_at": seen["at"], "stale": seen["stale"], "coverage": seen["coverage"], "summary": seen["summary"], "needs_attention": seen["findings"][:15],
+                          "nodes": [{"name": n["name"], "ready": n["ready"], "days_until_disk_full": n["days_left"], **use(n, "cpu", "memory", "disk", "pods")} for n in seen["nodes"][:20]],
+                          "fullest_volumes": [{k: v[k] for k in ("namespace", "name", "percent", "days_left", "used_by")} for v in sorted(seen["volumes"], key=lambda v: -(v["percent"] or 0))[:10]],
+                          "largest_namespaces": [{k: n[k] for k in ("name", "cpu", "memory", "pods", "restarts")} for n in sorted(seen["namespaces"], key=lambda n: -(n["memory"] or 0))[:10]]})
+        return {"items": items}
+
     def _on_call(self): return {"items": [{**d, "start": d["start"].isoformat(), "end": d["end"].isoformat()} for d in oncall.on_duty_now(self.documents, self.now)]}
 
     def _reader(self, cluster_id):

@@ -5,7 +5,7 @@ import { pick, t } from "../../lib/i18n";
 import { incidentTarget } from "../../lib/scope-link";
 import type { Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import { Ago, Empty, ErrorNote, ScopeFilter, Severity, Status, useClusters, usePolling } from "../shared";
+import { Ago, place, Empty, ErrorNote, ScopeFilter, Severity, Status, useClusters, usePolling } from "../shared";
 import Detail, { type Incident } from "./Detail";
 
 type Page = { items: Incident[]; total: number; offset: number; limit: number; next_offset: number | null };
@@ -63,7 +63,7 @@ function Incidents({ me }: { me: Me }) {
             <div className="ui-row-top"><Severity value={row.severity} /><Status value={row.status} /><small><Ago at={row.first_seen} /></small></div>
             <strong>{row.workload.name}</strong>
             <p>{pick(row.diagnosis?.findings?.[0]?.title) || row.signals.join(", ")}</p>
-            <small>{row.namespace}{row.assignee ? ` · ${row.assignee}` : ""}{row.reopened_count ? ` · ${t("came back {n} times", { n: row.reopened_count })}` : ""}</small>
+            <small>{place(row.namespace)}{row.assignee ? ` · ${row.assignee}` : ""}{row.reopened_count ? ` · ${t("came back {n} times", { n: row.reopened_count })}` : ""}</small>
           </button>)}
           {!page.items.length && <Empty title={view === "active" && !q && !namespace && !severity ? t("No open incidents.") : t("Nothing matches these filters.")} />}
           {page.total > page.limit && <div className="history-pagination">

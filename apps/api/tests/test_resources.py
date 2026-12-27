@@ -6,10 +6,13 @@ import httpx
 import pytest
 
 from app import foresight, resources
+from app.chat import Toolbox
 from app.clusters import CLUSTER_WIDE, ClusterError, KubeReader
+from app.knowledge import diagnose
 from app.watcher import scan_inventory
 
 from .fakes import NOW, Cluster, api, auth, documents, registry_for, service, telemetry, used
+from .test_chat import OPERATOR
 from .test_clusters import config, incident_store
 
 GIB = 2**30
@@ -172,6 +175,10 @@ def test_a_full_disk_becomes_an_incident_of_the_cluster_and_is_shown(cluster, in
     assert failures.bad == []
     found = store.active()
     assert [(i["namespace"], i["workload"]["kind"], i["pod"], i["occurrences"]) for i in found] == [(CLUSTER_WIDE, "Node", "n1", 2)]
+    told = diagnose(found[0])
+    assert told["findings"][0]["rule"] == "node-disk-full" and "n1" in str(told["findings"][0]) and told["checks"][0]["command"] == "kubectl describe node n1"
+    asked = Toolbox(OPERATOR, registry, store, None, documents, telemetry, cluster, now).run("resources", {})["items"][0]
+    assert asked["nodes"][0]["disk"] == 92 and asked["needs_attention"][0]["check"] == "node_disk"
     seen = client.get("/api/resources?cluster_id=local", headers=person)
     assert seen.status_code == 200, seen.text
     body = seen.json()

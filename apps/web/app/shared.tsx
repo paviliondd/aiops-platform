@@ -84,6 +84,9 @@ export function ChangeRow({ change: c, lead }: { change: Change; lead?: string }
     <p>{changeText(c)}{c.by && <small> · {c.by}</small>}{c.automatic && <small> · {t("by the autoscaler")}</small>}</p></div></li>;
 }
 
+/** Problems of nodes belong to no namespace. */
+export const place = (namespace: string) => namespace === "(cluster)" ? t("the whole cluster") : namespace;
+
 export function Severity({ value }: { value: string }) {
   const critical = value === "critical" || value === "fatal" || value === "high";
   return <span className={critical ? "ops-critical" : "ops-warning"}><span aria-hidden="true">{critical ? "▲ " : "● "}</span>{t(`severity:${value}`)}</span>;

@@ -4,7 +4,7 @@ import { getJson, postJson } from "../../lib/auth";
 import { duration, getLang, t, when } from "../../lib/i18n";
 import { incidentHref } from "../../lib/scope-link";
 import { atLeast, type Me } from "../../lib/useMe";
-import { Ago, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
+import { Ago, place, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
 import { AiPlan, AskAi, Checks, RuleDiagnosis, type Diagnosis, type Plan } from "./Analysis";
 import IncidentChange from "./IncidentChange";
 import { SeenBefore, UsageAround } from "./Seen";
@@ -83,7 +83,7 @@ export default function Detail({ id, me, onChanged, onBack }: { id: string; me: 
     <button className="ui-back" onClick={onBack}>← {t("Back to the list")}</button>
     <div className="ui-row-top"><Severity value={row.severity} /><Status value={row.status} />{row.escalated_at && !resolved && <span className="ops-critical">{t("Escalated")}</span>}</div>
     <h2 id="incident-title">{row.workload.name}</h2>
-    <p className="ops-subtle">{row.workload.kind} · {row.cluster_id} / {row.namespace} · {row.signals.join(", ")}</p>
+    <p className="ops-subtle">{row.workload.kind} · {row.cluster_id} / {place(row.namespace)} · {row.signals.join(", ")}</p>
     <dl className="ui-kv">
       <div><dt>{t("Started")}</dt><dd><Ago at={row.first_seen} /></dd></div>
       <div><dt>{t("Now")}</dt><dd>{t(`observation:${row.observation.state}`)}</dd></div>

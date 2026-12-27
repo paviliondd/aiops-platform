@@ -103,6 +103,14 @@ def _alert(signal):
     return match
 
 
+def _early(*checks):
+    """An early warning about one of these checks, with the measured figures."""
+    def match(ctx):
+        sent = ctx.evidence.get("alert") or {}
+        return {"event": str(sent.get("summary") or "")[:300]} if "EarlyWarning" in ctx.signals and sent.get("name") in checks else None
+    return match
+
+
 def _signal(name):
     return lambda ctx: {"signal": name} if name in ctx.signals else None
 
@@ -247,6 +255,36 @@ RULES = (
      _t("Tỉ lệ lỗi vượt mức mục tiêu SLO cho phép trong cả khung ngắn và khung dài.", "The failure rate is above what the SLO allows in both the short and the long window."),
      (_step("Mở trang SLO để xem tốc độ tiêu hao và thời điểm bắt đầu", "Open the SLO page to see the burn rate and when it started"),
       _step("Tạm dừng triển khai mới cho dịch vụ này đến khi ổn định", "Pause new releases of this service until it is stable"))),
+    ("node-down", "resources", 88, _early("node_down"),
+     _t("Node mất kết nối với Kubernetes", "A node lost contact with Kubernetes"),
+     _t("Kubelet trên node không báo về: máy đã tắt, mất mạng, hết RAM hoặc hết ổ đĩa. Pod trên node này ngừng phục vụ.",
+        "The kubelet on the node stopped reporting: the machine is off, has no network, or ran out of memory or disk. Its pods no longer serve."),
+     (_step("Kiểm tra máy còn chạy và còn mạng không, trong trang quản lý của nhà cung cấp hoặc qua SSH", "Check that the machine is running and has network, in the provider's console or over SSH"),
+      _step("Trên node, xem log của kubelet và dung lượng ổ đĩa còn trống", "On the node, read the kubelet's log and the free disk space"),
+      _step("Nếu node không trở lại, thêm node mới rồi gỡ node hỏng", "If the node does not come back, add a new one and remove the broken one", "high"))),
+    ("node-disk-full", "resources", 86, _early("node_disk", "node_image_disk", "node_inodes"),
+     _t("Ổ đĩa của node sắp đầy", "The disk of a node is almost full"),
+     _t("Khi ổ đĩa hoặc inode của node gần hết, Kubernetes đuổi pod và không tải được image mới. Thường do log, image cũ hoặc dữ liệu tạm.",
+        "When a node runs out of disk or inodes, Kubernetes evicts pods and cannot pull images. Logs, old images or temporary data are the usual reason."),
+     (_step("Trên trang Tài nguyên, xem ổ đĩa tăng đều hay tăng đột ngột", "On the Resources page, see whether the disk grew steadily or suddenly"),
+      _step("Trên node, tìm thư mục lớn nhất trong /var/lib và /var/log", "On the node, find the largest folders in /var/lib and /var/log"),
+      _step("Dọn image không dùng (crictl rmi --prune) hoặc tăng dung lượng ổ đĩa", "Remove unused images (crictl rmi --prune) or enlarge the disk", "medium"))),
+    ("node-exhausted", "resources", 84, _early("node_memory", "node_pids", "node_pressure"),
+     _t("Node sắp cạn tài nguyên", "A node is running out of resources"),
+     _t("Pod trên node dùng gần hết RAM hoặc số tiến trình. Kubernetes sẽ dừng bớt pod để giữ node sống.",
+        "The pods on the node use almost all of its memory or process slots. Kubernetes will stop pods to keep the node alive."),
+     (_step("Trên trang CPU và RAM, tìm pod dùng nhiều nhất và pod chưa đặt limit", "On the CPU & memory page, find the largest pods and those without a limit"),
+      _step("Đặt request và limit sát mức dùng thật, hoặc thêm node", "Set requests and limits close to real use, or add a node", "medium"))),
+    ("volume-full", "storage", 85, _early("volume"),
+     _t("Ổ đĩa của ứng dụng sắp đầy", "A volume of an application is almost full"),
+     _t("Khi ổ đĩa đầy, cơ sở dữ liệu và ứng dụng không ghi được nữa và thường dừng hẳn.", "When the volume is full, databases and applications can no longer write and usually stop."),
+     (_step("Xem dữ liệu nào chiếm chỗ: bản sao lưu cũ, log, tệp tạm", "See what takes the space: old backups, logs, temporary files"),
+      _step("Tăng dung lượng PVC nếu StorageClass cho phép mở rộng", "Enlarge the volume claim if its StorageClass allows it", "medium"))),
+    ("volume-unbound", "storage", 85, _early("volume_unbound"),
+     _t("Ổ đĩa chưa được cấp", "A volume was not provided"),
+     _t("Pod chờ ổ đĩa nên không khởi động. Thường do thiếu StorageClass, hết chỗ, hoặc ổ đĩa nằm ở vùng khác.", "The pod waits for its volume and does not start. The StorageClass may be missing, storage may be full, or the disk is in another zone."),
+     (_step("Đọc event của PVC để biết lý do", "Read the events of the volume claim for the reason"),
+      _step("Kiểm tra cụm có StorageClass mà PVC yêu cầu", "Check that the cluster has the StorageClass the claim asks for"))),
     ("early-warning", "configuration", 71, _signal("EarlyWarning"),
      _t("Sắp có sự cố nếu không xử lý", "This will cause an incident if nothing is done"),
      _t("Kiểm tra định kỳ phát hiện một giới hạn sắp tới: chứng chỉ hết hạn hoặc ổ đĩa đầy.", "A periodic check found a limit that is about to be reached: an expiring certificate or a full volume."),
@@ -271,8 +309,13 @@ def _checks(incident, evidence):
     """Read-only commands for a person to copy. Every name is validated before it is inserted."""
     ns, pod = incident.get("namespace", ""), incident.get("pod", "")
     workload = incident.get("workload") or {}
-    if not NAME.fullmatch(ns) or not NAME.fullmatch(pod):
-        return []
+    if not NAME.fullmatch(pod): return []
+    if workload.get("kind") == "Node":
+        return [{"label": _t("Trạng thái và sự kiện của node", "Node conditions and events"), "command": f"kubectl describe node {pod}"},
+                {"label": _t("Pod đang chạy trên node", "Pods on the node"), "command": f"kubectl get pods -A -o wide --field-selector spec.nodeName={pod}"}]
+    if not NAME.fullmatch(ns): return []
+    if workload.get("kind") == "PersistentVolumeClaim":
+        return [{"label": _t("Trạng thái và sự kiện của ổ đĩa", "Volume state and events"), "command": f"kubectl -n {ns} describe pvc {pod}"}]
     checks = [{"label": _t("Chi tiết và sự kiện của pod", "Pod details and events"), "command": f"kubectl -n {ns} describe pod {pod}"},
               {"label": _t("Log của lần chạy trước", "Logs from the previous run"), "command": f"kubectl -n {ns} logs {pod} --all-containers --previous --tail=200"}]
     kind, name = workload.get("kind", ""), workload.get("name", "")

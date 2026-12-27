@@ -176,6 +176,7 @@ export const en: Record<string, string> = {
   "tool:search_logs": "error logs",
   "tool:recent_changes": "changes",
   "tool:slo_status": "SLOs",
+  "tool:resources": "resources",
   "tool:early_warnings": "early warnings",
   "tool:on_call": "on-call",
   "tool:pods": "pods",

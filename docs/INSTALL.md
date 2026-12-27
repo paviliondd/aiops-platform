@@ -152,7 +152,7 @@ Lấy mã nguồn mới rồi chạy lại lệnh cài. Mật khẩu, dữ liệ
 git pull && ./install.sh install --yes
 ```
 
-Nâng cấp từ 0.6.0 trở về trước: bản cài đang dùng tên miền giữ nguyên tên miền, nhưng mọi người phải mở địa chỉ mới có phần đuôi bí mật một lần (`./install.sh info`). Webhook của các hệ thống khác vẫn chạy với địa chỉ cũ.
+Nâng cấp từ 0.6.0 trở về trước: bản cài đang dùng tên miền vẫn chạy như cũ; thêm phần đuôi bí mật bằng `./install.sh expose --new-entry`. Bản cài chưa mở ra ngoài sẽ được cấp địa chỉ HTTPS mới; thêm `--local-only` nếu không muốn.
 
 Chạy `./install.sh backup` trước khi nâng cấp bản lớn. Khi nâng cấp lỗi, `./install.sh doctor` chỉ ra pod nào đang hỏng và cách xử lý.
 
