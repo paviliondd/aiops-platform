@@ -716,6 +716,7 @@ export const vi: Record<string, string> = {
   "Open an incident you have solved and choose “Confirm the cause”. The next similar incident will show it.": "Mở một sự cố bạn đã xử lý và chọn “Xác nhận nguyên nhân”. Sự cố tương tự lần sau sẽ hiện nó ra.",
   "Showing the newest {n}. Search to find older ones.": "Đang hiện {n} bài mới nhất. Dùng ô tìm để thấy bài cũ hơn.",
   // Cluster resources
+  "{n} more pods run in namespaces not shown here, such as kube-system or AIOps itself.": "Còn {n} pod chạy ở các namespace không hiện ở đây, ví dụ kube-system hoặc chính AIOps.",
   "nearly full": "sắp đầy", "the whole cluster": "cả cụm", "Measured:": "Đo:",
   "Resources": "Tài nguyên", "What the whole cluster has, how much is used and what runs out first. Measured every minute.": "Cả cụm có gì, đã dùng bao nhiêu và thứ gì sẽ hết trước. Đo mỗi phút.",
   "Nodes": "Node", "Node": "Node", "Namespaces": "Namespace", "Volumes": "Ổ đĩa", "Volume": "Ổ đĩa", "Quotas": "Hạn mức", "Quota": "Hạn mức", "Jobs": "Job", "Job": "Job", "not measured": "chưa đo được",

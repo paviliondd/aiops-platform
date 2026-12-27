@@ -40,13 +40,15 @@ Chạy mỗi 10 phút.
 | Kiểm tra | Báo khi | Cần gì |
 |---|---|---|
 | Chứng chỉ TLS | Còn dưới 21 ngày (đổi được). Dưới 7 ngày là khẩn cấp | Tên miền trong Ingress được lấy tự động; thêm tên khác ở mục Cài đặt |
-| Ổ đĩa | Đầy trên 80%, hoặc sẽ đầy trong 4 ngày theo tốc độ hiện tại | Prometheus thu số liệu kubelet |
+| Ổ đĩa | Đầy trên 80%, hoặc sẽ đầy trong 4 ngày theo tốc độ hiện tại | Quyền đọc node (có sẵn), hoặc Prometheus |
 | Phiên bản Kubernetes | Còn dưới 60 ngày là ngừng nhận bản vá | Không |
 | API cũ | Vẫn có nơi gọi API sẽ bị gỡ | Prometheus thu số liệu API server |
 | Giới hạn bộ nhớ | Container đã dùng trên 90% giới hạn | metrics-server |
 | Autoscaler | Đã chạm số pod tối đa | Không |
 
-Chứng chỉ và ổ đĩa ở mức khẩn cấp sẽ mở sự cố, nếu tùy chọn đó đang bật.
+Các mục về node và ổ đĩa đo mỗi phút, xem [trang Tài nguyên](#trang-tai-nguyen).
+
+Node, chứng chỉ và ổ đĩa ở mức khẩn cấp sẽ mở sự cố, nếu tùy chọn đó đang bật.
 
 ## Tối ưu tài nguyên
 
@@ -63,11 +65,40 @@ Nút **Yêu cầu thay đổi** gửi một yêu cầu duyệt, kèm bản xem t
 
 Hệ thống không đề xuất giới hạn CPU, vì giới hạn CPU làm chậm ứng dụng ngay cả khi node còn rảnh.
 
+## Trang Tài nguyên
+
+Cho biết cả cụm có gì, đã dùng bao nhiêu và thứ gì sẽ hết trước. Bấm tên node hoặc ổ đĩa để xem biểu đồ 6, 24 hoặc 48 giờ.
+
+| Tab | Nội dung |
+|---|---|
+| Node | CPU, RAM, ổ đĩa, inode, mạng, số pod, số tiến trình, GPU, swap, thời gian phải chờ, phiên bản và loại máy |
+| Namespace | Mức dùng thật so với phần đã giữ chỗ, mạng, đĩa tạm, pod đang chờ, pod lỗi, số lần khởi động lại |
+| Ổ đĩa | Dung lượng đã dùng, workload đang dùng, ngày dự kiến đầy |
+| Hạn mức | ResourceQuota đã dùng bao nhiêu |
+| Job | Job và CronJob: lịch, lần chạy và lần thành công gần nhất, lý do lỗi |
+
+| Cảnh báo | Báo khi |
+|---|---|
+| Ổ đĩa của node | 80%, khẩn cấp từ 88%, hoặc sẽ đầy trong 4 ngày |
+| Inode, RAM, CPU của node | Inode 80%, khẩn cấp từ 90%. RAM 90%, khẩn cấp từ 96%. CPU 90% |
+| Tiến trình, số pod trên node | Tiến trình 80%, khẩn cấp từ 90%. Số pod 90% |
+| Node mất kết nối hoặc tự báo thiếu tài nguyên | Khẩn cấp ngay |
+| Sức chứa của cụm | Pod đã giữ chỗ từ 90% CPU hoặc RAM |
+| Dự phòng khi mất node | Các node còn lại không đủ chỗ nếu node lớn nhất dừng |
+| Ổ đĩa của ứng dụng | 80%, khẩn cấp từ 90% hoặc còn dưới 1 ngày; ổ đĩa bị treo quá 10 phút |
+| Hạn mức, job | Hạn mức dùng từ 90%; lần chạy gần nhất bị lỗi |
+
+- Ai được xem cụm thì xem được node. Namespace, ổ đĩa, hạn mức và job chỉ hiện trong phạm vi namespace của người đó.
+- Ngày dự kiến đầy cần ít nhất 3 giờ số liệu.
+- Ổ đĩa kiểu thư mục (local-path, hostPath) không đo riêng được; hãy theo dõi ổ đĩa của node.
+- Dữ liệu giữ cùng thời hạn với dữ liệu từng pod.
+
 ## Biểu đồ CPU và RAM theo pod
 
 Trang **CPU và RAM** vẽ mức dùng của từng pod trong 1, 6, 24 hoặc 48 giờ, kèm đường limit và request. Pod gần chạm limit nhất nằm trên cùng. Bấm tên pod để xem biểu đồ lớn; rê chuột hoặc dùng phím mũi tên để đọc từng giá trị. Mỗi sự cố cũng có biểu đồ của workload quanh lúc bắt đầu.
 
-- Cụm cần có metrics-server. Số liệu được lấy mỗi 60 giây và lưu theo bước 5 phút.
+- Trang cũng cho biết mạng vào, mạng ra và đĩa tạm của từng pod.
+- Số liệu lấy thẳng từ kubelet của node, hoặc từ metrics-server khi không có quyền đọc node. Lấy mỗi 60 giây và lưu theo bước 5 phút.
 - Khoảng không đo được để trống, không vẽ thành số 0.
 - Pod chỉ có limit khi mọi container của nó đều đặt limit.
 - Dữ liệu từng pod được giữ 48 giờ. Đổi bằng `collector.podUsageHours` trong Helm chart hoặc biến `POD_USAGE_HOURS`, tối đa 336 giờ. Trang hiện xem được tối đa 48 giờ gần nhất.

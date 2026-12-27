@@ -15,7 +15,7 @@ Script tự nhận cụm mà `kubectl` đang trỏ tới (minikube, kind, k3s, E
 
 Máy Linux chưa có Kubernetes thì script hỏi rồi cài k3s giúp bạn, hoặc chạy thẳng `./install.sh install --install-cluster`. Yêu cầu cho từng loại máy (Linux, macOS, Windows, amd64, arm64) ở [hướng dẫn cài](docs/INSTALL.md).
 
-**Mới:** trang Tài nguyên (node, ổ đĩa, mạng, hạn mức, job) · [học từ sự cố cũ](docs/LEARNING.md) · [biểu đồ CPU và RAM theo pod](docs/RELIABILITY.md)
+**Mới:** [trang Tài nguyên: node, ổ đĩa, mạng, hạn mức, job](docs/RELIABILITY.md#trang-tai-nguyen) · [học từ sự cố cũ](docs/LEARNING.md) · [biểu đồ CPU và RAM theo pod](docs/RELIABILITY.md)
 
 **Có gì trong bản 0.5:** [bản đồ dịch vụ, dòng thời gian thay đổi, học lỗi thường gặp, hỏi đáp](docs/SERVICES-AND-LEARNING.md) · [SLO, cảnh báo sớm, tối ưu tài nguyên](docs/RELIABILITY.md) · [lịch trực và 12 kênh cảnh báo](docs/ON-CALL.md) · [nhận cảnh báo](docs/ALERT-SOURCES.md) và [log](docs/LOG-SOURCES.md) từ hệ thống khác · [so sánh với Versus](docs/VERSUS-COMPARISON.md) · [cách phát hành](docs/RELEASING.md)
 

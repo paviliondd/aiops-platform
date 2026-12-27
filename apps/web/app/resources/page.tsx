@@ -86,13 +86,14 @@ function Nodes({ rows, cluster, open, onOpen }: { rows: Node[]; cluster: string;
     <NodeDetails node={n} /><Charts kind="node" query={new URLSearchParams({ cluster_id: cluster, name: n.name }).toString()} /></Row>)}</Table>;
 }
 
-function Namespaces({ rows, cluster }: { rows: Space[]; cluster: string }) {
-  return <Table first={t("Namespace")} columns={["CPU", t("Memory"), t("Network"), t("Pods"), t("Volumes")]}>{[...rows].sort((a, b) => (b.memory ?? b.memory_requested) - (a.memory ?? a.memory_requested) || a.name.localeCompare(b.name)).map(n => <Row key={n.name} id={n.name} title={<Link href={`/usage?${new URLSearchParams({ cluster, namespace: n.name })}`}>{n.name}</Link>}
+function Namespaces({ rows, cluster, elsewhere }: { rows: Space[]; cluster: string; elsewhere: number }) {
+  return <><Table first={t("Namespace")} columns={["CPU", t("Memory"), t("Network"), t("Pods"), t("Volumes")]}>{[...rows].sort((a, b) => (b.memory ?? b.memory_requested) - (a.memory ?? a.memory_requested) || a.name.localeCompare(b.name)).map(n => <Row key={n.name} id={n.name} title={<Link href={`/usage?${new URLSearchParams({ cluster, namespace: n.name })}`}>{n.name}</Link>}
     cells={[["CPU", <Fragment key="c">{n.cpu === null ? "—" : cores(n.cpu)}<small className="ui-block">{t("reserved {n}", { n: cores(n.cpu_requested) })}</small></Fragment>],
       [t("Memory"), <Fragment key="m">{n.memory === null ? "—" : bytes(n.memory)}<small className="ui-block">{t("reserved {n}", { n: bytes(n.memory_requested) })}</small></Fragment>],
       [t("Network"), <small key="n" className="ui-flow"><span>↓ {rate(n.rx)}</span><span>↑ {rate(n.tx)}</span></small>],
       [t("Pods"), <Fragment key="p">{n.pods}<small className="ui-block">{[n.pending && t("{n} waiting", { n: n.pending }), n.failed && t("{n} failed", { n: n.failed }), n.restarts && t("{n} restarts", { n: n.restarts })].filter(Boolean).join(" · ")}</small></Fragment>],
-      [t("Volumes"), <Fragment key="v">{n.volumes}{n.volume_size > 0 && <small className="ui-block">{bytes(n.volume_size)}</small>}{n.storage !== null && <small className="ui-block">{t("temporary {n}", { n: bytes(n.storage) })}</small>}</Fragment>]]} />)}</Table>;
+      [t("Volumes"), <Fragment key="v">{n.volumes}{n.volume_size > 0 && <small className="ui-block">{bytes(n.volume_size)}</small>}{n.storage !== null && <small className="ui-block">{t("temporary {n}", { n: bytes(n.storage) })}</small>}</Fragment>]]} />)}</Table>
+    {elsewhere > 0 && <p className="ops-subtle">{t("{n} more pods run in namespaces not shown here, such as kube-system or AIOps itself.", { n: elsewhere })}</p>}</>;
 }
 
 function Volumes({ rows, cluster, open, onOpen }: { rows: Volume[]; cluster: string; open: string; onOpen: (id: string) => void }) {
@@ -148,7 +149,7 @@ function Page_() {
         <div className="ui-chips" role="group" aria-label={t("Show")}>{TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => { setOpen(""); setTab(name); }}>{t(TAB_TEXT[name])} <small>{data[name].length}</small></button>)}</div>
         {data[tab].length > 8 && <div className="ui-filters"><label className="ui-grow">{t("Search")}<input type="search" maxLength={200} autoComplete="off" value={find} onChange={e => setFind(e.target.value)} /></label></div>}
         {!data[tab].length ? <Empty title={t("There is nothing of this kind in the cluster.")} /> : !match(data[tab] as { name: string }[]).length ? <Empty title={t("Nothing matches these filters.")} />
-          : tab === "nodes" ? <Nodes rows={match(data.nodes)} cluster={cluster} open={open} onOpen={toggle} /> : tab === "namespaces" ? <Namespaces rows={match(data.namespaces)} cluster={cluster} />
+          : tab === "nodes" ? <Nodes rows={match(data.nodes)} cluster={cluster} open={open} onOpen={toggle} /> : tab === "namespaces" ? <Namespaces rows={match(data.namespaces)} cluster={cluster} elsewhere={(data.summary.pods ?? 0) - data.namespaces.reduce((sum, n) => sum + n.pods - n.pending, 0)} />
           : tab === "volumes" ? <Volumes rows={match(data.volumes)} cluster={cluster} open={open} onOpen={toggle} /> : tab === "quotas" ? <Quotas rows={match(data.quotas)} /> : <Jobs rows={match(data.jobs)} />}
       </section></>}
   </>;
