@@ -33,6 +33,7 @@ nav:
       - Học từ sự cố cũ: LEARNING.md
       - Dịch vụ và phát hiện lỗi: SERVICES-AND-LEARNING.md
       - SLO, cảnh báo sớm, tài nguyên: RELIABILITY.md
+      - "Báo cáo: sự cố cố ý trên cụm thật": FAULT-LAB.md
       - Trực sự cố và kênh cảnh báo: ON-CALL.md
       - Tạo Terraform từ mô tả: IAC-GENERATOR.md
       - Runbook vận hành: OPERATIONS-RUNBOOK.md

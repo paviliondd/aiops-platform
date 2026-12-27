@@ -149,9 +149,6 @@ class Lab:
         for n in (A, B):
             label = self.kubectl("get", "namespace", n, "-o", "jsonpath={.metadata.labels.aiops-sample}", "--ignore-not-found")
             if self.kubectl("get", "namespace", n, "--ignore-not-found") and label != "lab": sys.exit(f"Namespace {n} exists and was not made by this script.")
-        if not self.args.no_learn:  # start without the lessons of an earlier run
-            old = [i["id"] for i in self.api(("/api/lessons?limit=200", None))[0]["items"] if i["namespace"] == A]
-            if old: self.api(*((f"/api/lessons/{i}/delete", {}) for i in old))
         begun, expected, seen = time.time(), [(n, k) for n in (A, B) for k, f in FAULTS.items() if f[n]], {}
         self.kubectl("apply", "-f", "-", given=json.dumps({"apiVersion": "v1", "kind": "List", "items": [i for n in (A, B) for i in self.manifests(n)]}))
         print(f"{len(expected)} faults started", flush=True)
@@ -167,6 +164,9 @@ class Lab:
         def grade(key):
             best = [r["diagnosis"]["findings"] for r in rows.get(key, ()) if (r.get("diagnosis") or {}).get("findings")]
             return max((f[0] for f in best), key=lambda f: f["weight"], default=None)
+        if not self.args.no_learn:  # lessons of an earlier run; AIOps shows whose they are only while the namespace exists
+            old = [i["id"] for i in self.api(("/api/lessons?limit=200", None))[0]["items"] if i["namespace"] == A]
+            if old: self.api(*((f"/api/lessons/{i}/delete", {}) for i in old))
         before = self.similar(rows, B); taught = {}
         if not self.args.no_learn:
             asked = [(k, r) for (n, k), rs in rows.items() if n == A and FAULTS[k]["cause"] for r in rs]

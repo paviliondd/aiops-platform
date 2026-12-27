@@ -222,3 +222,8 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Cài xong in địa chỉ HTTPS có phần đuôi ngẫu nhiên, tài khoản `admin` và mật khẩu 20 ký tự. Trước đây `open` chỉ nghe trên 127.0.0.1 nên máy khác không vào được. Cổng panel (`apps/web/panel.cjs`) chạy cạnh web; không có phần đuôi thì nhận 404.
 - Trang Tài nguyên: node, namespace, ổ đĩa, hạn mức, job; CPU, RAM, ổ đĩa, inode, mạng, tiến trình, GPU, chỗ dự phòng khi mất một node và ngày dự kiến đầy ổ đĩa. Số liệu lấy thẳng từ kubelet bằng tài khoản chỉ có quyền `nodes/stats`.
 - `scripts/check_panel.sh` dùng đúng những gì bộ cài in ra để vào, đăng nhập và đọc số liệu node; chạy trên máy trống và cụm kind ở GitHub.
+
+## 27/12/2026: 56 sự cố cố ý trên cụm ba node
+
+- **Đo trên cụm kubeadm thật** bằng `scripts/dev/fault_lab.py`. Tìm và sửa 11 lỗi, trong đó nhóm sự cố khó tăng từ 2/9 lên 8/9. Số liệu và giới hạn: [FAULT-LAB.md](FAULT-LAB.md).
+- **Chưa làm:** đo chất lượng phân tích của AI trên cụm này, vì chưa có khóa nhà cung cấp.

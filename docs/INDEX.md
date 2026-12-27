@@ -21,6 +21,7 @@
 - [Dịch vụ, thay đổi, phát hiện lỗi và hỏi đáp](SERVICES-AND-LEARNING.md)
 - [Học từ sự cố cũ](LEARNING.md)
 - [SLO, cảnh báo sớm, tối ưu tài nguyên, biểu đồ CPU và RAM](RELIABILITY.md)
+- [Báo cáo: 56 sự cố cố ý trên cụm thật](FAULT-LAB.md)
 - [Trực sự cố, kênh cảnh báo và giảm nhiễu](ON-CALL.md)
 - [Tạo Terraform từ mô tả](IAC-GENERATOR.md)
 - [Runbook vận hành](OPERATIONS-RUNBOOK.md)
