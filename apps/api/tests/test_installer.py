@@ -42,6 +42,12 @@ def test_an_unreachable_cluster_never_gets_a_second_one_next_to_it(machine):
     assert code == 1 and "Cannot reach the cluster" in text and "curl" not in calls
 
 
+def test_the_kubectl_of_k3s_is_told_where_the_users_configuration_is(machine, tmp_path):
+    (tmp_path / ".kube").mkdir(); (tmp_path / ".kube/config").write_text("contexts: [work]\n")
+    machine.stub("kubectl", 'echo "config=$KUBECONFIG" >&2; case "$*" in *get-contexts*|*current-context*) [ -n "$KUBECONFIG" ] && echo work;; *) echo "config=$KUBECONFIG" >&2; exit 1;; esac')
+    assert f"config={tmp_path}/.kube/config" in machine("status")[1]
+
+
 def test_a_missing_curl_is_explained(machine, tmp_path):
     (tmp_path / "bin/curl").unlink()
     code, text, _ = machine("install", "--yes")

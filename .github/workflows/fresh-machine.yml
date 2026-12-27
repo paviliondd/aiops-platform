@@ -64,6 +64,7 @@ jobs:
         if: steps.can.outputs.run
         run: |
           "$INSTALLER" install --yes --install-cluster $OPTIONS
+          export KUBECONFIG=$HOME/.kube/config; echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
           "$INSTALLER" status
           kubectl -n aiops get deploy aiops-api aiops-web -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}'
       - name: Open the website and sign in
@@ -87,7 +88,7 @@ jobs:
           "$INSTALLER" uninstall --yes --delete-data
       - if: failure()
         run: |
-          cat open.log || true; "$INSTALLER" doctor || true
+          cat open.log || true; "$INSTALLER" doctor || true; sudo journalctl -u k3s -n 40 --no-pager || true
           kubectl get nodes,pods -A -o wide || true; kubectl -n aiops describe pods | tail -60 || true
 
   compose:

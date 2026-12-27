@@ -159,7 +159,7 @@ h() { if [ -n "$CONTEXT" ]; then "$HELM" --kube-context "$CONTEXT" -n "$NS" "$@"
 port_used() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 cluster_known() { # is there any cluster this account could use? An unreachable one counts: it must not get a second one next to it
-  [ -n "$CONTEXT$ADMIN_CONFIG${KUBECONFIG:-}${KUBERNETES_SERVICE_HOST:-}" ] && return 0
+  [ -n "$CONTEXT$ADMIN_CONFIG$GIVEN_CONFIG${KUBERNETES_SERVICE_HOST:-}" ] && return 0
   [ -n "$($KUBECTL config get-contexts -o name 2>/dev/null || true)" ]
 }
 
@@ -203,15 +203,17 @@ add_cluster() {
   curl -fsSL --retry 3 -o "$TMP/k3s.sh" "https://raw.githubusercontent.com/k3s-io/k3s/$(printf '%s' "$K3S_VERSION" | sed 's/+/%2B/')/install.sh" || die "Không tải được k3s. Kiểm tra mạng rồi chạy lại." "Could not download k3s. Check the network and run again."
   [ "$(sha256 "$TMP/k3s.sh")" = "$K3S_SHA256" ] || die "Script k3s tải về sai mã kiểm tra nên không dùng." "The k3s script failed its checksum and was not used."
   as_root env INSTALL_K3S_VERSION="$K3S_VERSION" INSTALL_K3S_EXEC="$exec_args" sh "$TMP/k3s.sh" >"$TMP/k3s.log" 2>&1 || { tail -15 "$TMP/k3s.log" >&2; die "Không cài được k3s." "k3s could not be installed."; }
-  mkdir -p "$HOME/.kube"; as_root cat /etc/rancher/k3s/k3s.yaml | sed "s/: default\$/: k3s-$(hostname | tr '[:upper:]' '[:lower:]')/" > "$HOME/.kube/config"
+  mkdir -p "$HOME/.kube"; if [ -s "$HOME/.kube/config" ]; then cp "$HOME/.kube/config" "$HOME/.kube/config.before-k3s"; fi
+  as_root cat /etc/rancher/k3s/k3s.yaml | sed "s/: default\$/: k3s-$(hostname | tr '[:upper:]' '[:lower:]')/" > "$HOME/.kube/config"
   find_kubectl; [ -n "$KUBECTL" ] || KUBECTL="/usr/local/bin/k3s kubectl"
   for i in $(seq 60); do $KUBECTL get nodes 2>/dev/null | grep ' Ready ' >/dev/null && break; sleep 3; done
-  $KUBECTL get nodes 2>/dev/null | grep ' Ready ' >/dev/null || die "k3s chưa sẵn sàng sau 3 phút. Xem: journalctl -u k3s -n 50" "k3s was not ready after 3 minutes. See: journalctl -u k3s -n 50"
+  $KUBECTL get nodes 2>/dev/null | grep ' Ready ' >/dev/null || { $KUBECTL get nodes >&2 || true; die "k3s chưa sẵn sàng sau 3 phút. Xem: journalctl -u k3s -n 50" "k3s was not ready after 3 minutes. See: journalctl -u k3s -n 50"; }
   for i in $(seq 40); do $KUBECTL get storageclass 2>/dev/null | grep '(default)' >/dev/null && break; sleep 3; done
   ok "k3s đã chạy." "k3s is running."
+  if [ "$(id -u)" != 0 ]; then say "  Để tự dùng kubectl, thêm vào ~/.profile: export KUBECONFIG=\$HOME/.kube/config" "  To use kubectl yourself, add to ~/.profile: export KUBECONFIG=\$HOME/.kube/config"; fi
 }
 
-KUBECTL="" ; ADMIN_CONFIG="" ; ADMIN_CONFIGS="/etc/rancher/k3s/k3s.yaml /etc/rancher/rke2/rke2.yaml /etc/kubernetes/admin.conf /var/snap/microk8s/current/credentials/client.config"
+KUBECTL="" ; GIVEN_CONFIG="${KUBECONFIG:-}" ; ADMIN_CONFIG="" ; ADMIN_CONFIGS="/etc/rancher/k3s/k3s.yaml /etc/rancher/rke2/rke2.yaml /etc/kubernetes/admin.conf /var/snap/microk8s/current/credentials/client.config"
 find_kubectl() {
   if have kubectl; then KUBECTL=kubectl; elif have oc; then KUBECTL=oc; elif have k3s; then KUBECTL="k3s kubectl"
   elif have microk8s; then KUBECTL="microk8s kubectl"; elif have minikube; then KUBECTL="minikube kubectl --"
@@ -221,6 +223,8 @@ find_kubectl() {
       if [ -r "$f" ]; then export KUBECONFIG="$f"; ADMIN_CONFIG="$f"; break; fi
     done
   fi
+  # The kubectl that comes with k3s ignores ~/.kube/config and fails on root's file unless it is told.
+  if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then export KUBECONFIG="$HOME/.kube/config"; fi
 }
 
 sha256() { if have sha256sum; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }

@@ -16,6 +16,8 @@ while [ $# -gt 0 ]; do
 done
 say() { if [ "$L" = vi ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
 die() { { printf '✗ '; say "$1" "$2"; } >&2; exit 1; }
+# The kubectl that comes with k3s does not read ~/.kube/config by itself.
+if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then export KUBECONFIG="$HOME/.kube/config"; fi
 k() { if [ -n "$CONTEXT" ]; then kubectl --context "$CONTEXT" "$@"; else kubectl "$@"; fi; }
 
 k -n "$NS" get deploy aiops-api >/dev/null 2>&1 || die "Chưa cài AIOps trong namespace $NS." "AIOps is not installed in namespace $NS."
