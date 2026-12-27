@@ -1,9 +1,9 @@
 // Same-origin entry for the API. Only used when AIOPS_API_INTERNAL_URL is set.
 const FORWARDED = [
   "authorization", "content-type", "accept",
-  "x-alertmanager-secret", "x-chatops-timestamp", "x-chatops-signature",
+  "x-alertmanager-secret", "x-chatops-timestamp", "x-chatops-signature", "x-aiops-token", "sentry-hook-signature",
 ];
-const RETURNED = ["content-type", "content-disposition", "cache-control", "retry-after"];
+const RETURNED = ["content-type", "www-authenticate", "content-disposition", "cache-control", "retry-after"];
 export const MAX_BODY_BYTES = 2_000_000;
 
 /** Requests that run or preview a change go to the service that holds write permission, when there is one. */

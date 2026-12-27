@@ -8,7 +8,9 @@ from app.approvals import InMemoryApprovalStore, PostgresApprovalStore
 from app.audit import AuditService, InMemoryAuditStore, PostgresAuditStore
 from app.collector_status import MemoryStatusStore
 from app.llm import InMemoryUsageStore, PostgresUsageStore
+from app.documents import MemoryDocuments
 from app.logscan import MemoryLogStore
+from app.telemetry import MemoryTelemetry
 
 from . import helpers
 
@@ -24,6 +26,9 @@ def _isolate_app(monkeypatch):
     logs, status = MemoryLogStore(), MemoryStatusStore()
     main.app.dependency_overrides[deps.get_log_store] = lambda: logs
     main.app.dependency_overrides[deps.get_status_store] = lambda: status
+    documents, telemetry = MemoryDocuments(), MemoryTelemetry()
+    main.app.dependency_overrides[deps.get_documents] = lambda: documents
+    main.app.dependency_overrides[deps.get_telemetry] = lambda: telemetry
     clusters.namespace_directory.rows.clear()
     monkeypatch.setattr(auth, "get_signing_key", lambda token: helpers.good_key.public_key())
     yield audit
@@ -32,7 +37,7 @@ def _isolate_app(monkeypatch):
 
 def _reset_pg() -> None:
     with psycopg.connect(TEST_DB_URL, autocommit=True) as c:
-        c.execute("DROP TABLE IF EXISTS schema_migrations, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, "
+        c.execute("DROP TABLE IF EXISTS schema_migrations, documents, cluster_changes, usage_samples, sli_samples, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, "
                   "local_users, collector_status, aws_cost_reads, notification_outbox, runbooks, executions, incidents, approval_votes, approvals, audit_log, llm_usage CASCADE")
     db.reset_initialized_cache()
     db.ensure_schema(TEST_DB_URL)

@@ -14,12 +14,13 @@ from aiops_scrubber import scrub_text
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import db
-from .clusters import ClusterError, KubeReader, gitops_owner, safe_manifest
+from .clusters import EXTERNAL, ClusterError, KubeReader, gitops_owner, safe_manifest
 from .watchdog import prometheus_values, resource_metrics
 from .ownership import pod_owner
 from .incident_history import history_view, event, observe, pod_observation, search_memory
 from .outbox import MemoryOutbox,PostgresOutbox,drain
 from .changes import recent_changes
+from .config import settings
 from .knowledge import diagnose
 from .lifecycle import COLLECTOR, can_claim, merge_detection, resolve, should_auto_resolve, should_escalate
 from .llm import LLMError
@@ -32,7 +33,10 @@ SIGNAL_ALIASES = {"ErrImagePull": "ImagePullBackOff", "InvalidImageName": "Image
 LOG_SPIKE = "LogErrorSpike"
 UNHEALTHY = "ProbeFailure"
 ALERT = "PrometheusAlert"
-SIGNALS = POD_SIGNALS | {LOG_SPIKE, UNHEALTHY, ALERT}
+NEW_ERROR = "NewErrorPattern"
+SLO_BURN = "SLOBurn"
+EARLY = "EarlyWarning"
+SIGNALS = POD_SIGNALS | {LOG_SPIKE, UNHEALTHY, ALERT, NEW_ERROR, SLO_BURN, EARLY}
 CRITICAL = {"OOMKilled", "CrashLoopBackOff"}
 
 
@@ -295,6 +299,9 @@ def observed_state(source, observations, at):
         return 'observed'
     if source['fingerprint'] in observations:
         return observations[source['fingerprint']]
+    if source.get('held_until') and not POD_SIGNALS&set(source.get('signals',[])):
+        # Raised by a check that repeats while the problem lasts (logs, SLO, alert, early warning). It has stopped repeating.
+        return 'not_observed'
     uid=source.get('evidence',{}).get('pod',{}).get('metadata',{}).get('uid')
     return observations.get(uid,'unknown')
 
@@ -377,9 +384,17 @@ class IncidentService:
         if change != "seen":
             # A failing pod is seen on every poll. Recording each sighting would bury real decisions in the audit chain.
             self.audit.record(actor, "incident." + change, row["id"], {"cluster_id": row["cluster_id"], "signals": row["signals"]})
-        if change in ("created", "reopened") and self.notifier is not None and not durable:
-            for delivery in self.notifier.send(row):
-                self.audit.record(actor,'notification.'+delivery['status'],row['id'],{'channel':delivery['channel']})
+        if change in ("created", "reopened") and self.notifier is not None:
+            event_name = "detected" if change == "created" else "reopened"
+            suppressor = getattr(self.notifier, "suppressor", None) if getattr(self.notifier, "enabled", False) else None
+            held = suppressor.check(row, event_name) if suppressor is not None else None
+            if held:
+                self.audit.record(actor, "notification.held", row["id"], {"reason": held})
+            if not durable:
+                for delivery in self.notifier.send(row):
+                    self.audit.record(actor,'notification.'+delivery['status'],row['id'],{'channel':delivery['channel']})
+            if suppressor is not None:
+                suppressor.note(row, held)
         return row, change
 
     def evidence(self, reader, ns, pod, events, reasons):
@@ -447,20 +462,33 @@ class IncidentService:
         if self.notifier is not None and getattr(self.notifier,'outbox_enabled',False):drain(self.store,self.notifier,self.audit,actor)
         return [history_view(self.store.get(r['id'])) for r in result]
 
-    def log_spike(self, reader, namespace, workload, patterns, actor="log-scanner", hold=timedelta(minutes=15)):
-        """Open or refresh an incident for a workload whose error logs spiked. patterns: [(recent count, row)]."""
+    def announce(self, row, event_name):
+        """Tell the channels about a transition that is not a detection."""
+        if self.notifier is None or not self.notifier.enabled: return
+        if getattr(self.notifier, "outbox_enabled", False):
+            self.store.enqueue(self.notifier.plan(row, event_name))
+        else:
+            for delivery in self.notifier.send({**row, "event": event_name}):
+                self.audit.record(COLLECTOR, "notification." + delivery["status"], row["id"], {"channel": delivery["channel"]})
+
+    def log_spike(self, reader, namespace, workload, patterns, actor="log-scanner", hold=timedelta(minutes=15), signal=LOG_SPIKE, cluster_id=None, note=None):
+        """Open or refresh an incident for a workload whose error logs are unusual. patterns: [(recent count, row)].
+
+        reader is None for logs that come from an external source; the stored samples are the evidence then."""
         kind, _, name = workload.partition("/")
         now = utcnow()
-        fingerprint = content_hash(workload_key(reader.cfg.id, namespace, kind, name))
-        sighting = {"signals": [LOG_SPIKE], "severity": "critical" if any(r["severity"] == "fatal" for _, r in patterns) else "warning",
+        cluster_id = cluster_id or reader.cfg.id
+        fingerprint = content_hash(workload_key(cluster_id, namespace, kind, name))
+        sighting = {"signals": [signal], "severity": "critical" if any(r["severity"] == "fatal" for _, r in patterns) else "warning",
                     "last_seen": now.isoformat(), "held_until": (now + hold).isoformat()}
         known = self.store.find(fingerprint)
         if known and merge_detection(known, sighting)[1] == "seen":
             return self.store.mutate(known["id"], lambda doc: merge_detection(doc, sighting)[0])
         top = patterns[0][1]
         try:
+            if reader is None: raise ClusterError("external_source", 404)
             pod = reader.pod(namespace, top["pod"])
-            evidence = self.evidence(reader, namespace, pod, reader.events(namespace, pod["metadata"]["uid"]), [LOG_SPIKE])
+            evidence = self.evidence(reader, namespace, pod, reader.events(namespace, pod["metadata"]["uid"]), [signal])
         except ClusterError:
             # The pod may be gone already. The stored samples are still enough to explain the problem.
             evidence = {"pod": {"metadata": {"name": top["pod"], "namespace": namespace}}, "events": [], "logs": {},
@@ -468,8 +496,9 @@ class IncidentService:
                         "gitops": [], "owner": {"status": "unavailable", "reason": "pod_not_found", "gitops": []}}
         evidence["error_patterns"] = [{"container": r["container"], "severity": r["severity"], "recent_count": int(n),
                                        "template": r["template"], "sample": r["sample"][:1200]} for n, r in patterns]
-        doc = new_incident(fingerprint=fingerprint, cluster_id=reader.cfg.id, namespace=namespace, pod=top["pod"],
-                           workload=(kind, name), found=[LOG_SPIKE], evidence=evidence, at=sighting["last_seen"], severity=sighting["severity"])
+        if note: evidence["finding"] = note
+        doc = new_incident(fingerprint=fingerprint, cluster_id=cluster_id, namespace=namespace, pod=top["pod"],
+                           workload=(kind, name), found=[signal], evidence=evidence, at=sighting["last_seen"], severity=sighting["severity"])
         doc["held_until"] = sighting["held_until"]
         return self.save(doc, actor)[0]
 
@@ -477,10 +506,14 @@ class IncidentService:
         """Time-based transitions. Called by the collector after each scan."""
         now = now or utcnow()
         for row in self.store.active():
+            if row["cluster_id"] == EXTERNAL and row["observation"]["state"] != "not_observed" and (row.get("held_until") or "") <= now.isoformat():
+                # No collector watches external services; silence for the whole hold period counts as recovered.
+                row = self.store.mutate(row["id"], lambda doc: observe(doc, "not_observed", now.isoformat())[0])
             if should_auto_resolve(row, now, auto_resolve_minutes):
                 self.store.mutate(row["id"], lambda doc: resolve(doc, COLLECTOR, "auto", now)
                                   if should_auto_resolve(doc, now, auto_resolve_minutes) else doc)
                 self.audit.record(COLLECTOR, "incident.auto_resolved", row["id"], {"healthy_minutes": auto_resolve_minutes})
+                if settings.notify_resolved: self.announce(self.store.get(row["id"]), "resolved")
             elif should_escalate(row, now, escalate_minutes):
                 def mark(doc):
                     doc["escalated_at"] = now.isoformat()

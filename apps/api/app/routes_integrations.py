@@ -1,29 +1,24 @@
-from datetime import datetime, timedelta, timezone
 import hmac
 import hashlib
 import json
 import os
-import re
 import time
 from typing import Literal
 from urllib.parse import urlsplit
 
-from aiops_actions import content_hash
 from aiops_scrubber import scrub_text
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .approvals import ApprovalError
 from .auth import User, require_role
-from .clusters import NAME, ClusterError, KubeReader
+from .clusters import ClusterError
 from .config import settings
 from .deps import get_approval_service, get_audit_service, get_llm_gateway
 from .gitops import targets
-from .incident_history import observe
-from .incidents import ALERT, POD_SIGNALS, IncidentService, new_incident
+from .intake import AlertmanagerPayload, receive
 from .notifications import get_notifier
 from .routes_clusters import get_incident_store, get_registry
-from .workloads import workload_key, workload_of
 
 router = APIRouter(prefix="/api")
 
@@ -83,43 +78,6 @@ def outbox_status(user: User = Depends(require_role("admin")), audit=Depends(get
         raise HTTPException(503, detail={"code": "notification_outbox_unavailable"}) from None
 
 
-class AlertItem(BaseModel):
-    # Alertmanager adds fields between versions; unknown ones are dropped, not stored.
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    status: Literal["firing", "resolved"]
-    labels: dict[str, str] = Field(min_length=1, max_length=64)
-    annotations: dict[str, str] = Field(default_factory=dict, max_length=32)
-
-
-class AlertmanagerPayload(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    alerts: list[AlertItem] = Field(min_length=1, max_length=100)
-
-
-WORKLOAD_LABELS = (("deployment", "Deployment"), ("statefulset", "StatefulSet"), ("daemonset", "DaemonSet"), ("cronjob", "CronJob"),
-                   ("job_name", "Job"), ("service", "Service"), ("persistentvolumeclaim", "PersistentVolumeClaim"))
-ALERT_HOLD = timedelta(hours=5)  # longer than Alertmanager's default 4 hour repeat interval
-
-
-def _alert_target(alert, cfg, namespace, pods):
-    """Return (pod name, (kind, name)) so the alert joins the incident the collector already has for that workload."""
-    pod = alert.labels.get("pod", "").strip()
-    if re.fullmatch(NAME, pod or ""):
-        if pod not in pods:
-            try:
-                pods[pod] = workload_of(KubeReader(cfg).pod(namespace, pod))
-            except ClusterError:
-                pods[pod] = ("Pod", pod)
-        return pod, pods[pod]
-    for label, kind in WORKLOAD_LABELS:
-        name = alert.labels.get(label, "").strip()
-        if re.fullmatch(NAME, name or ""):
-            return name, (kind, name)
-    return None, None
-
-
 @router.post("/integrations/alertmanager/webhook")
 def alertmanager_webhook(
     body: AlertmanagerPayload,
@@ -139,63 +97,7 @@ def alertmanager_webhook(
         audit.record("alertmanager", "alertmanager.webhook_rejected", "", {"reason": "invalid_secret"})
         raise HTTPException(401, detail={"code": "alertmanager_webhook_unauthorized"})
 
-    moment = datetime.now(timezone.utc)
-    now = moment.isoformat()
-    created_ids: list[str] = []
-    deduped_ids: list[str] = []
-    resolved_ids: list[str] = []
-    ignored = 0
-    service = IncidentService(store, audit, get_notifier())
-    pods: dict[str, tuple[str, str]] = {}
-    only = next(iter(registry.clusters)) if len(registry.clusters) == 1 else ""
-
-    for alert in body.alerts:
-        # Most Prometheus setups add no cluster label; it is only needed when several clusters are registered.
-        cfg = registry.clusters.get(alert.labels.get("cluster", "").strip() or only)
-        namespace = alert.labels.get("namespace", "").strip()
-        name = scrub_text(alert.labels.get("alertname", "")).strip()[:200]
-        reason = alert.labels.get("reason", "").strip() or name
-        if cfg is None or not cfg.allows(namespace) or not reason:
-            ignored += 1
-            continue
-        pod, workload = _alert_target(alert, cfg, namespace, pods)
-        if workload is None:
-            ignored += 1
-            continue
-        fingerprint = content_hash(workload_key(cfg.id, namespace, *workload))
-        if alert.status == "resolved":
-            known = store.find(fingerprint)
-            if known and known.get("held_until"):
-                def release(doc):
-                    doc["held_until"] = None
-                    return observe(doc, "not_observed", now)[0]
-                store.mutate(known["id"], release)
-                resolved_ids.append(known["id"])
-            continue
-        signal = reason if reason in POD_SIGNALS else ALERT
-        summary = scrub_text(alert.annotations.get("summary") or alert.annotations.get("description", ""))[:500]
-        evidence = {
-            "pod": {"metadata": {"name": pod, "namespace": namespace}, "source": "alertmanager_webhook"},
-            "events": [{"reason": scrub_text(reason)[:200], "message": summary}],
-            "alert": {"name": name, "severity": scrub_text(alert.labels.get("severity", ""))[:40], "summary": summary,
-                      "description": scrub_text(alert.annotations.get("description", ""))[:1000]},
-            "logs": {},
-            "logs_unavailable": [],
-            "metrics": {"status": "unavailable", "reason": "alertmanager_source"},
-            "gitops": [],
-            "owner": {"status": "unavailable", "reason": "alertmanager_source", "gitops": []},
-        }
-        critical = alert.labels.get("severity", "").lower() in ("critical", "page")
-        doc = new_incident(fingerprint=fingerprint, cluster_id=cfg.id, namespace=namespace, pod=pod, workload=workload, found=[signal],
-                           evidence=evidence, at=now, severity="critical" if critical else None)
-        doc["held_until"] = (moment + ALERT_HOLD).isoformat()
-        row, change = service.save(doc, "alertmanager")
-        (created_ids if change == "created" else deduped_ids).append(row["id"])
-
-    if created_ids or resolved_ids or ignored:
-        audit.record("alertmanager", "alertmanager.webhook_received", "",
-                     {"created": len(created_ids), "deduplicated": len(deduped_ids), "resolved": len(resolved_ids), "ignored": ignored})
-    return {"created": created_ids, "deduplicated": deduped_ids, "resolved": resolved_ids, "ignored": ignored}
+    return receive(body.alerts, "alertmanager", registry, store, audit, get_notifier())
 
 
 class ChatOpsDecisionPayload(BaseModel):

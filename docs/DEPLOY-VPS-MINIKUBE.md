@@ -174,7 +174,7 @@ Registry ví dụ (thay namespace thật, giữ read-only):
 
 Không đặt `write_token_file`/`sandbox_server` ở lần đầu. `production` ở đây bảo thủ cho VPS đang phục vụ app thật, không tự đổi thành dev để giảm số người duyệt. Admin hiện thấy mọi cluster trong registry; user khác cần đúng OIDC sub.
 
-API và collector dùng ServiceAccount trong namespace `aiops`. Role/RoleBinding ở từng namespace ứng dụng chỉ cấp get/list/watch cho pods, pods/log, events và workload/ReplicaSet; không Secret/Node/RBAC/write. RoleBinding trỏ về ServiceAccount của namespace `aiops`, không copy nguyên namespace `aiops-lab` trong file mẫu. Token projected `expirationSeconds: 600`, mount kèm CA; kubelet tự rotate, ứng dụng đọc lại file mỗi request. Không dùng file token 10 phút rồi quên gia hạn.
+API và collector dùng ServiceAccount trong namespace `aiops`. Role/RoleBinding ở từng namespace ứng dụng chỉ cấp get/list/watch cho pods, pods/log, events và workload/ReplicaSet; không Secret/Node/RBAC/write. Từ bản 0.5 có thêm quyền chỉ liệt kê Service, Ingress, HorizontalPodAutoscaler, số liệu pod và chứng chỉ cert-manager; thiếu quyền nào thì trang tương ứng ghi rõ là không đọc được. RoleBinding trỏ về ServiceAccount của namespace `aiops`, không copy nguyên namespace `aiops-lab` trong file mẫu. Token projected `expirationSeconds: 600`, mount kèm CA; kubelet tự rotate, ứng dụng đọc lại file mỗi request. Không dùng file token 10 phút rồi quên gia hạn.
 
 ### Keycloak
 

@@ -195,3 +195,14 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Terraform sinh ra qua `terraform test` với nhà cung cấp giả lập và Checkov. Chưa tạo tài nguyên trên tài khoản cloud thật.
 - Trình tạo CloudFormation cũ đã gỡ vì bản nháp không triển khai được. Mẫu catalog `vpc-app-db` cũng không triển khai được và không còn hiện trong giao diện.
 - Kiểm thử: 956 test bộ nhớ, 223 test trên PostgreSQL, 66 test OPA, 47 test web.
+
+## 2026-12-27 — 0.5.0: theo hướng Versus Incident, thêm SLO, trực, thay đổi, cảnh báo sớm, tối ưu tài nguyên
+
+- Thêm trang Dịch vụ (trạng thái, sơ đồ kết nối), Dòng thời gian thay đổi, SLO, Cảnh báo sớm, Tối ưu tài nguyên, Trực, Cảnh báo lặp, Phát hiện lỗi và Hỏi AIOps. So sánh từng mục: `docs/VERSUS-COMPARISON.md`.
+- Nhận cảnh báo từ Grafana, Sentry, CloudWatch, Fluent Bit và webhook chung; đọc log từ hệ thống ngoài; gửi ra 12 kênh.
+- Database lên migration 5, chỉ thêm bảng. Đã diễn tập trên bản sao dữ liệu VPS: đủ dòng audit và sự cố.
+- Chạy thật trên kind v1.34: cài mới, nâng cấp, webhook, SLO đọc Prometheus, giảm tài nguyên qua duyệt hai người. Hỏi AIOps kiểm bằng máy chủ AI giả lập.
+- Sửa lỗi: không tạo được tài khoản quản trị đầu tiên khi API chạy trước database; cảnh báo gửi vào làm mất bằng chứng đã đọc từ cụm.
+- Phát hành theo SemVer bằng release-please, xem `docs/RELEASING.md`. Workflow phát hành chưa chạy trên GitHub.
+- Chưa kiểm: nhà cung cấp AI thật, gửi thật tới các kênh, hệ thống log ngoài thật, EKS/GKE/AKS.
+- Kiểm thử: 1152 test bộ nhớ, 339 test trên PostgreSQL, 66 test OPA, 48 test web.

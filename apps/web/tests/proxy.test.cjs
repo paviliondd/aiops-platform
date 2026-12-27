@@ -18,6 +18,13 @@ test("paths that could leave /api are refused", () => {
   assert.equal(safePath("/api/incidents/0b1c?x=1".split("?")[0]), true);
 });
 
+test("alert sources keep their token and signature, and see the sign-in challenge", async () => {
+  let seen;
+  const send = async (url, options) => { seen = options.headers; return new Response("{}", { status: 401, headers: { "www-authenticate": "Basic" } }); };
+  const response = await forward(new Request("https://site/api/integrations/webhook/sentry", { method: "POST", body: "{}", headers: { "x-aiops-token": "t", "sentry-hook-signature": "s", "x-real-ip": "1.1.1.1" } }), env, send);
+  assert.deepEqual([seen.get("x-aiops-token"), seen.get("sentry-hook-signature"), seen.get("x-real-ip"), response.headers.get("www-authenticate")], ["t", "s", null, "Basic"]);
+});
+
 test("forwards the needed headers only and hides upstream ones", async () => {
   let seen;
   const send = async (url, options) => { seen = { url, options }; return new Response("{}", { status: 201, headers: { "content-type": "application/json", "set-cookie": "a=b", server: "x" } }); };

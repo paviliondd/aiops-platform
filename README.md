@@ -11,6 +11,8 @@ git clone https://github.com/paviliondd/aiops-platform.git && cd aiops-platform 
 
 Script tự nhận cụm mà `kubectl` đang trỏ tới (minikube, kind, k3s, EKS, GKE, AKS, OpenShift…), chọn cấu hình phù hợp và mở bảng điều khiển trong terminal. Mặc định chỉ đọc. [Hướng dẫn cài](docs/INSTALL.md) · [English](docs/INSTALL-EN.md) · [AI phân tích log](docs/AI-ANALYSIS.md) · [Tạo Terraform từ mô tả](docs/IAC-GENERATOR.md) · [Runbook vận hành](docs/OPERATIONS-RUNBOOK.md)
 
+**Có gì trong bản 0.5:** [bản đồ dịch vụ, dòng thời gian thay đổi, học lỗi thường gặp, hỏi đáp](docs/SERVICES-AND-LEARNING.md) · [SLO, cảnh báo sớm, tối ưu tài nguyên](docs/RELIABILITY.md) · [lịch trực và 12 kênh cảnh báo](docs/ON-CALL.md) · [nhận cảnh báo](docs/ALERT-SOURCES.md) và [log](docs/LOG-SOURCES.md) từ hệ thống khác · [so sánh với Versus](docs/VERSUS-COMPARISON.md) · [cách phát hành](docs/RELEASING.md)
+
 Nền tảng điều khiển hợp nhất (**Unified Enterprise Control Plane**) kết hợp **3 phân hệ cốt lõi** trên cùng một kiến trúc bảo mật **Zero-Trust / Human-in-the-Loop**:
 
 1. **Kubernetes AIOps & Autonomous SRE:** Tự động phát hiện 6 nhóm sự cố Pod/Workload, gom ngữ cảnh đa chiều (Pod, Events, Logs, Prometheus Metrics, Controller Owner, GitOps markers) qua bộ lọc bí mật (`aiops_scrubber`), phân tích nguyên nhân gốc (**AI RCA Graph Agent**), hỏi đáp điều tra chỉ đọc trên bằng chứng, đối chiếu **Runbook Memory (pgvector)**, xem trước tác động (`kubectl diff` / `--dry-run=server`), thực thi hot-fix hoặc mở **GitOps PR/MR** (GitHub & GitLab, hỗ trợ cả Kubernetes YAML/JSON và Helm `values.yaml`), và tự động hoàn tác qua **Watchdog 180s** khi SLO suy giảm.
@@ -114,13 +116,13 @@ flowchart TB
 │   │   │   │                       #   quét Checkov/cfn-nag + OPA, dự phóng Infracost, Ephemeral Creds & Drift
 │   │   │   ├── aws_costs.py        # Kết nối AWS Cost Explorer chỉ đọc qua STS AssumeRole & Billing View
 │   │   │   ├── routes_*.py         # 18 module định tuyến REST API theo từng phân hệ
-│   │   └── tests/                  # Hơn 680 bài kiểm thử tích hợp API & PostgreSQL
+│   │   └── tests/                  # Hơn 1.100 bài kiểm thử tích hợp API & PostgreSQL
 │   └── web/                        # Giao diện Next.js 15 (React 19, TypeScript, Monaco Editor)
 │       ├── app/                    # 19 trang giao diện: /, /now, /explorer, /clusters, /incidents,
 │       │                           #   /decisions, /approvals, /gitops, /runbooks, /iac, /finops,
 │       │                           #   /alerts, /audit, /llm, /tools, /workspace, /callback
 │       ├── lib/                    # PKCE Auth client & bộ tính toán đối soát FinOps (integer millionths)
-│       └── tests/                  # Bộ kiểm thử đơn vị Frontend (auth.test.cjs, finops.test.cjs)
+│       └── tests/                  # Bộ kiểm thử đơn vị Frontend (*.test.cjs)
 ├── packages/
 │   ├── actions-schema/             # Schema hành động K8s nghiêm ngặt (Pydantic strict) & build_argv()
 │   ├── scrubber/                   # Bộ lọc bí mật & PII (Regex + Shannon Entropy + K8s Secret)
@@ -207,11 +209,11 @@ make opa-test
 # 2. Kiểm thử nhanh API + Scrubber + Actions Schema trên RAM
 make test
 
-# 3. Kiểm thử đầy đủ trên PostgreSQL + pgvector thật & Sandbox Runner (909 passed)
+# 3. Kiểm thử đầy đủ trên PostgreSQL + pgvector thật & Sandbox Runner
 make test-db
 
-# 4. Kiểm thử đơn vị Frontend (22/22 tests)
-node --test apps/web/tests/auth.test.cjs apps/web/tests/finops.test.cjs
+# 4. Kiểm thử đơn vị Frontend
+node --test apps/web/tests/*.test.cjs
 ```
 
 ---

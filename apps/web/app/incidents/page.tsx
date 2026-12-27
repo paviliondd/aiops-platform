@@ -51,7 +51,7 @@ function Incidents({ me }: { me: Me }) {
       <button key={label} className={view === value ? "active" : ""} aria-pressed={view === value} onClick={() => narrow(() => setView(value))}>{t(label)}</button>)}</div>
     <form className="ui-filters" onSubmit={e => { e.preventDefault(); narrow(() => setQ(draft.trim())); }}>
       <label className="ui-grow">{t("Search")}<input type="search" maxLength={200} placeholder={t("Workload, pod or failure type")} value={draft} onChange={e => { setDraft(e.target.value); if (!e.target.value) setQ(""); }} /></label>
-      <ScopeFilter clusters={clusters} cluster={cluster} namespace={namespace} onChange={(c, n) => narrow(() => { setCluster(c); setNamespace(n); })} />
+      <ScopeFilter external clusters={clusters} cluster={cluster} namespace={namespace} onChange={(c, n) => narrow(() => { setCluster(c); setNamespace(n); })} />
       <label>{t("Severity")}<select value={severity} onChange={e => narrow(() => setSeverity(e.target.value))}><option value="">{t("All")}</option><option value="critical">{t("severity:critical")}</option><option value="warning">{t("severity:warning")}</option></select></label>
       <button className="ui-button">{t("Search")}</button>
     </form>

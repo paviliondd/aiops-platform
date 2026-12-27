@@ -10,11 +10,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import digest, foresight, inventory, learning, logsources, oncall, slo
 from .analyzer import analyze_incidents
-from .clusters import ClusterError, KubeReader, namespaces_of
+from .clusters import EXTERNAL, ClusterError, KubeReader, namespaces_of
 from .config import settings
-from .deps import get_audit_service, get_llm_gateway, get_log_store, get_status_store
-from .incidents import IncidentService
+from .deps import get_audit_service, get_documents, get_llm_gateway, get_log_store, get_status_store, get_telemetry
+from .incidents import LOG_SPIKE, NEW_ERROR, IncidentService
 from .logscan import LogScanner
 from .notifications import get_notifier
 from .outbox import drain
@@ -54,7 +55,20 @@ def scan_pods(service, registry, failures, reader_factory=KubeReader):
     return status
 
 
-def scan_logs(service, scanner, registry, threshold, reader_factory=KubeReader):
+FINDING = {"new": "Error never seen before from this workload", "spike": "Known error far above its usual rate"}
+
+
+def learned_incidents(service, documents, registry, found, reader_factory):
+    for (cluster_id, ns, workload), findings in found.items():
+        cfg = registry.clusters.get(cluster_id)
+        if cluster_id != EXTERNAL and (cfg is None or not cfg.allows(ns)): continue
+        spike = any(f["verdict"] == "spike" for f, _, _ in findings)
+        note = [{**{k: v for k, v in f.items() if v is not None}, "meaning": FINDING[f["verdict"]], "template": row["template"]} for f, _, row in findings[:5]]
+        service.log_spike(reader_factory(cfg) if cfg else None, ns, workload, sorted(((n, row) for _, n, row in findings), key=lambda x: -x[0])[:5],
+                          signal=LOG_SPIKE if spike else NEW_ERROR, cluster_id=cluster_id, note=note)
+
+
+def scan_logs(service, scanner, registry, threshold, reader_factory=KubeReader, documents=None):
     totals = {"containers": 0, "errors": 0, "new_patterns": 0, "unreadable": 0, "skipped": 0, "failed_namespaces": 0}
     for cfg in registry.clusters.values():
         for ns in namespaces_of(cfg):
@@ -63,11 +77,76 @@ def scan_logs(service, scanner, registry, threshold, reader_factory=KubeReader):
                     totals[key] += value
             except Exception:
                 totals["failed_namespaces"] += 1
+    learned = None
+    if documents is not None:
+        result = learning.evaluate(scanner.store, documents)
+        totals["mode"], totals["findings"] = result["mode"], result["findings"]
+        learned_incidents(service, documents, registry, result["incidents"], reader_factory)
+        if result["mode"] == "detect": learned = learning.load_settings(documents)
     for (cluster_id, ns, workload), patterns in scanner.spikes(threshold).items():
         cfg = registry.clusters.get(cluster_id)
-        if cfg is not None and cfg.allows(ns):
-            service.log_spike(reader_factory(cfg), ns, workload, patterns)
+        if cluster_id != EXTERNAL and (cfg is None or not cfg.allows(ns)): continue
+        # Learned detection already judged known errors against their usual rate; the fixed threshold covers the rest.
+        if learned is not None and all(learning.is_known(row, learned) for _, row in patterns): continue
+        service.log_spike(reader_factory(cfg) if cfg else None, ns, workload, patterns, cluster_id=cluster_id)
     return totals
+
+
+def scan_inventory(registry, documents, telemetry, failures, reader_factory=KubeReader, now=None):
+    """Snapshot workloads, record what changed, sample usage and count readiness for SLOs."""
+    now = now or datetime.now(timezone.utc)
+    totals = {"namespaces": 0, "workloads": 0, "changes": 0, "usage_rows": 0, "failed": 0}
+    for cfg in registry.clusters.values():
+        for ns in namespaces_of(cfg):
+            reader = reader_factory(cfg)
+            try:
+                found = inventory.refresh(reader, ns, documents, telemetry, now, settings.watch_configmaps)
+                totals["namespaces"] += 1; totals["workloads"] += found["workloads"]; totals["changes"] += found["changes"]
+                failures.ok(("inventory", cfg.id, ns), cfg.id, {"namespace": ns, "job": "inventory"})
+            except Exception as error:
+                totals["failed"] += 1
+                failures.failed(("inventory", cfg.id, ns), cfg.id, {"namespace": ns, "job": "inventory", "code": getattr(error, "code", type(error).__name__)})
+                continue
+            try:
+                rows = inventory.usage_rows(reader, ns)
+                telemetry.add_usage(now, rows); totals["usage_rows"] += len(rows)
+            except ClusterError: pass  # metrics-server is optional; the right-sizing page says when nothing was measured
+    fresh = [s for s in inventory.snapshots(documents, {c.id: set(namespaces_of(c)) for c in registry.clusters.values()}) if s["at"] == now.isoformat()]
+    slo.record_readiness(slo.load(documents), fresh, telemetry, now)
+    return totals
+
+
+def scan_warnings(service, registry, documents, telemetry, reader_factory=KubeReader, now=None):
+    now = now or datetime.now(timezone.utc)
+    config, totals = foresight.ForesightSettings.model_validate(documents.get("settings", "foresight", {})), {"items": 0, "high": 0, "incidents": 0}
+    for cfg in registry.clusters.values():
+        found = inventory.snapshots(documents, {cfg.id: set(namespaces_of(cfg))})
+        result = foresight.scan(reader_factory(cfg), found, telemetry, config, now)
+        documents.put(foresight.KIND, cfg.id, result)
+        totals["items"] += len(result["items"]); totals["high"] += sum(i["level"] == "high" for i in result["items"])
+        if config.open_incidents: totals["incidents"] += foresight.open_incidents(result, service, now)
+    return totals
+
+
+def scan_sources(sources, logs, failures):
+    """One unreachable log system must not stop the others."""
+    totals = {"sources": len(sources), "lines": 0, "errors": 0, "new_patterns": 0, "failed": []}
+    for source in sources:
+        try:
+            for key, value in logsources.scan(source, logs).items(): totals[key] += value
+            failures.ok(("source", source.id), source.id, {"job": "log-source"})
+        except Exception as error:
+            totals["failed"].append(source.id)
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            failures.failed(("source", source.id), source.id, {"job": "log-source", "type": type(error).__name__, **({"status": status} if status else {})})
+    return totals
+
+
+def prune(documents, telemetry, now=None):
+    now = now or datetime.now(timezone.utc)
+    telemetry.prune(now - timedelta(days=settings.telemetry_retention_days))
+    for kind, days in ((learning.KIND, 7), ("silence", 31), ("noise", 90), ("chat", 180), (inventory.KIND, 7)):
+        documents.prune(kind, now - timedelta(days=days))
 
 
 def every(stop, seconds, name, work, audit, status):
@@ -78,7 +157,7 @@ def every(stop, seconds, name, work, audit, status):
             started = time.monotonic()
             try:
                 document = work() or {}
-                status.beat(name, {**document, "duration_ms": round((time.monotonic() - started) * 1000)})
+                status.beat(name, {**document, "every_seconds": seconds, "duration_ms": round((time.monotonic() - started) * 1000)})
                 failing = False
             except Exception as error:
                 if not failing:
@@ -102,19 +181,24 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     audit, status, logs = get_audit_service(), get_status_store(), get_log_store()
     service = IncidentService(get_incident_store(), audit, get_notifier())
+    documents, telemetry, sources = get_documents(), get_telemetry(), logsources.load_sources(settings.log_sources)
+    # Each job owns its failure log: they run in different threads.
     failures, scanner = FailureLog(audit), LogScanner(logs)
+    inventory_failures, source_failures = FailureLog(audit), FailureLog(audit)
     last_prune = [0.0]
 
     def pods():
         clusters = scan_pods(service, get_registry(), failures)
         service.tick(auto_resolve_minutes=settings.auto_resolve_minutes, escalate_minutes=settings.escalate_minutes)
+        paged = oncall.run(service.store, documents, service.notifier, audit, datetime.now(timezone.utc))
         drain(service.store, service.notifier, audit)
-        return {"clusters": clusters}
+        return {"clusters": clusters, "paged": paged}
 
     def errors():
-        totals = scan_logs(service, scanner, get_registry(), settings.log_spike_threshold)
+        totals = scan_logs(service, scanner, get_registry(), settings.log_spike_threshold, documents=documents)
         if time.monotonic() - last_prune[0] > 3600 or not last_prune[0]:
             totals["pruned"] = logs.prune(datetime.now(timezone.utc) - timedelta(days=settings.log_retention_days))
+            prune(documents, telemetry)
             last_prune[0] = time.monotonic()
         return totals
 
@@ -123,7 +207,16 @@ def main():
                                  max_attempts=settings.auto_analyze_max_attempts)
         return {"analyzed": len(done), "llm_available": get_llm_gateway().available()}
 
-    jobs = [every(stop, settings.watcher_poll_seconds, "collector", pods, audit, status)]
+    def reliability():
+        sent = digest.run_scheduled(service.store, documents, service.notifier, audit)
+        return {**slo.run(documents, get_registry(), telemetry, service), "report_sent": sent}
+
+    jobs = [every(stop, settings.watcher_poll_seconds, "collector", pods, audit, status),
+            every(stop, settings.inventory_seconds, "inventory", lambda: scan_inventory(get_registry(), documents, telemetry, inventory_failures), audit, status),
+            every(stop, 60, "reliability", reliability, audit, status),
+            every(stop, settings.warning_scan_seconds, "early-warning", lambda: scan_warnings(service, get_registry(), documents, telemetry), audit, status)]
+    if sources:
+        jobs.append(every(stop, settings.log_scan_seconds, "log-sources", lambda: scan_sources(sources, logs, source_failures), audit, status))
     if settings.log_scan_enabled:
         jobs.append(every(stop, settings.log_scan_seconds, "log-scanner", errors, audit, status))
     if settings.auto_analyze_enabled:

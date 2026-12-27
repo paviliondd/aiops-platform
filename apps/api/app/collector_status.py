@@ -47,8 +47,10 @@ STALE_SECONDS = 180
 def view(rows, now=None):
     """state is unknown when a worker never reported, down when its last report is too old."""
     now = now or datetime.now(timezone.utc)
+
+    def limit(row): return max(STALE_SECONDS, 3 * row["document"].get("every_seconds", 0))  # a slow job is allowed to be quiet for longer
     return {r["id"]: {"at": r["at"].isoformat(), "age_seconds": max(0, round((now - r["at"]).total_seconds())),
-                      "state": "up" if (now - r["at"]).total_seconds() <= STALE_SECONDS else "down", **r["document"]} for r in rows}
+                      "state": "up" if (now - r["at"]).total_seconds() <= limit(r) else "down", **r["document"]} for r in rows}
 
 
 def worker_state(rows, key, now=None):

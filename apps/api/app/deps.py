@@ -70,3 +70,23 @@ def get_log_store():
 
 def get_status_store():
     return _status_store()
+
+
+@lru_cache(maxsize=1)
+def _documents():
+    from .documents import PostgresDocuments
+    return PostgresDocuments(settings.database_url)
+
+
+@lru_cache(maxsize=1)
+def _telemetry():
+    from .telemetry import PostgresTelemetry
+    return PostgresTelemetry(settings.database_url)
+
+
+def get_documents():
+    return _documents()
+
+
+def get_telemetry():
+    return _telemetry()

@@ -34,20 +34,39 @@ from .routes_iac_cloud import router as iac_cloud_router
 from .routes_ops import router as ops_router
 from .routes_logs import router as logs_router
 from .routes_local_auth import router as local_auth_router
+from .intake import router as intake_router
+from .routes_services import router as services_router
+from .routes_reliability import router as reliability_router
+from .routes_response import router as response_router
+from .routes_chat import router as chat_router
+from .version import VERSION
 
 log = logging.getLogger("aiops.api")
 
 
+def prepare_database():
+    db.ensure_schema(settings.database_url)
+    if settings.auth_mode == "local":
+        _local_auth().bootstrap(settings.local_admin_username, settings.local_admin_password)
+
+
+def prepare_when_ready(stop, pause=3):
+    """On a new install the API often starts before the database. Without a retry the first administrator would never exist."""
+    while not stop.wait(pause):
+        try: prepare_database()
+        except Exception: continue
+        log.warning("startup_database_ready")
+        return
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Tao bang khi khoi dong; neu DB chua san sang thi de lan dung dau tien tu tao (khong lam sap API)
+    stop = threading.Event()
     try:
-        db.ensure_schema(settings.database_url)
-        if settings.auth_mode == "local":
-            _local_auth().bootstrap(settings.local_admin_username, settings.local_admin_password)
+        prepare_database()
     except Exception as error:
         log.warning("startup_database_unavailable type=%s", type(error).__name__)
-    stop = threading.Event()
+        threading.Thread(target=prepare_when_ready, args=(stop,), daemon=True, name="prepare-database").start()
     if settings.execution_backend == "inline":
         from .executor import start
         from .routes_execution import get_execution_service
@@ -56,7 +75,7 @@ async def lifespan(_: FastAPI):
     stop.set()
 
 
-app = FastAPI(title="AIOps Platform API", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="AIOps Platform API", version=VERSION, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -85,6 +104,8 @@ app.include_router(iac_cloud_router)
 app.include_router(ops_router)
 app.include_router(logs_router)
 app.include_router(local_auth_router)
+for extra in (intake_router, services_router, reliability_router, response_router, chat_router):
+    app.include_router(extra)
 
 
 @app.get("/health")

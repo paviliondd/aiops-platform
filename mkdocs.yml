@@ -25,13 +25,21 @@ nav:
       - Phạm vi hỗ trợ: COMMUNITY-COMPATIBILITY.md
   - Kết nối dữ liệu:
       - Kubernetes: CONNECT-NEW-K8S-CLUSTER.md
+      - Nhận cảnh báo từ hệ thống khác: ALERT-SOURCES.md
+      - Đọc log từ hệ thống khác: LOG-SOURCES.md
       - AWS FinOps: CONNECT-AWS-FINOPS.md
   - Sử dụng:
       - AI phân tích và đề xuất: AI-ANALYSIS.md
+      - Dịch vụ và phát hiện lỗi: SERVICES-AND-LEARNING.md
+      - SLO, cảnh báo sớm, tài nguyên: RELIABILITY.md
+      - Trực sự cố và kênh cảnh báo: ON-CALL.md
       - Tạo Terraform từ mô tả: IAC-GENERATOR.md
       - Runbook vận hành: OPERATIONS-RUNBOOK.md
       - Điều tra sự cố: COMMUNITY-INVESTIGATION.md
       - Vận hành và khắc phục lỗi: COMMUNITY-OPERATIONS.md
+  - Dự án:
+      - Đánh phiên bản và phát hành: RELEASING.md
+      - So sánh với Versus Incident: VERSUS-COMPARISON.md
 validation:
   nav:
     omitted_files: warn

@@ -50,7 +50,13 @@ def render(domain, target, node, node_ip, tag):
     items = [obj('Namespace', NS, namespace=None),
              obj('ServiceAccount', 'aiops-reader', automountServiceAccountToken=False)]
     rules = [{'apiGroups': [''], 'resources': ['pods', 'pods/log', 'events'], 'verbs': ['get', 'list']},
-             {'apiGroups': ['apps'], 'resources': ['deployments', 'statefulsets', 'daemonsets', 'replicasets'], 'verbs': ['get', 'list']}]
+             {'apiGroups': ['apps'], 'resources': ['deployments', 'statefulsets', 'daemonsets', 'replicasets'], 'verbs': ['get', 'list']},
+             # Optional reads: service map, autoscaler limits, usage and certificate expiry. Missing APIs are reported, not fatal.
+             {'apiGroups': [''], 'resources': ['services'], 'verbs': ['list']},
+             {'apiGroups': ['networking.k8s.io'], 'resources': ['ingresses'], 'verbs': ['list']},
+             {'apiGroups': ['autoscaling'], 'resources': ['horizontalpodautoscalers'], 'verbs': ['list']},
+             {'apiGroups': ['metrics.k8s.io'], 'resources': ['pods'], 'verbs': ['list']},
+             {'apiGroups': ['cert-manager.io'], 'resources': ['certificates'], 'verbs': ['list']}]
     items += [obj('Role', 'aiops-reader', namespace=target, api='rbac.authorization.k8s.io/v1', rules=rules),
               obj('RoleBinding', 'aiops-reader', namespace=target, api='rbac.authorization.k8s.io/v1',
                   subjects=[{'kind': 'ServiceAccount', 'name': 'aiops-reader', 'namespace': NS}],

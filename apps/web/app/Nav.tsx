@@ -1,25 +1,34 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { authMode } from "../lib/auth";
+import { authMode, getJson } from "../lib/auth";
 import { getLang, switchLang, t, type Lang } from "../lib/i18n";
 import { atLeast, useMe } from "../lib/useMe";
 
 type Item = { href: string; label: string; min?: string; local?: boolean };
 const groups: { label: string; items: Item[] }[] = [
   { label: "Monitor", items: [
-    { href: "/now", label: "Overview" }, { href: "/incidents", label: "Incidents" }, { href: "/logs", label: "Error logs" },
-    { href: "/clusters", label: "Pods & logs" }, { href: "/explorer", label: "Workloads" }, { href: "/posture", label: "Configuration check" }] },
-  { label: "Change", items: [
-    { href: "/approvals", label: "Approvals" }, { href: "/runbooks", label: "Runbooks" },
-    { href: "/gitops", label: "GitOps PR", min: "operator" }, { href: "/iac", label: "Create infrastructure" }] },
+    { href: "/now", label: "Overview" }, { href: "/services", label: "Services" }, { href: "/incidents", label: "Incidents" }, { href: "/logs", label: "Error logs" },
+    { href: "/changes", label: "Change timeline" }, { href: "/chat", label: "Ask AIOps", min: "operator" }] },
+  { label: "Prevent", items: [
+    { href: "/slo", label: "SLOs" }, { href: "/warnings", label: "Early warnings" }, { href: "/capacity", label: "Right-sizing" }, { href: "/posture", label: "Configuration check" }] },
+  { label: "Respond", items: [
+    { href: "/oncall", label: "On-call" }, { href: "/noise", label: "Alert noise" }, { href: "/approvals", label: "Approvals" }, { href: "/runbooks", label: "Runbooks" }] },
+  { label: "Build", items: [
+    { href: "/clusters", label: "Pods & logs" }, { href: "/explorer", label: "Workloads" }, { href: "/gitops", label: "GitOps PR", min: "operator" }, { href: "/iac", label: "Create infrastructure" }] },
   { label: "Review", items: [
     { href: "/reports", label: "Reports" }, { href: "/decisions", label: "Decisions" }, { href: "/finops", label: "Costs" }, { href: "/audit", label: "Audit", min: "approver" }] },
   { label: "Settings", items: [
-    { href: "/llm", label: "AI provider" }, { href: "/alerts", label: "Notifications", min: "admin" },
+    { href: "/learning", label: "Error detection" }, { href: "/llm", label: "AI provider" }, { href: "/alerts", label: "Alerts & channels", min: "admin" },
     { href: "/users", label: "Accounts", min: "admin", local: true }, { href: "/tools", label: "Secret scrubber" }] },
 ];
+
+function Version({ signedIn }: { signedIn: boolean }) {
+  const [version, setVersion] = useState("");
+  useEffect(() => { if (signedIn) getJson<{ version: string }>("/api/version").then(r => setVersion(r.version)).catch(() => undefined); }, [signedIn]);
+  return version ? <small className="ui-version">AIOps {version}</small> : null;
+}
 
 function LanguageSwitch() {
   const lang = getLang();
@@ -59,6 +68,7 @@ export default function Nav() {
           <div className="ops-nav-links">{group.items.filter(visible).map(({ href, label }) =>
             <Link key={href} href={href} prefetch={false} onClick={() => setMenuOpen(false)} aria-current={path === href ? "page" : undefined}>{t(label)}</Link>)}</div>
         </div>)}
+        <Version signedIn={!!s.me} />
       </nav>
     </header>
   </>;

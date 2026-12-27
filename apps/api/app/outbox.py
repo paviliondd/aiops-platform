@@ -15,7 +15,7 @@ from aiops_scrubber import scrub_text
 def clock():return datetime.now(timezone.utc)
 
 
-def entry(incident,channel,revision,event='detected'):
+def entry(incident,channel,revision,event='detected',key=''):
     metadata=json.loads(scrub_text(json.dumps({k:incident.get(k) for k in ('id','cluster_id','namespace','pod','severity','signals')})))
     # Rule titles are fixed text from this repository, so they are safe to show in a chat channel.
     titles=((incident.get('diagnosis') or {}).get('findings') or [{}])[0].get('title')
@@ -24,7 +24,7 @@ def entry(incident,channel,revision,event='detected'):
     suffix=''
     if event!='detected':
         # Each reopening or escalation is a separate delivery; retries of the same one stay idempotent.
-        metadata['event']=event;suffix=':'+event+':'+str(incident.get('reopened_count',0))
+        metadata['event']=event;suffix=':'+event+':'+str(incident.get('reopened_count',0))+(':'+key if key else '')
     return {'id':str(uuid.uuid5(uuid.NAMESPACE_URL,incident['id']+':'+channel+':'+revision+suffix)),
             'incident_id':incident['id'],'channel':channel,'revision':revision,'metadata':metadata}
 
@@ -83,10 +83,10 @@ def drain(store,notifier,audit,actor='notification-worker',at=None):
     if not notifier.enabled or not notifier.outbox_enabled:return
     at=at or clock();queue=store.outbox
     for expired in queue.expire(at):audit.record(actor,'notification.unknown',expired['incident_id'],{'channel':expired['channel'],'reason':'expired_delivery_lease'})
-    for _ in range(5):
+    for _ in range(20):
         row=queue.claim(at)
         if row is None:break
-        if row['revision']!=notifier.revision or row['channel'] not in {c['type'] for c in notifier.channels}:
+        if row['revision']!=notifier.revision or not (row['channel'].startswith('page:') or row['channel'] in {c['type'] for c in notifier.channels}):
             state='canceled';delay=0
         else:
             audit.record(actor,'notification.delivery_started',row['incident_id'],{'channel':row['channel'],'attempt':row['attempts']})

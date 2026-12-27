@@ -15,7 +15,7 @@ from aiops_actions import content_hash
 from aiops_scrubber import scrub_text
 from psycopg.types.json import Jsonb
 from . import db
-from .clusters import ClusterError
+from .clusters import EXTERNAL, ClusterError
 
 
 def now():return datetime.now(timezone.utc)
@@ -136,6 +136,7 @@ class RunbookService:
         service.audit.record(user.username,'runbook.'+b['operation'],b['document']['id'],{'approval_id':a.id,'revision':b['document']['revision']})
         return b['document']
     def suggestions(self,incident,user):
+        if incident['cluster_id']==EXTERNAL:return []  # nothing can be executed outside a registered cluster
         cfg=self.execution.registry.get(incident['cluster_id'],user)
         if not cfg.allows(incident['namespace']):raise ClusterError('namespace_forbidden',403)
         context,vector=signature(incident);result=[]

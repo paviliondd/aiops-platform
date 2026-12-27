@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     log_spike_threshold: int = Field(default=20, ge=1, le=100000)
     log_retention_days: int = Field(default=30, ge=1, le=365)
 
+    # Learned detection, inventory and measurements.
+    log_sources: str = "[]"          # Loki, Elasticsearch, Graylog, Splunk or CloudWatch; see logsources.py
+    inventory_seconds: int = Field(default=60, ge=15, le=3600)
+    warning_scan_seconds: int = Field(default=600, ge=60, le=86400)
+    watch_configmaps: bool = False   # needs permission to list ConfigMaps
+    telemetry_retention_days: int = Field(default=35, ge=2, le=400)
+    notify_resolved: bool = True
+
     # temporal: durable workflow. inline: the API executes, the collector verifies after 180 seconds.
     execution_backend: Literal["temporal", "inline"] = "temporal"
 

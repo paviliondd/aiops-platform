@@ -1,20 +1,47 @@
-# A tag such as v0.4.0 publishes the images that install.sh uses on remote clusters.
-name: Release images
+# Every push to main updates one open "release" pull request with the next version and its changelog.
+# Merging that pull request creates the tag and the GitHub release, then this workflow publishes the images
+# that install.sh uses on remote clusters. A tag pushed by hand, such as v0.5.0, publishes images as well.
+name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  version:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+
   images:
+    needs: version
+    # A tag created with the workflow token starts no other workflow, so both paths end in this job.
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || needs.version.outputs.created == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
       packages: write
+    env:
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || needs.version.outputs.tag }}
     strategy:
       matrix:
         include:
@@ -23,12 +50,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - name: The tag matches the version in the installer and the chart
         run: |
-          version=${GITHUB_REF_NAME#v}
+          version=${TAG#v}
           test "$(./install.sh --version)" = "$version"
-          grep -qx "appVersion: \"$version\"" deploy/helm/aiops/Chart.yaml
+          grep -q "^appVersion: \"$version\"" deploy/helm/aiops/Chart.yaml
       - name: Build for amd64 and arm64, then push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -38,4 +66,4 @@ jobs:
           docker run --rm --privileged tonistiigi/binfmt --install arm64
           docker buildx create --use
           docker buildx build --platform linux/amd64,linux/arm64 --provenance=true --sbom=true --push \
-            -t "$repo/aiops-${{ matrix.name }}:${GITHUB_REF_NAME#v}" -f "${{ matrix.dockerfile }}" "${{ matrix.context }}"
+            -t "$repo/aiops-${{ matrix.name }}:${TAG#v}" -f "${{ matrix.dockerfile }}" "${{ matrix.context }}"

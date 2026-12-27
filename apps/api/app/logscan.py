@@ -103,6 +103,19 @@ def bucket_of(at: datetime) -> datetime:
     return at.astimezone(timezone.utc).replace(minute=at.minute - at.minute % 5, second=0, microsecond=0)
 
 
+def add_line(groups, cluster_id, namespace, workload, container, pod, at, level, line, sample):
+    """Count one error line in its pattern. Text is scrubbed here, so nothing unscrubbed can reach a store."""
+    text = template(scrub_text(line))
+    pid = pattern_id(cluster_id, namespace, workload, container, text)
+    entry = groups.setdefault(pid, {"id": pid, "cluster_id": cluster_id, "namespace": namespace, "workload": workload, "container": container,
+                                    "severity": level, "template": text, "sample": "", "pod": pod, "total": 0,
+                                    "first_seen": at, "last_seen": at, "buckets": {}})
+    entry["total"] += 1
+    entry["last_seen"], entry["sample"] = at, scrub_text(sample)
+    if level == "fatal": entry["severity"] = "fatal"
+    entry["buckets"][bucket_of(at)] = entry["buckets"].get(bucket_of(at), 0) + 1
+
+
 class MemoryLogStore:
     def __init__(self):
         self.patterns, self.buckets, self.cursors, self.lock = {}, {}, {}, threading.RLock()
@@ -118,7 +131,7 @@ class MemoryLogStore:
             for e in entries:
                 row = self.patterns.get(e["id"])
                 if row is None:
-                    self.patterns[e["id"]] = {**{k: v for k, v in e.items() if k != "buckets"}, "muted": False, "analysis": None}
+                    self.patterns[e["id"]] = {**{k: v for k, v in e.items() if k != "buckets"}, "muted": False, "analysis": None, "known": None}
                     created.append(e["id"])
                 else:
                     row.update(total=row["total"] + e["total"], last_seen=max(row["last_seen"], e["last_seen"]), sample=e["sample"], pod=e["pod"])
@@ -165,6 +178,10 @@ class MemoryLogStore:
             self.patterns[key]["muted"] = value
             return True
 
+    def set_known(self, key, value):
+        with self.lock:
+            if key in self.patterns: self.patterns[key]["known"] = value
+
     def set_analysis(self, key, analysis):
         with self.lock:
             if key in self.patterns: self.patterns[key]["analysis"] = analysis
@@ -179,7 +196,7 @@ class MemoryLogStore:
 
 
 class PostgresLogStore:
-    COLUMNS = "id, cluster_id, namespace, workload, container, severity, template, sample, pod, total, first_seen, last_seen, muted, analysis"
+    COLUMNS = "id, cluster_id, namespace, workload, container, severity, template, sample, pod, total, first_seen, last_seen, muted, analysis, known"
 
     def __init__(self, url):
         self.url = url
@@ -248,6 +265,10 @@ class PostgresLogStore:
         with self.conn() as c:
             return c.execute("UPDATE error_patterns SET muted=%s WHERE id=%s RETURNING id", (value, key)).fetchone() is not None
 
+    def set_known(self, key, value):
+        with self.conn() as c:
+            c.execute("UPDATE error_patterns SET known=%s WHERE id=%s", (value, key))
+
     def set_analysis(self, key, analysis):
         with self.conn() as c:
             c.execute("UPDATE error_patterns SET analysis=%s::jsonb WHERE id=%s", (json.dumps(analysis), key))
@@ -293,16 +314,8 @@ class LogScanner:
         since = cursor or self.now() - timedelta(minutes=10)
         raw = reader.logs_since(namespace, meta["name"], container, since)
         groups, count = {}, 0
-        for at, level, line, sample in extract(raw, cursor):
-            text = template(scrub_text(line))
-            pid = pattern_id(reader.cfg.id, namespace, workload, container, text)
-            entry = groups.setdefault(pid, {"id": pid, "cluster_id": reader.cfg.id, "namespace": namespace, "workload": workload, "container": container,
-                                            "severity": level, "template": text, "sample": "", "pod": meta["name"], "total": 0,
-                                            "first_seen": at, "last_seen": at, "buckets": {}})
-            entry["total"] += 1
-            entry["last_seen"], entry["sample"] = at, scrub_text(sample)
-            if level == "fatal": entry["severity"] = "fatal"
-            entry["buckets"][bucket_of(at)] = entry["buckets"].get(bucket_of(at), 0) + 1
+        for item in extract(raw, cursor):
+            add_line(groups, reader.cfg.id, namespace, workload, container, meta["name"], *item)
             count += 1
         created = self.store.save(key, newest(raw), list(groups.values()))
         return count, len(created)

@@ -25,6 +25,8 @@ SOURCE_PATHS = (
     "scripts/verify_community_readonly.py", "scripts/run_community_browser_lab.py",
     "docs/README.md", "docs/INDEX.md", "docs/QUICKSTART.md",
     "docs/INSTALL.md", "docs/INSTALL-EN.md", "docs/AI-ANALYSIS.md", "docs/IAC-GENERATOR.md", "docs/OPERATIONS-RUNBOOK.md",
+    "docs/SERVICES-AND-LEARNING.md", "docs/RELIABILITY.md", "docs/ON-CALL.md", "docs/ALERT-SOURCES.md", "docs/LOG-SOURCES.md",
+    "docs/RELEASING.md", "docs/VERSUS-COMPARISON.md", "CHANGELOG.md",
     "docs/COMMUNITY-COMPATIBILITY.md", "docs/COMMUNITY-INVESTIGATION.md",
     "docs/COMMUNITY-OPERATIONS.md", "docs/COMMUNITY-HELM.md",
     "docs/CONNECT-NEW-K8S-CLUSTER.md",

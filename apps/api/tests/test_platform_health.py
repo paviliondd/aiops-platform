@@ -90,6 +90,7 @@ def test_overview_and_metrics_report_measurements(tmp_path):
     body = client.get("/api/overview", headers=bearer(make_token(["viewer"]))).json()
     assert body["incidents"]["critical"] == 1 and body["incidents"]["items"][0]["title"]["vi"] and body["approvals_pending"] is None
     assert body["workers"] == {"collector": "up", "log-scanner": "unknown", "auto-analyst": "unknown"} and body["llm_configured"] is False
+    assert body["services"]["degraded"] == 1 and body["oncall"] == [] and body["slos_at_risk"] == [] and body["warnings"] == {"high": 0, "medium": 0}
     assert client.get("/api/overview", headers=bearer(make_token(["viewer"], username="outsider"))).json()["incidents"]["active"] == 0
     metrics = client.get("/metrics").text
     assert 'aiops_incidents_active{severity="critical",status="open"} 1' in metrics and 'worker="collector"' in metrics
@@ -145,7 +146,7 @@ def test_migrations_apply_once_and_upgrade_an_existing_database(pg_only):
     with db.connect(TEST_DB_URL) as c:
         assert [r["version"] for r in c.execute("SELECT version FROM schema_migrations ORDER BY version")] == [m[0] for m in db.MIGRATIONS]
         assert db.migrate(c) == []
-        c.execute("DROP TABLE schema_migrations, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, local_users, collector_status")
+        c.execute("DROP TABLE schema_migrations, documents, cluster_changes, usage_samples, sli_samples, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, local_users, collector_status")
     db.reset_initialized_cache(); db.ensure_schema(TEST_DB_URL)
     with db.connect(TEST_DB_URL) as c:
         assert c.execute("SELECT count(*) AS n FROM incident_analyses").fetchone()["n"] == 0
@@ -177,8 +178,25 @@ def test_alertmanager_native_payload_groups_with_the_workload(incident_store, tm
     assert incident_store.get(row["id"])["observation"]["state"] == "observed"
     svc.collect(reader_with(tmp_path, pod("web-1", "u1")), "shop", "op")
     assert len(incident_store.list()) == 1 and "CrashLoopBackOff" in incident_store.get(row["id"])["signals"]
+    assert incident_store.get(row["id"])["evidence"]["alert"]["summary"] == "5xx above 5%"  # the scan keeps the alert
     assert send(alert("resolved"))["resolved"] == [row["id"]]
     assert incident_store.get(row["id"])["observation"]["state"] == "not_observed"
+
+
+def test_alert_on_an_open_incident_keeps_the_cluster_evidence(incident_store, tmp_path, monkeypatch):
+    monkeypatch.setenv("ALERTMANAGER_WEBHOOK_SECRET", "alert-secret-123456")
+    main.app.dependency_overrides[get_registry] = lambda: Registry(json.dumps([config(tmp_path).model_dump(mode="json")]))
+    main.app.dependency_overrides[get_incident_store] = lambda: incident_store
+    IncidentService(incident_store, AuditService(InMemoryAuditStore())).collect(reader_with(tmp_path, pod("web-1", "u1")), "shop", "op")
+    before = incident_store.list()[0]
+    body = {"version": "4", "groupKey": "g", "alerts": [alert()]}
+    TestClient(main.app).post("/api/integrations/alertmanager/webhook", headers={"Authorization": "Bearer alert-secret-123456"}, json=body)
+    row = incident_store.get(before["id"])
+    assert row["signals"] == ["CrashLoopBackOff", "PrometheusAlert"] and row["severity"] == "critical"
+    assert row["evidence"]["pod"] == before["evidence"]["pod"] and row["evidence"]["logs"] == before["evidence"]["logs"]
+    assert row["evidence"]["alert"]["summary"] == "5xx above 5%" and row["evidence_hash"] != before["evidence_hash"] and row["pod"] == before["pod"]
+    assert {f["rule"] for f in before["diagnosis"]["findings"]} <= {f["rule"] for f in row["diagnosis"]["findings"]}
+    assert len(incident_store.evidence_history(row["id"])) == 2
 
 
 def test_resource_usage_is_read_per_container_and_names_are_validated(tmp_path):

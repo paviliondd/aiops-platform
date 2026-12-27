@@ -9,6 +9,9 @@ LABEL = re.compile(r'^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
 PROTECTED = {'kube-system','kube-public','kube-node-lease'}
 
 
+# Service map, autoscaler limits, usage and certificate expiry. A cluster without one of these APIs still works.
+OPTIONAL_READS=(('','services'),('networking.k8s.io','ingresses'),('autoscaling','horizontalpodautoscalers'),('metrics.k8s.io','pods'),('cert-manager.io','certificates'))
+
 def render(cluster_id, namespace, server, environment, subjects, workload=None, identity_namespace=None):
     if not LABEL.fullmatch(cluster_id) or not LABEL.fullmatch(namespace) or namespace in PROTECTED:
         raise ValueError('Invalid cluster ID or protected namespace')
@@ -32,7 +35,8 @@ def render(cluster_id, namespace, server, environment, subjects, workload=None, 
              'roleRef':{'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':name}}])
     identity('aiops-reader',[
         {'apiGroups':[''],'resources':['pods','pods/log','events'],'verbs':['get','list','watch']},
-        {'apiGroups':['apps'],'resources':['deployments','statefulsets','daemonsets','replicasets'],'verbs':['get','list','watch']}])
+        {'apiGroups':['apps'],'resources':['deployments','statefulsets','daemonsets','replicasets'],'verbs':['get','list','watch']},
+        *({'apiGroups':[group],'resources':[resource],'verbs':['list']} for group,resource in OPTIONAL_READS)])
     if workload:
         identity('aiops-executor',[
             {'apiGroups':['apps'],'resources':['deployments'],'resourceNames':[workload],'verbs':['get','patch']},

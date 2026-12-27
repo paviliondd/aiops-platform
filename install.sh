@@ -7,7 +7,7 @@
 set -euo pipefail
 umask 077
 
-VERSION="0.4.0"
+VERSION="0.5.0" # x-release-please-version
 REPO="${AIOPS_REPO:-paviliondd/aiops-platform}"
 REF="${AIOPS_REF:-main}"
 HELM_VERSION="v3.19.0"
@@ -16,7 +16,7 @@ NS="aiops"
 CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0
 REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; PULL_SECRET="" ; PROM_URL=""
 YES=0 ; DRY=0 ; DELETE_DATA=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
-AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL=""
+AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; WATCH_CONFIGMAPS=0
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/aiops"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -71,7 +71,8 @@ Lệnh
   open           mở giao diện qua cổng trên máy này
   password       xem tài khoản quản trị ban đầu
   ai             kết nối nhà cung cấp AI
-  notify         gửi cảnh báo tới Telegram, Slack hoặc Teams
+  notify         gửi cảnh báo tới Telegram, Slack, Teams, email, PagerDuty…
+  webhook        lấy địa chỉ và token để Grafana, Sentry, CloudWatch… gửi cảnh báo vào
   fixes on|off   cho phép hoặc tắt việc thực thi thay đổi đã duyệt (mặc định: tắt)
   expose         mở giao diện qua Ingress
   doctor         tìm lỗi thường gặp và cách sửa
@@ -93,7 +94,9 @@ Tùy chọn
   --build | --no-build   luôn build từ mã nguồn, hoặc không bao giờ
   --port SỐ, --address IP   cho lệnh open (mặc định 127.0.0.1:8080)
   --provider, --model, --key-env, --url, --price-in, --price-out   cho lệnh ai
-  --channel telegram|slack|teams   cho lệnh notify
+  --channel TÊN          cho lệnh notify: telegram, email, slack, teams, lark, discord, viber, webhook, pagerduty, incidentio, servicenow, twilio
+  --log-sources TỆP      JSON khai báo Loki, Elasticsearch, Graylog, Splunk, CloudWatch (xem docs/LOG-SOURCES.md)
+  --watch-configmaps     ghi cả thay đổi ConfigMap vào dòng thời gian (cấp thêm quyền liệt kê ConfigMap)
   --lang vi|en   --yes   --dry-run
 U
   else cat <<'U'
@@ -109,7 +112,8 @@ Commands
   open           open the interface through a port on this machine
   password       show the first administrator account
   ai             connect an AI provider
-  notify         send alerts to Telegram, Slack or Teams
+  notify         send alerts to Telegram, Slack, Teams, email, PagerDuty…
+  webhook        show the address and token for Grafana, Sentry, CloudWatch… to push alerts in
   fixes on|off   allow or stop running approved changes (default: off)
   expose         publish the interface through an Ingress
   doctor         find common problems and how to fix them
@@ -131,7 +135,9 @@ Options
   --build | --no-build   always build from source, or never
   --port NUMBER, --address IP   for open (default 127.0.0.1:8080)
   --provider, --model, --key-env, --url, --price-in, --price-out   for ai
-  --channel telegram|slack|teams   for notify
+  --channel NAME         for notify: telegram, email, slack, teams, lark, discord, viber, webhook, pagerduty, incidentio, servicenow, twilio
+  --log-sources FILE     JSON list of Loki, Elasticsearch, Graylog, Splunk or CloudWatch sources (see docs/LOG-SOURCES.md)
+  --watch-configmaps     also record ConfigMap changes in the timeline (grants permission to list ConfigMaps)
   --lang vi|en   --yes   --dry-run
 U
   fi
@@ -333,7 +339,7 @@ random() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "$1" 
 ensure_secret() { # created once; an existing one is never touched, or the database would lock itself out
   k get namespace "$NS" >/dev/null 2>&1 || k create namespace "$NS" >/dev/null
   kn get secret aiops-secrets >/dev/null 2>&1 && return
-  if kn get pvc 2>/dev/null | grep aiops >/dev/null-postgres; then die "Namespace $NS còn database cũ nhưng mất Secret aiops-secrets. Hãy khôi phục Secret, hoặc chạy uninstall --delete-data để bắt đầu lại." "Namespace $NS still has an old database but the aiops-secrets Secret is gone. Restore the Secret, or run uninstall --delete-data to start over."; fi
+  if kn get pvc 2>/dev/null | grep aiops-postgres >/dev/null; then die "Namespace $NS còn database cũ nhưng mất Secret aiops-secrets. Hãy khôi phục Secret, hoặc chạy uninstall --delete-data để bắt đầu lại." "Namespace $NS still has an old database but the aiops-secrets Secret is gone. Restore the Secret, or run uninstall --delete-data to start over."; fi
   local db; db=$(random 40)
   kn create -f - >/dev/null <<S
 {"apiVersion":"v1","kind":"Secret","metadata":{"name":"aiops-secrets","labels":{"app.kubernetes.io/part-of":"aiops"}},"type":"Opaque","stringData":{
@@ -416,6 +422,7 @@ cmd_install() {
     row "Môi trường" "Environment" "$ENVIRONMENT"; row "Quyền trên cụm" "Cluster access" "$(m 'chỉ đọc, không đọc Secret' 'read only, no access to Secrets')"
   fi
   [ "$DRY" = 1 ] || confirm "Tiếp tục?" "Continue?" || exit 0
+  [ -z "$LOG_SOURCES" ] || [ -r "$LOG_SOURCES" ] || die "Không đọc được tệp $LOG_SOURCES." "Cannot read the file $LOG_SOURCES."
   find_source
   if [ "$DRY" = 1 ]; then IMG_API=aiops-api:dry; IMG_WEB=aiops-web:dry; k get namespace "$NS" >/dev/null 2>&1 || { ok "Đủ điều kiện để cài. Chưa thay đổi gì." "Ready to install. Nothing was changed."; return; }
   else prepare_images; ensure_secret; fi
@@ -435,6 +442,8 @@ cmd_install() {
     [ -n "$PROM_URL" ] && printf ',"prometheus":{"url":%s}' "$(json "$PROM_URL")"
     [ -n "$NODE_PORT" ] && printf ',"service":{"type":"NodePort","nodePort":%s}' "$NODE_PORT"
     [ -n "$HOST" ] && ingress_values
+    [ -n "$LOG_SOURCES" ] && { printf ',"logSources":'; cat "$LOG_SOURCES"; }
+    [ "$WATCH_CONFIGMAPS" = 1 ] && printf ',"collector":{"watchConfigMaps":true}'
     printf '}'; } > "$TMP/values.json"
   apply_chart "$TMP/values.json"
   [ "$DRY" = 1 ] && return
@@ -532,20 +541,55 @@ cmd_ai() {
   ok "Đã kết nối $AI_MODEL. Sự cố mới sẽ được AI tự phân tích; log được che bí mật trước khi gửi." "Connected to $AI_MODEL. New incidents are analysed automatically; secrets are removed from logs before sending."
 }
 
-cmd_notify() {
-  installed
-  if [ -z "$CHANNEL" ]; then title "Kênh cảnh báo" "Alert channel"; say "  1) Telegram   2) Slack   3) Microsoft Teams" "  1) Telegram   2) Slack   3) Microsoft Teams"; local c; ask c "Số" "Number" 1; case "$c" in 1) CHANNEL=telegram ;; 2) CHANNEL=slack ;; 3) CHANNEL=teams ;; esac; fi
-  case "$CHANNEL" in
-    telegram) [ -n "${TELEGRAM_BOT_TOKEN:-}" ] || secret TELEGRAM_BOT_TOKEN "Bot token từ @BotFather (không hiện khi gõ)" "Bot token from @BotFather (hidden while typing)"
-      [ -n "${TELEGRAM_CHAT_ID:-}" ] || ask TELEGRAM_CHAT_ID "Chat ID" "Chat ID" ""; [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] || die "Cần token và chat ID." "A token and a chat ID are needed."
-      set_integration TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN"; set_integration TELEGRAM_CHAT_ID "$TELEGRAM_CHAT_ID" ;;
-    slack) [ -n "${SLACK_WEBHOOK_URL:-}" ] || secret SLACK_WEBHOOK_URL "Slack webhook URL (không hiện khi gõ)" "Slack webhook URL (hidden while typing)"; set_integration SLACK_WEBHOOK_URL "$SLACK_WEBHOOK_URL" ;;
-    teams) [ -n "${TEAMS_WEBHOOK_URL:-}" ] || secret TEAMS_WEBHOOK_URL "Teams webhook URL (không hiện khi gõ)" "Teams webhook URL (hidden while typing)"; set_integration TEAMS_WEBHOOK_URL "$TEAMS_WEBHOOK_URL" ;;
-    *) die "Kênh phải là telegram, slack hoặc teams." "The channel must be telegram, slack or teams." ;;
+channel_needs() { # the settings a channel cannot work without; the names match the API
+  case "$1" in
+    telegram) echo "TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID" ;;
+    email) echo "SMTP_HOST SMTP_FROM ALERT_EMAIL_TO SMTP_USERNAME SMTP_PASSWORD" ;;
+    slack) echo SLACK_WEBHOOK_URL ;; teams) echo TEAMS_WEBHOOK_URL ;; lark) echo LARK_WEBHOOK_URL ;; discord) echo DISCORD_WEBHOOK_URL ;; webhook) echo ALERT_WEBHOOK_URL ;;
+    viber) echo "VIBER_AUTH_TOKEN VIBER_RECEIVER_ID" ;;
+    pagerduty) echo PAGERDUTY_ROUTING_KEY ;; incidentio) echo "INCIDENTIO_ALERT_URL INCIDENTIO_ALERT_TOKEN" ;;
+    servicenow) echo "SERVICENOW_URL SERVICENOW_USERNAME SERVICENOW_PASSWORD" ;;
+    twilio) echo "TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER" ;;
+    *) return 1 ;;
   esac
-  printf '{"notifications":{"channels":[{"type":%s}]}}' "$(json "$CHANNEL")" > "$TMP/values.json"
-  apply_chart "$TMP/values.json"; restart; ok "Cảnh báo sẽ gửi tới $CHANNEL." "Alerts will go to $CHANNEL."
 }
+
+cmd_notify() {
+  installed; local all="telegram email slack teams lark discord viber webhook pagerduty incidentio servicenow twilio" name value c=1 types current
+  if [ -z "$CHANNEL" ]; then title "Kênh cảnh báo" "Alert channel"
+    for name in $all; do printf '  %2d) %s\n' "$c" "$name"; c=$((c + 1)); done
+    ask c "Số" "Number" 1; case "$c" in *[!0-9]*|"") c=0 ;; esac; CHANNEL=$(printf '%s' "$all" | cut -d' ' -f"$c" 2>/dev/null || true); fi
+  channel_needs "$CHANNEL" >/dev/null || die "Kênh phải là một trong: $all" "The channel must be one of: $all"
+  for name in $(channel_needs "$CHANNEL"); do
+    value=${!name:-}
+    [ -n "$value" ] || case "$name" in
+      *_CHAT_ID|SMTP_HOST|SMTP_FROM|SMTP_USERNAME|ALERT_EMAIL_TO|VIBER_RECEIVER_ID|SERVICENOW_URL|SERVICENOW_USERNAME|TWILIO_FROM_NUMBER) ask value "$name" "$name" "" ;;
+      *) secret value "$name (không hiện khi gõ)" "$name (hidden while typing)" ;;
+    esac
+    [ -n "$value" ] || die "Cần $name." "$name is needed."
+    set_integration "$name" "$value"; value=""
+  done
+  # Keep the channels that are already on.
+  find_helm; h get values "$RELEASE" -a -o json > "$TMP/v" 2>/dev/null || true
+  current=$(grep -o '"notifications":{"channels":\[[^]]*\]' "$TMP/v" | grep -o '"type":"[a-z]*"' | cut -d'"' -f4 || true); types=""
+  for name in $current $CHANNEL; do case ",$types," in *",$name,"*) ;; *) types="$types${types:+,}$name" ;; esac; done
+  printf '{"notifications":{"channels":[%s]}}' "$(printf '%s' "$types" | tr ',' '\n' | sed 's/.*/{"type":"&"}/' | paste -sd, -)" > "$TMP/values.json"
+  apply_chart "$TMP/values.json"; restart; ok "Cảnh báo sẽ gửi tới: $types. Gửi thử trong trang Cảnh báo & kênh." "Alerts will go to: $types. Send a test from the Alerts & channels page."
+}
+
+cmd_webhook() { # let other systems push alerts in
+  installed; local token; token=$(kn get secret aiops-integrations -o jsonpath='{.data.ALERT_INTAKE_TOKEN}' 2>/dev/null | base64 -d 2>/dev/null || true)
+  if [ -z "$token" ]; then token=$(random 40); set_integration ALERT_INTAKE_TOKEN "$token"
+    kn get secret aiops-integrations -o jsonpath='{.data.ALERTMANAGER_WEBHOOK_SECRET}' | grep . >/dev/null || set_integration ALERTMANAGER_WEBHOOK_SECRET "$token"
+    restart; fi
+  local base; base=$(public_url)
+  title "Nhận cảnh báo từ hệ thống khác" "Receive alerts from other systems"
+  for name in grafana sentry cloudwatch fluentbit webhook; do row "$name" "$name" "$base/api/integrations/webhook/$name"; done
+  row "Alertmanager" "Alertmanager" "$base/api/integrations/alertmanager/webhook"
+  row "Token" "Token" "$token"
+  say "Gửi token trong header Authorization: Bearer. Giữ kín như mật khẩu." "Send the token in the Authorization: Bearer header. Keep it like a password."
+}
+public_url() { find_helm; h get values "$RELEASE" -a -o json 2>/dev/null | sed -n 's/.*"publicUrl":"\(https*:[^"]*\)".*/\1/p' | grep . || echo "http://aiops-web.$NS.svc:3000"; }
 
 cmd_fixes() {
   installed
@@ -568,7 +612,7 @@ cmd_backup() {
 cmd_doctor() {
   show_cluster; title "Kiểm tra" "Checks"
   [ "$METRICS" = 1 ] && ok "metrics-server hoạt động" "metrics-server works" || warn "Không có metrics-server: thiếu số liệu CPU và RAM. Cài: https://github.com/kubernetes-sigs/metrics-server" "No metrics-server, so CPU and memory figures are missing. Install: https://github.com/kubernetes-sigs/metrics-server"
-  [ -n "$PROM_URL" ] && ok "Có Prometheus: $PROM_URL" "Prometheus found: $PROM_URL" || warn "Không thấy Prometheus: SLO và xu hướng tài nguyên sẽ trống. Có thể chỉ định bằng install --prometheus URL" "No Prometheus found, so SLO and resource trends stay empty. You can point to one with install --prometheus URL"
+  [ -n "$PROM_URL" ] && ok "Có Prometheus: $PROM_URL" "Prometheus found: $PROM_URL" || warn "Không thấy Prometheus: chưa có SLO theo request, dự báo ổ đĩa đầy và phát hiện API cũ. Có thể chỉ định bằng install --prometheus URL" "No Prometheus found, so there are no request-based SLOs, volume forecasts or old-API warnings. You can point to one with install --prometheus URL"
   [ -n "$DEFAULT_SC" ] && ok "StorageClass mặc định: $DEFAULT_SC" "Default StorageClass: $DEFAULT_SC" || warn "Không có StorageClass mặc định (hiện có: ${ALL_SC:-không})" "No default StorageClass (available: ${ALL_SC:-none})"
   if k get ds -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null | grep -E 'calico|cilium|weave|antrea|kube-router|canal|azure-npm|aws-node|anetd|kindnet' >/dev/null; then ok "Mạng của cụm áp dụng NetworkPolicy" "The cluster network enforces NetworkPolicy"; else warn "Không chắc mạng của cụm có áp dụng NetworkPolicy. Database vẫn có mật khẩu." "The cluster network may not enforce NetworkPolicy. The database still needs a password."; fi
   if [ -n "$INSTALLED" ]; then cmd_status; title "Lỗi gần đây trong log của AIOps" "Recent errors in AIOps logs"
@@ -611,14 +655,14 @@ COMMAND=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 cần một giá trị." "$1 needs a value."; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--lang) need "$@" ;;
+    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--log-sources|--lang) need "$@" ;;
   esac
   case "$1" in
     --context) CONTEXT=$2; shift ;; -n|--namespace) NS=$2; shift ;; --watch) NAMESPACES=$2; shift ;; --env) ENVIRONMENT=$2; shift ;; --name) CLUSTER_NAME=$2; shift ;; --id) CLUSTER_ID=$2; shift ;;
     --storage-class) STORAGE_CLASS=$2; shift ;; --ephemeral) EPHEMERAL=1 ;; --host) HOST=$2; shift ;; --tls-secret) TLS_SECRET=$2; shift ;; --ingress-class) INGRESS_CLASS=$2; shift ;; --node-port) NODE_PORT=$2; shift ;;
     --prometheus) PROM_URL=$2; shift ;; --registry) REGISTRY=${2%/}; shift ;; --push) PUSH=1 ;; --tag) TAG=$2; shift ;; --pull-secret) PULL_SECRET=$2; shift ;; --build) BUILD=yes ;; --no-build) BUILD=no ;;
     --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
-    --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --lang) L=$2; shift ;;
+    --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;;
     -y|--yes) YES=1 ;; --dry-run) DRY=1 ;; --delete-data) DELETE_DATA=1 ;; -h|--help|help) COMMAND=help ;; --version) echo "$VERSION"; exit 0 ;;
     on|off) FIXES=$1 ;;
     -*) die "Không có tùy chọn $1. Xem: ./install.sh help" "Unknown option $1. See: ./install.sh help" ;;
@@ -636,6 +680,6 @@ case "${COMMAND:-menu}" in
   menu) if tty; then menu; else usage; fi ;;
   install|upgrade) cmd_install ;;
   detect) choose_context; detect; show_cluster ;;
-  status|open|password|ai|notify|fixes|expose|doctor|backup|uninstall) choose_context; detect; "cmd_$COMMAND" ;;
+  status|open|password|ai|notify|webhook|fixes|expose|doctor|backup|uninstall) choose_context; detect; "cmd_$COMMAND" ;;
   *) die "Không có lệnh $COMMAND. Xem: ./install.sh help" "Unknown command $COMMAND. See: ./install.sh help" ;;
 esac

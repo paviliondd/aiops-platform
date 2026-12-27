@@ -48,7 +48,7 @@ Muốn xem trước mà không thay đổi gì:
     ./install.sh ai
     ```
 
-4. Gửi cảnh báo tới Telegram, Slack hoặc Teams.
+4. Gửi cảnh báo tới Telegram, Slack, Teams, PagerDuty… Xem [trực sự cố và kênh cảnh báo](ON-CALL.md).
 
     ```bash
     ./install.sh notify

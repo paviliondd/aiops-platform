@@ -1,6 +1,13 @@
 {{- $wild := eq (include "aiops.wildcard" .) "true" }}
 {{- $read := list (dict "apiGroups" (list "") "resources" (list "pods" "pods/log" "events") "verbs" (list "get" "list"))
-  (dict "apiGroups" (list "apps") "resources" (list "deployments" "statefulsets" "daemonsets" "replicasets") "verbs" (list "get" "list")) }}
+  (dict "apiGroups" (list "apps") "resources" (list "deployments" "statefulsets" "daemonsets" "replicasets") "verbs" (list "get" "list"))
+  (dict "apiGroups" (list "") "resources" (list "services") "verbs" (list "list"))
+  (dict "apiGroups" (list "networking.k8s.io") "resources" (list "ingresses") "verbs" (list "list"))
+  (dict "apiGroups" (list "autoscaling") "resources" (list "horizontalpodautoscalers") "verbs" (list "list"))
+  (dict "apiGroups" (list "metrics.k8s.io") "resources" (list "pods") "verbs" (list "list"))
+  (dict "apiGroups" (list "cert-manager.io") "resources" (list "certificates") "verbs" (list "list")) }}
+{{- /* Kubernetes has no permission for "names only", so listing ConfigMaps is a separate choice. */}}
+{{- if .Values.collector.watchConfigMaps }}{{ $read = append $read (dict "apiGroups" (list "") "resources" (list "configmaps") "verbs" (list "list")) }}{{ end }}
 {{- $write := list (dict "apiGroups" (list "apps") "resources" (list "deployments" "statefulsets" "daemonsets") "verbs" (list "get" "patch")) }}
 {{- $roles := list (dict "name" "aiops-reader" "rules" $read "accounts" (ternary (list "aiops-reader" "aiops-executor") (list "aiops-reader") .Values.executor.enabled)) }}
 {{- if .Values.executor.enabled }}{{ $roles = append $roles (dict "name" "aiops-executor" "rules" $write "accounts" (list "aiops-executor")) }}{{ end }}

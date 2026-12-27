@@ -4,7 +4,7 @@ import { getJson, postJson } from "../../lib/auth";
 import { duration, getLang, t, when } from "../../lib/i18n";
 import { incidentHref } from "../../lib/scope-link";
 import { atLeast, type Me } from "../../lib/useMe";
-import { Ago, ErrorNote, Severity, Status, usePolling } from "../shared";
+import { Ago, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
 import { AiPlan, AskAi, Checks, RuleDiagnosis, type Diagnosis, type Plan } from "./Analysis";
 import IncidentChange from "./IncidentChange";
 
@@ -37,6 +37,13 @@ function EvidenceView({ evidence }: { evidence: unknown }) {
       <pre className="ops-code">{text || t("Empty")}</pre></div>)}
     {rest.map(([k, v]) => <details key={k}><summary>{t(`source:${k}`)}</summary><pre className="ops-code">{JSON.stringify(v, null, 2)}</pre></details>)}
   </>;
+}
+
+function Suspects({ id }: { id: string }) {
+  const { data } = useLoad<{ items: Change[] }>(`/api/incidents/${id}/suspects`, 120);
+  if (!data?.items.length) return null;
+  return <div><h3>{t("Changed shortly before")}</h3><ul className="ui-changes">{data.items.map(c => <ChangeRow key={c.id} change={c}
+    lead={c.minutes_before === undefined ? undefined : c.minutes_before > 0 ? t("{n} min before", { n: c.minutes_before }) : t("at the same time")} />)}</ul></div>;
 }
 
 export default function Detail({ id, me, onChanged, onBack }: { id: string; me: Me; onChanged: () => void; onBack: () => void }) {
@@ -103,6 +110,7 @@ export default function Detail({ id, me, onChanged, onBack }: { id: string; me: 
       {analyzing && <p className="ops-callout" role="status">{t("AI is reading the evidence. This usually takes under a minute.")}</p>}
       {!analyzing && row.analysis_status === "failed" && <p className="ops-callout">{t("The last AI analysis failed.")} {row.analysis_error && t(`error:${row.analysis_error}`)}</p>}
       {row.plan && <AiPlan plan={row.plan} evidence={row.evidence} />}
+      <Suspects id={row.id} />
       <RuleDiagnosis diagnosis={row.diagnosis} secondary={!!row.plan} />
       <Checks diagnosis={row.diagnosis} />
       {operator && !resolved && <IncidentChange key={row.id + row.analysis_status} incident={row} />}

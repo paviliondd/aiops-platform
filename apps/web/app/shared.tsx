@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getJson } from "../lib/auth";
 import { ago, t, when } from "../lib/i18n";
 
@@ -24,6 +24,64 @@ export function usePolling(run: () => void, seconds: number, key: string) {
     const timer = setInterval(() => { if (document.visibilityState === "visible") latest.current(); }, seconds * 1000);
     return () => clearInterval(timer);
   }, [seconds, key]);
+}
+
+/** Reads a path now and every `seconds`. An empty path reads nothing. */
+export function useLoad<T>(path: string, seconds = 60) {
+  const [state, setState] = useState<{ path: string; data: T | null; error: string }>({ path, data: null, error: "" });
+  const current = useRef(path);
+  current.current = path;
+  const reload = useCallback(async () => {
+    const asked = current.current;
+    if (!asked) return;
+    try {
+      const data = await getJson<T>(asked);
+      if (current.current === asked) setState({ path: asked, data, error: "" });
+    } catch (e) {
+      // Keep the last data for the same question; never show another question's data.
+      if (current.current === asked) setState(s => ({ path: asked, data: s.path === asked ? s.data : null, error: e instanceof Error ? e.message : String(e) }));
+    }
+  }, []);
+  usePolling(() => { void reload(); }, seconds, path);
+  return { data: state.path === path ? state.data : null, error: state.path === path ? state.error : "", reload };
+}
+
+/** One action at a time, with its error text. */
+export function useRun() {
+  const [busy, setBusy] = useState(""), [error, setError] = useState("");
+  const run = async (name: string, task: () => Promise<unknown>) => {
+    setBusy(name); setError("");
+    let done = true;
+    try { await task(); } catch (e) { done = false; setError(e instanceof Error ? e.message : String(e)); }
+    setBusy("");
+    return done;
+  };
+  return { busy, error, run };
+}
+
+const STATE_ICON: Record<string, string> = { degraded: "▲", critical: "▲", burning: "▲", exhausted: "▲", risk: "▲", warning: "●", oversized: "●", unset: "●", normal: "✓", healthy: "✓", fits: "✓", unknown: "?", collecting: "…" };
+export function State({ value }: { value: string }) {
+  return <span className={`ui-state ui-state-${value}`}><span aria-hidden="true">{STATE_ICON[value] ?? "●"}</span> {t(`state:${value}`)}</span>;
+}
+
+export type Change = { id: string; at: string; cluster_id: string; namespace: string; workload: string; change: string; by: string | null; automatic?: boolean; minutes_before?: number;
+  details: { field: string; container: string | null; before: unknown; after: unknown }[] };
+
+function short(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "object") return Object.entries(value).map(([k, v]) => `${k} ${v && typeof v === "object" ? Object.entries(v).map(([a, b]) => `${a}=${b}`).join(" ") : v}`).join(", ") || "—";
+  return String(value);
+}
+/** Images usually differ only in the tag, so the shared part is dropped. */
+export function changeText(c: Change): string {
+  const d = c.details[0];
+  if (!d) return t(`change:${c.change}`);
+  const [before, after] = [short(d.before), short(d.after)], cut = d.field === "image" && before.split(":")[0] === after.split(":")[0] ? before.lastIndexOf(":") : -1;
+  return `${t(`change:${c.change}`)}: ${before} → ${cut > 0 ? after.slice(after.lastIndexOf(":")) : after}`;
+}
+export function ChangeRow({ change: c, lead }: { change: Change; lead?: string }) {
+  return <li className="ui-change"><small>{lead ?? <Ago at={c.at} />}</small><div><b>{c.workload.split("/")[1]}</b> <small>{c.workload.split("/")[0]} · {c.namespace}</small>
+    <p>{changeText(c)}{c.by && <small> · {c.by}</small>}{c.automatic && <small> · {t("by the autoscaler")}</small>}</p></div></li>;
 }
 
 export function Severity({ value }: { value: string }) {
@@ -67,14 +125,14 @@ export function Trend({ series, hours = 24 }: { series: { at: string; count: num
   </div>;
 }
 
-export function ScopeFilter({ clusters, cluster, namespace, onChange, disabled, required }: {
-  clusters: Cluster[]; cluster: string; namespace: string; disabled?: boolean; required?: boolean; onChange: (cluster: string, namespace: string) => void;
+export function ScopeFilter({ clusters, cluster, namespace, onChange, disabled, required, external }: {
+  clusters: Cluster[]; cluster: string; namespace: string; disabled?: boolean; required?: boolean; external?: boolean; onChange: (cluster: string, namespace: string) => void;
 }) {
   const names = [...new Set(clusters.filter(c => !cluster || c.id === cluster).flatMap(c => c.namespaces))].sort();
   return <>
-    {(clusters.length > 1 || required) && <label>{t("Cluster")}<select value={cluster} disabled={disabled} onChange={e => onChange(e.target.value, "")}>
+    {(clusters.length > 1 || required || external) && <label>{t("Cluster")}<select value={cluster} disabled={disabled} onChange={e => onChange(e.target.value, "")}>
       <option value="">{required ? t("Select a cluster") : t("All clusters")}</option>
-      {clusters.map(c => <option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}</select></label>}
+      {clusters.map(c => <option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}{external && <option value="external">{t("Other systems")}</option>}</select></label>}
     <label>{t("Namespace")}<select value={namespace} disabled={disabled} onChange={e => onChange(cluster, e.target.value)}>
       <option value="">{required ? t("Select a namespace") : t("All namespaces")}</option>
       {names.map(ns => <option key={ns}>{ns}</option>)}</select></label>

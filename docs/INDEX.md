@@ -11,12 +11,22 @@
 ## Kết nối dữ liệu
 
 - [Kubernetes, RBAC và token ngắn hạn](CONNECT-NEW-K8S-CLUSTER.md)
+- [Nhận cảnh báo từ Grafana, Sentry, CloudWatch…](ALERT-SOURCES.md)
+- [Đọc log từ Loki, Elasticsearch, Splunk…](LOG-SOURCES.md)
 - [AWS Billing View, STS và Cost Explorer](CONNECT-AWS-FINOPS.md)
 
 ## Sử dụng và vận hành
 
 - [AI phân tích log và đề xuất xử lý](AI-ANALYSIS.md)
+- [Dịch vụ, thay đổi, phát hiện lỗi và hỏi đáp](SERVICES-AND-LEARNING.md)
+- [SLO, cảnh báo sớm và tối ưu tài nguyên](RELIABILITY.md)
+- [Trực sự cố, kênh cảnh báo và giảm nhiễu](ON-CALL.md)
 - [Tạo Terraform từ mô tả](IAC-GENERATOR.md)
 - [Runbook vận hành](OPERATIONS-RUNBOOK.md)
 - [Điều tra sự cố, quyền và FinOps CSV](COMMUNITY-INVESTIGATION.md)
 - [Vận hành và khắc phục lỗi](COMMUNITY-OPERATIONS.md)
+
+## Dự án
+
+- [Đánh phiên bản và phát hành](RELEASING.md)
+- [So sánh với Versus Incident](VERSUS-COMPARISON.md)

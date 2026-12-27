@@ -15,22 +15,24 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import posture, rca_cases
+from . import foresight, oncall, posture, rca_cases
 from .approvals import ApprovalService
 from .audit import AuditService
 from .auth import User, require_role
 from .clusters import visible_scopes
 from .collector_status import view as heartbeat_view, worker_state
 from .config import settings
-from .deps import get_approval_service, get_audit_service, get_llm_gateway, get_log_store, get_status_store
+from .deps import get_approval_service, get_audit_service, get_documents, get_llm_gateway, get_log_store, get_status_store
 from .iac_catalog import SLUG, catalog
 from .incident_history import IncidentQuery
 from .incidents import POD_SIGNALS, signals
+from .inventory import snapshots
 from .knowledge import diagnose
 from .llm import LLMGateway
 from .logscan import pattern_view
 from .routes_clusters import checked, get_incident_store, get_registry, reader_for
 from .routes_iac_cloud import _inspect_candidate
+from .services import ORDER, heatmap
 
 router = APIRouter(tags=["ops"])
 
@@ -63,6 +65,10 @@ def generate_cluster_rbac_manifest(
             "resources": ["deployments", "replicasets", "statefulsets", "daemonsets"],
             "verbs": ["get", "patch"] if body.mode == "execute" else ["get", "list", "watch"],
         },
+        # Optional reads for the service map, usage and certificate expiry. A cluster without one of these APIs still works.
+        *({"apiGroups": [group], "resources": [resource], "verbs": ["list"]} for group, resource in (
+            ("", "services"), ("networking.k8s.io", "ingresses"), ("autoscaling", "horizontalpodautoscalers"),
+            ("metrics.k8s.io", "pods"), ("cert-manager.io", "certificates"))),
     ]
     forbidden_resources = ["secrets", "namespaces", "persistentvolumes", "clusterroles", "clusterrolebindings"]
     manifests = [
@@ -251,15 +257,23 @@ def cluster_posture(cluster_id: str, namespace: str, user: User = Depends(requir
 @router.get("/api/overview")
 def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_registry), incidents=Depends(get_incident_store),
              approvals: ApprovalService = Depends(get_approval_service), logs=Depends(get_log_store), status_store=Depends(get_status_store),
-             gateway: LLMGateway = Depends(get_llm_gateway)) -> dict:
+             gateway: LLMGateway = Depends(get_llm_gateway), documents=Depends(get_documents)) -> dict:
     """One call for the home page: what needs attention now."""
     scopes = visible_scopes(registry, user)
     active = incidents.search(scopes, IncidentQuery(status="active", limit=100))
     rows = sorted(active["items"], key=lambda r: (r["severity"] != "critical", r["status"] != "open", r["first_seen"]))
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     patterns, pattern_total = logs.search(scopes, since=since, limit=5)
-    beats = status_store.all()
+    beats, now = status_store.all(), datetime.now(timezone.utc)
+    states = [s["state"] for s in heatmap(snapshots(documents, scopes), active["items"], logs, documents, scopes, now)]
+    at_risk = [{"id": key, "name": d["spec"]["name"], "state": d["status"]["state"], "budget_used": d["status"]["budget_used"]} for key, d in documents.list("slo")
+               if d["spec"]["namespace"] in scopes.get(d["spec"]["cluster_id"], ()) and (d.get("status") or {}).get("state") in ("burning", "exhausted")]
+    levels = [i["level"] for key, d in documents.list(foresight.KIND) if key in scopes
+              for i in d["items"] if not i["namespace"] or i["namespace"] in scopes[key]]
     return {
+        "services": {state: states.count(state) for state in ORDER},
+        "oncall": sorted({oncall.on_duty(s, now)["username"] for s in oncall.load_schedules(documents).values()}),
+        "slos_at_risk": at_risk[:10], "warnings": {"high": levels.count("high"), "medium": levels.count("medium")},
         "clusters": [c.public() for c in registry.clusters.values() if c.visible_to(user)],
         "incidents": {"active": active["total"], "critical": sum(r["severity"] == "critical" for r in rows), "unacknowledged": sum(r["status"] == "open" for r in rows),
                       "items": [{k: r[k] for k in ("id", "cluster_id", "namespace", "pod", "workload", "signals", "severity", "status", "assignee",

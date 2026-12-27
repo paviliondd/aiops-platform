@@ -22,6 +22,12 @@ data:
   LOG_SPIKE_THRESHOLD: {{ .Values.collector.logSpikeThreshold | quote }}
   LOG_RETENTION_DAYS: {{ .Values.collector.logRetentionDays | quote }}
   AUTO_RESOLVE_MINUTES: {{ .Values.collector.autoResolveMinutes | quote }}
+  LOG_SOURCES: {{ .Values.logSources | toJson | quote }}
+  WATCH_CONFIGMAPS: {{ .Values.collector.watchConfigMaps | quote }}
+  INVENTORY_SECONDS: {{ .Values.collector.inventorySeconds | quote }}
+  WARNING_SCAN_SECONDS: {{ .Values.collector.warningScanSeconds | quote }}
+  TELEMETRY_RETENTION_DAYS: {{ .Values.collector.telemetryRetentionDays | quote }}
+  NOTIFY_RESOLVED: {{ .Values.notifications.sendResolved | quote }}
   ESCALATE_MINUTES: {{ .Values.collector.escalateMinutes | quote }}
 ---
 apiVersion: v1

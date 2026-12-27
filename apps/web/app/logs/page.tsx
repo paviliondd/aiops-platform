@@ -5,7 +5,7 @@ import { getLang, t, when } from "../../lib/i18n";
 import { atLeast, type Me } from "../../lib/useMe";
 import Gate from "../Gate";
 import { AiPlan, RuleDiagnosis, type Diagnosis, type Plan } from "../incidents/Analysis";
-import { Ago, Empty, ErrorNote, ScopeFilter, Severity, Trend, useClusters, usePolling } from "../shared";
+import { Ago, Empty, ErrorNote, ScopeFilter, Severity, Trend, useClusters, useLoad, usePolling, useRun } from "../shared";
 
 type Analysis = { at: string; diagnosis: Diagnosis; plan: Plan | null; model: string | null; error: string | null };
 type Pattern = { id: string; cluster_id: string; namespace: string; workload: string; container: string; pod: string; severity: string; template: string; sample: string;
@@ -13,20 +13,34 @@ type Pattern = { id: string; cluster_id: string; namespace: string; workload: st
 type Page = { items: Pattern[]; total: number; hours: number; next_offset: number | null; retention_days: number; collection_enabled: boolean };
 const RANGES = [[1, "Last hour"], [24, "Last 24 hours"], [168, "Last 7 days"], [720, "Last 30 days"]] as const;
 
+type Baseline = { status: "known" | "learning"; decided_by_person: boolean; buckets: number; overall: { mean: number } | null; hour: { mean: number } | null };
+const usual = (value: number) => value < 0.1 ? t("almost none") : value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+
+function Learned({ id, operator }: { id: string; operator: boolean }) {
+  const { data, error, reload } = useLoad<Baseline>(`/api/error-logs/${id}/baseline`, 300), { busy, error: failed, run } = useRun();
+  if (!data) return <ErrorNote text={error} />;
+  const now = data.hour ?? data.overall, decide = (decision: string) => run(decision, async () => { await postJson(`/api/error-logs/${id}/learning`, { decision }); await reload(); });
+  return <div className="ui-learned"><p><b>{data.status === "known" ? t("Usual error") : t("New error, still being learned")}</b>{data.decided_by_person && ` (${t("decided by a person")})`}. {now ? t("Usually {n} lines per 10 minutes at this hour.", { n: usual(now.mean) }) : t("Not enough history to say what is usual.")}</p>
+    {operator && <div className="ui-actions">{data.status !== "known" && <button className="ui-button" disabled={!!busy} onClick={() => decide("known")}>{t("This is usual")}</button>}
+      {data.status === "known" && <button className="ui-button" disabled={!!busy} onClick={() => decide("watch")}>{t("Treat as new")}</button>}{data.decided_by_person && <button className="ui-button" disabled={!!busy} onClick={() => decide("auto")}>{t("Let it learn")}</button>}</div>}
+    <ErrorNote text={failed} /></div>;
+}
+
 function Item({ row, hours, me, open, onChange }: { row: Pattern; hours: number; me: Me; open: boolean; onChange: (row: Pattern | null) => void }) {
-  const [busy, setBusy] = useState(""), [error, setError] = useState("");
+  const [busy, setBusy] = useState(""), [error, setError] = useState(""), [shown, setShown] = useState(open);
   async function run(name: string, task: () => Promise<void>) {
     setBusy(name); setError("");
     try { await task(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     setBusy("");
   }
-  return <details className="ops-panel ui-pattern" open={open || undefined}>
+  return <details className="ops-panel ui-pattern" open={open || undefined} onToggle={e => { if (e.currentTarget.open) setShown(true); }}>
     <summary>
       <div className="ui-row-top"><Severity value={row.severity} /><strong>{row.workload}</strong><small>{row.namespace} · {row.container}</small><small><Ago at={row.last_seen} /></small></div>
       <code>{row.sample}</code>
       <div className="ui-pattern-count"><b>{t("{n} times", { n: row.total.toLocaleString() })}</b><Trend series={row.series} hours={hours} /></div>
     </summary>
     <dl className="ui-kv"><div><dt>{t("First seen")}</dt><dd>{when(row.first_seen)}</dd></div><div><dt>{t("Last seen")}</dt><dd>{when(row.last_seen)}</dd></div><div><dt>Pod</dt><dd>{row.pod}</dd></div></dl>
+    {shown && <Learned id={row.id} operator={atLeast(me.role, "operator")} />}
     <h4>{t("Sample line")}</h4><pre className="ops-code">{row.sample}</pre>
     {atLeast(me.role, "operator") && <div className="ui-actions">
       <button className="ops-button" disabled={!!busy} onClick={() => run("analyze", async () => onChange({ ...row, analysis: await postJson<Analysis>(`/api/error-logs/${row.id}/analyze`, { language: getLang() }) }))}>
@@ -68,7 +82,7 @@ function Logs({ me }: { me: Me }) {
     <header className="ops-heading"><div><h1>{t("Error logs")}</h1><p>{t("Similar lines are grouped, counted and kept for {n} days.", { n: page?.retention_days ?? 30 })}</p></div></header>
     <form className="ui-filters" onSubmit={e => { e.preventDefault(); narrow(() => setQ(draft.trim())); }}>
       <label className="ui-grow">{t("Search")}<input type="search" maxLength={200} placeholder={t("Text in the log line or workload")} value={draft} onChange={e => { setDraft(e.target.value); if (!e.target.value) setQ(""); }} /></label>
-      <ScopeFilter clusters={clusters} cluster={cluster} namespace={namespace} onChange={(c, n) => narrow(() => { setCluster(c); setNamespace(n); setWorkload(""); })} />
+      <ScopeFilter external clusters={clusters} cluster={cluster} namespace={namespace} onChange={(c, n) => narrow(() => { setCluster(c); setNamespace(n); setWorkload(""); })} />
       <label>{t("Severity")}<select value={severity} onChange={e => narrow(() => setSeverity(e.target.value))}><option value="">{t("All")}</option><option value="fatal">{t("severity:fatal")}</option><option value="error">{t("severity:error")}</option></select></label>
       <label>{t("Period")}<select value={hours} onChange={e => narrow(() => setHours(Number(e.target.value)))}>{RANGES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select></label>
       <label className="ui-check"><input type="checkbox" checked={muted} onChange={e => narrow(() => setMuted(e.target.checked))} />{t("Show muted")}</label>

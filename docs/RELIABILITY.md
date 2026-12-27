@@ -1,0 +1,64 @@
+# SLO, cảnh báo sớm và tối ưu tài nguyên
+
+Ba trang trong nhóm **Phòng ngừa**. Cả ba chỉ đọc dữ liệu; riêng việc đổi CPU và bộ nhớ phải qua phê duyệt.
+
+## SLO và hạn mức lỗi
+
+SLO là mức ổn định bạn cam kết, ví dụ 99,9% request thành công trong 30 ngày. Phần 0,1% còn lại là **hạn mức lỗi**: còn hạn mức thì cứ phát hành, hết thì nên dừng để sửa.
+
+1. Mở **SLO**, bấm **Đề xuất SLO**. Dịch vụ có số liệu request thì mục tiêu dựa trên mức ổn định thật trong 24 giờ. Dịch vụ khác nhận mục tiêu khởi điểm 99% (nhiều pod) hoặc 98% (một pod), đo bằng pod sẵn sàng.
+2. Bấm **Dùng SLO này** ở mục bạn đồng ý. Chưa bấm thì chưa lưu gì.
+3. Muốn tự viết: bấm **SLO mới**.
+
+| Cách đo | Cần gì | Hợp với |
+|---|---|---|
+| Tỷ lệ request lỗi | Prometheus có số liệu của ingress-nginx, Istio, Traefik hoặc ứng dụng | Dịch vụ HTTP |
+| Pod sẵn sàng | Không cần gì thêm | Worker, dịch vụ chưa có số liệu request |
+
+Truy vấn tự viết phải trả về tỷ lệ lỗi từ 0 đến 1, và viết `{window}` ở chỗ khoảng thời gian:
+
+```text
+sum(rate(http_requests_total{job="api",code=~"5.."}[{window}])) / sum(rate(http_requests_total{job="api"}[{window}]))
+```
+
+### Khi nào có cảnh báo
+
+Hệ thống nhìn **tốc độ dùng hạn mức** ở hai khoảng cùng lúc. Khoảng dài cho biết chuyện có đáng kể không, khoảng ngắn cho biết nó còn đang diễn ra không.
+
+| Khoảng dài + ngắn | Nhanh hơn mức cho phép | Mức độ |
+|---|---|---|
+| 1 giờ + 5 phút | 14,4 lần | Nghiêm trọng |
+| 6 giờ + 30 phút | 6 lần | Nghiêm trọng |
+| 3 ngày + 6 giờ | 1 lần | Cảnh báo |
+
+Không có số liệu thì trạng thái là **Chưa rõ**, không phải "đạt".
+
+## Cảnh báo sớm
+
+Chạy mỗi 10 phút.
+
+| Kiểm tra | Báo khi | Cần gì |
+|---|---|---|
+| Chứng chỉ TLS | Còn dưới 21 ngày (đổi được). Dưới 7 ngày là khẩn cấp | Tên miền trong Ingress được lấy tự động; thêm tên khác ở mục Cài đặt |
+| Ổ đĩa | Đầy trên 80%, hoặc sẽ đầy trong 4 ngày theo tốc độ hiện tại | Prometheus thu số liệu kubelet |
+| Phiên bản Kubernetes | Còn dưới 60 ngày là ngừng nhận bản vá | Không |
+| API cũ | Vẫn có nơi gọi API sẽ bị gỡ | Prometheus thu số liệu API server |
+| Giới hạn bộ nhớ | Container đã dùng trên 90% giới hạn | metrics-server |
+| Autoscaler | Đã chạm số pod tối đa | Không |
+
+Chứng chỉ và ổ đĩa ở mức khẩn cấp sẽ mở sự cố, nếu tùy chọn đó đang bật.
+
+## Tối ưu tài nguyên
+
+Hệ thống ghi mức dùng CPU và bộ nhớ thật theo từng container. Sau 24 giờ có dữ liệu, mỗi container được xếp vào một nhóm:
+
+- **Thiếu tài nguyên**: bộ nhớ sát giới hạn, hoặc dùng CPU nhiều hơn mức yêu cầu.
+- **Thừa tài nguyên**: yêu cầu nhiều hơn hẳn mức dùng.
+- **Chưa khai báo**: thiếu request hoặc giới hạn bộ nhớ.
+- **Vừa đủ**.
+
+Quản trị viên nhập đơn giá một nhân CPU và một GiB bộ nhớ để thấy số tiền. Đây là **số tiền có thể tiết kiệm sau khi bớt node**; giảm request mà giữ nguyên số node thì hóa đơn không đổi.
+
+Nút **Yêu cầu thay đổi** gửi một yêu cầu duyệt, kèm bản xem trước. Workload do GitOps quản lý thì phải sửa trong repository.
+
+Hệ thống không đề xuất giới hạn CPU, vì giới hạn CPU làm chậm ứng dụng ngay cả khi node còn rảnh.

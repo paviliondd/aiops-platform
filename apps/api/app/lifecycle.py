@@ -9,8 +9,11 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timedelta
 
+from aiops_actions import content_hash
+
 from .clusters import ClusterError
 from .incident_history import _time, event, history_view
+from .knowledge import diagnose
 
 STATUSES = ("open", "acknowledged", "resolved")
 SEVERITY_RANK = {"warning": 1, "critical": 2}
@@ -18,6 +21,27 @@ SEVERITY_RANK = {"warning": 1, "critical": 2}
 RESOLVE_GRACE = timedelta(minutes=10)
 ANALYSIS_LEASE = timedelta(minutes=10)
 COLLECTOR = "collector"
+
+
+def reported(evidence) -> bool:
+    """True when the evidence was sent in (alert, SLO, early warning), not read from the cluster."""
+    return bool((evidence.get("pod") or {}).get("source"))
+
+
+def combine(existing: dict, detected: dict) -> dict:
+    """Keep what was read from the cluster and what was reported about the same open incident.
+
+    An alert carries no logs or pod status, so it must not replace them; a pod scan must not drop the alert."""
+    old, new = existing.get("evidence") or {}, detected["evidence"]
+    keep_old = reported(new) and old and not reported(old)
+    base, other = (old, new) if keep_old else (new, old)
+    evidence = copy.deepcopy(base)
+    for key in ("alert", "error_patterns", "finding"):
+        newest = new.get(key) or other.get(key) or base.get(key)
+        if newest: evidence[key] = copy.deepcopy(newest)
+    merged = {**detected, "evidence": evidence, "evidence_hash": content_hash(evidence), "signals": sorted({*existing["signals"], *detected["signals"]})}
+    if keep_old: merged["pod"] = existing.get("pod")
+    return {**merged, "diagnosis": diagnose({**existing, **merged})}
 
 
 def merge_detection(existing: dict, detected: dict) -> tuple[dict, str]:
@@ -48,6 +72,8 @@ def merge_detection(existing: dict, detected: dict) -> tuple[dict, str]:
         event(doc, "signals_changed", now, added=new_signals)
     if change == "seen":
         return doc, change
+    if change == "signals_changed" and "evidence" in detected:
+        detected = combine(doc, detected)
     # Every analysis stores the evidence hash it used, and old snapshots are kept separately,
     # so refreshing the working evidence never rewrites what an earlier analysis was based on.
     doc["signals"] = sorted(set(detected["signals"]) | (set(doc["signals"]) if change == "signals_changed" else set()))

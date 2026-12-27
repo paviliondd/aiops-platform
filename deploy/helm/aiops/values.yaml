@@ -21,7 +21,7 @@ cluster:
 # Existing Secret with POSTGRES_PASSWORD, DATABASE_URL, LOCAL_AUTH_SECRET and LOCAL_ADMIN_PASSWORD.
 # install.sh creates it once and never rotates it.
 secretName: aiops-secrets
-# Optional Secret: LLM API keys, Telegram/Slack/Teams/email credentials, ALERTMANAGER_WEBHOOK_SECRET, CHATOPS_SIGNING_SECRET.
+# Optional Secret: LLM API keys, channel credentials, ALERT_INTAKE_TOKEN, ALERTMANAGER_WEBHOOK_SECRET, CHATOPS_SIGNING_SECRET.
 integrationsSecretName: aiops-integrations
 
 language: vi
@@ -35,8 +35,10 @@ llm:
   autoAnalyze: true
 
 notifications:
-  # [{"type":"telegram"}]
+  # [{"type":"telegram"}]. Types: telegram, email, slack, teams, lark, discord, viber, webhook,
+  # pagerduty, incidentio, servicenow, twilio. Credentials go into the integrations Secret.
   channels: []
+  sendResolved: true
 
 # {"slack:U012AB3CD": {"username": "alice", "role": "approver"}}
 chatopsIdentities: {}
@@ -48,6 +50,15 @@ collector:
   logRetentionDays: 30
   autoResolveMinutes: 10
   escalateMinutes: 15
+  inventorySeconds: 60
+  warningScanSeconds: 600
+  telemetryRetentionDays: 35
+  # Record ConfigMap changes in the change timeline. This grants permission to list ConfigMaps.
+  watchConfigMaps: false
+
+# Log systems outside the cluster. See docs/LOG-SOURCES.md.
+# [{"id":"loki","type":"loki","url":"http://loki.monitoring.svc:3100"}]
+logSources: []
 
 prometheus:
   url: ""

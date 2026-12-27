@@ -93,6 +93,16 @@ def _rollout(ctx):
             "minutes_before_detection": recent["minutes_ago"], "image_changes": recent["image_changes"]}
 
 
+def _alert(signal):
+    def match(ctx):
+        if signal not in ctx.signals:
+            return None
+        sent = ctx.evidence.get("alert") or {}
+        text = ": ".join(str(sent[k]) for k in ("name", "summary") if sent.get(k))
+        return {"event": text[:300]} if text else {"signal": signal}
+    return match
+
+
 def _signal(name):
     return lambda ctx: {"signal": name} if name in ctx.signals else None
 
@@ -227,9 +237,23 @@ RULES = (
      _t("Số lỗi trong log tăng đột biến", "Error logs spiked"),
      _t("Workload vẫn chạy nhưng ghi nhiều lỗi giống nhau trong thời gian ngắn.", "The workload is running but wrote many similar errors in a short time."),
      (_step("Mở nhóm lỗi trong trang Log lỗi để xem mẫu và thời điểm bắt đầu", "Open the error group on the Error logs page to see a sample and when it started"),)),
-    ("alert", "unknown", 45, _signal("PrometheusAlert"),
-     _t("Prometheus báo vượt ngưỡng", "A Prometheus alert is firing"),
-     _t("Cảnh báo đến từ Alertmanager. Xem nội dung cảnh báo trong phần bằng chứng.", "The alert came from Alertmanager. See the evidence for its description."),
+    ("new-error", "application", 52, _signal("NewErrorPattern"),
+     _t("Xuất hiện loại lỗi chưa từng thấy", "An error that was never seen before"),
+     _t("Workload ghi một loại lỗi mới, khác với các lỗi thường ngày đã học.", "The workload logged a kind of error that is not part of what was learned as normal."),
+     (_step("So thời điểm lỗi xuất hiện với các thay đổi trong trang Dịch vụ", "Compare when the error appeared with the changes on the Services page"),
+      _step("Nếu lỗi vô hại, đánh dấu Đã biết để hệ thống không báo lại", "If the error is harmless, mark it as known so it is not reported again"))),
+    ("slo-burn", "application", 72, _signal("SLOBurn"),
+     _t("Dịch vụ đang tiêu hao error budget quá nhanh", "The service is using its error budget too fast"),
+     _t("Tỉ lệ lỗi vượt mức mục tiêu SLO cho phép trong cả khung ngắn và khung dài.", "The failure rate is above what the SLO allows in both the short and the long window."),
+     (_step("Mở trang SLO để xem tốc độ tiêu hao và thời điểm bắt đầu", "Open the SLO page to see the burn rate and when it started"),
+      _step("Tạm dừng triển khai mới cho dịch vụ này đến khi ổn định", "Pause new releases of this service until it is stable"))),
+    ("early-warning", "configuration", 71, _signal("EarlyWarning"),
+     _t("Sắp có sự cố nếu không xử lý", "This will cause an incident if nothing is done"),
+     _t("Kiểm tra định kỳ phát hiện một giới hạn sắp tới: chứng chỉ hết hạn hoặc ổ đĩa đầy.", "A periodic check found a limit that is about to be reached: an expiring certificate or a full volume."),
+     (_step("Xem hạn và đối tượng cụ thể trong phần bằng chứng", "See the deadline and the exact object in the evidence"),)),
+    ("alert", "unknown", 45, _alert("PrometheusAlert"),
+     _t("Hệ thống giám sát gửi cảnh báo", "A monitoring system sent an alert"),
+     _t("Cảnh báo do hệ thống khác gửi vào, chưa rõ nguyên nhân từ dữ liệu của cụm.", "Another system sent this alert. The cluster data does not show a cause yet."),
      (_step("Mở biểu đồ của cảnh báo và so với các thay đổi gần đây", "Open the alert's graph and compare it with recent changes"),)),
     ("crash-generic", "unknown", 40, _signal("CrashLoopBackOff"),
      _t("Container khởi động rồi dừng liên tục", "The container keeps starting and exiting"),

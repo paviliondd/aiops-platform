@@ -153,13 +153,13 @@ class KubeReader:
         if not re.fullmatch(NAME, value):
             raise ClusterError("invalid_resource_name", 422)
 
-    def _get(self, path: str, params=None, text=False, clean=True):
+    def _get(self, path: str, params=None, text=False, clean=True, accept=None):
         try:
             token = short_token(self.cfg.token_file)
             context = ssl.create_default_context(cafile=self.cfg.ca_file) if self.transport is None else True
             with httpx.Client(verify=context, transport=self.transport, timeout=10, trust_env=False, follow_redirects=False) as client:
                 with client.stream("GET", self.cfg.server.rstrip("/") + path, params=params,
-                                   headers={"Authorization": "Bearer " + token}) as res:
+                                   headers={"Authorization": "Bearer " + token, **({"Accept": accept} if accept else {})}) as res:
                     if res.status_code != 200:
                         raise ClusterError("kubernetes_request_denied" if res.status_code in (401,403) else "kubernetes_unavailable", 502)
                     body = bytearray()
@@ -177,10 +177,10 @@ class KubeReader:
         except Exception:
             raise ClusterError("kubernetes_unavailable", 502) from None
 
-    def _collection(self, path: str):
+    def _collection(self, path: str, accept=None):
         result, cursor = [], None
         for _ in range(10):
-            page = self._get(path, {"limit": 100, **({"continue": cursor} if cursor else {})})
+            page = self._get(path, {"limit": 100, **({"continue": cursor} if cursor else {})}, **({"accept": accept} if accept else {}))
             items = page.get("items", [])
             if not isinstance(items, list) or len(items) > 100:
                 raise ClusterError("invalid_collection_page", 502)
@@ -227,6 +227,25 @@ class KubeReader:
             raise ClusterError("invalid_uid", 422)
         return self._get(f"/api/v1/namespaces/{ns}/events", {"fieldSelector": f"involvedObject.uid={uid}", "limit": 100}).get("items", [])
 
+    # Optional reads. Each needs its own RBAC rule, and callers report "no access" instead of failing without it.
+    OPTIONAL = {"services": "/api/v1/namespaces/{ns}/services", "ingresses": "/apis/networking.k8s.io/v1/namespaces/{ns}/ingresses",
+                "autoscalers": "/apis/autoscaling/v2/namespaces/{ns}/horizontalpodautoscalers",
+                "certificates": "/apis/cert-manager.io/v1/namespaces/{ns}/certificates",
+                "usage": "/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods"}
+
+    def optional(self, ns: str, what: str):
+        self.namespace(ns)
+        return self._collection(self.OPTIONAL[what].format(ns=ns))
+
+    def configmap_versions(self, ns: str) -> dict[str, str]:
+        """Names and versions only. The metadata format keeps the contents out of the response."""
+        self.namespace(ns)
+        rows = self._collection(f"/api/v1/namespaces/{ns}/configmaps", accept="application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1")
+        return {r["metadata"]["name"]: r["metadata"]["resourceVersion"] for r in rows}
+
+    def version(self) -> str:
+        return str(self._get("/version").get("gitVersion", ""))[:40]
+
     def workload(self, ns: str, kind: str, name: str):
         self.namespace(ns); self.name(name)
         if kind not in KINDS:
@@ -268,9 +287,23 @@ def namespaces_of(cfg: ClusterConfig) -> tuple[str, ...]:
     return namespace_directory.lookup(cfg)[0]
 
 
+# Alerts and logs that belong to no registered cluster are stored under this id; the "namespace" is their source.
+EXTERNAL = "external"
+ALERT_SOURCES = ("grafana", "sentry", "cloudwatch", "fluentbit", "webhook")
+
+
+def external_sources() -> set[str]:
+    from .config import settings
+    try: return {*ALERT_SOURCES, *(str(s.get("id", "")) for s in json.loads(settings.log_sources))}
+    except (ValueError, AttributeError): return set(ALERT_SOURCES)
+
+
 def visible_scopes(registry, user) -> dict[str, set[str]]:
     """Cluster id to namespaces the user may see now."""
-    return {c.id: set(namespaces_of(c)) for c in registry.clusters.values() if c.visible_to(user)}
+    scopes = {c.id: set(namespaces_of(c)) for c in registry.clusters.values() if c.visible_to(user)}
+    # Nothing ties an external service to a cluster, so only people who may see every cluster see these.
+    if user.role == "admin" or len(scopes) == len(registry.clusters): scopes[EXTERNAL] = external_sources()
+    return scopes
 
 
 def safe_manifest(obj: dict) -> dict:

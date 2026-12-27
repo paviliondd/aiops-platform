@@ -192,6 +192,48 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
             document JSONB NOT NULL
         );
     """),
+    (5, "configuration documents, change feed, usage and SLI samples", """
+        CREATE TABLE documents (
+            kind TEXT NOT NULL,
+            id TEXT NOT NULL,
+            document JSONB NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (kind, id)
+        );
+        CREATE INDEX documents_recent_idx ON documents (kind, updated_at DESC);
+        CREATE TABLE cluster_changes (
+            id TEXT PRIMARY KEY,
+            cluster_id TEXT NOT NULL,
+            namespace TEXT NOT NULL,
+            workload TEXT NOT NULL,
+            at TIMESTAMPTZ NOT NULL,
+            document JSONB NOT NULL
+        );
+        CREATE INDEX cluster_changes_scope_idx ON cluster_changes (cluster_id, namespace, at DESC);
+        CREATE TABLE usage_samples (
+            cluster_id TEXT NOT NULL,
+            namespace TEXT NOT NULL,
+            workload TEXT NOT NULL,
+            container TEXT NOT NULL,
+            hour TIMESTAMPTZ NOT NULL,
+            samples INTEGER NOT NULL,
+            cpu_sum DOUBLE PRECISION NOT NULL,
+            cpu_max DOUBLE PRECISION NOT NULL,
+            memory_max DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY (cluster_id, namespace, workload, container, hour)
+        );
+        CREATE TABLE sli_samples (
+            slo_id TEXT NOT NULL,
+            bucket TIMESTAMPTZ NOT NULL,
+            good DOUBLE PRECISION NOT NULL,
+            total DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY (slo_id, bucket)
+        );
+        -- NULL: decided by how often the pattern was seen. TRUE or FALSE: decided by a person.
+        ALTER TABLE error_patterns ADD COLUMN known BOOLEAN;
+        -- Everything collected before learning existed is part of normal, or the upgrade itself would raise alerts.
+        UPDATE error_patterns SET known=TRUE;
+    """),
 )
 
 

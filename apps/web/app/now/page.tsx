@@ -4,7 +4,7 @@ import { getJson } from "../../lib/auth";
 import { pick, t, when, type Localized } from "../../lib/i18n";
 import { atLeast, type Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import { Ago, Empty, ErrorNote, Severity, Status, Trend, usePolling, type Cluster } from "../shared";
+import { Ago, Empty, ErrorNote, Severity, State, Status, usePolling, type Cluster } from "../shared";
 
 type Row = { id: string; namespace: string; pod: string; workload: { kind: string; name: string }; signals: string[]; severity: string; status: string;
   assignee: string | null; first_seen: string; analysis_status: string; title: Localized | null };
@@ -12,8 +12,11 @@ type Pattern = { id: string; namespace: string; workload: string; severity: stri
 type Overview = {
   clusters: Cluster[]; incidents: { active: number; critical: number; unacknowledged: number; items: Row[] };
   approvals_pending: number | null; error_logs: { patterns_24h: number; items: Pattern[] };
+  services: Record<string, number>; oncall: string[]; slos_at_risk: { id: string; name: string; state: string; budget_used: number | null }[]; warnings: { high: number; medium: number };
   workers: Record<string, "up" | "down" | "unknown">; llm_configured: boolean; llm_available: boolean;
 };
+
+const STATES = ["degraded", "critical", "warning", "unknown", "normal"];
 
 function Setup({ data, me }: { data: Overview; me: Me }) {
   const notes: { key: string; text: string; href?: string; link?: string }[] = [];
@@ -46,6 +49,12 @@ function View({ me }: { me: Me }) {
       {data.approvals_pending !== null && <a className="now-metric" href="/approvals"><span>{t("Waiting for approval")}</span><strong>{data.approvals_pending}</strong><small>{t("Requests expire after 10 minutes")}</small></a>}
       <a className="now-metric" href="/logs"><span>{t("Error log patterns")}</span><strong>{logs.patterns_24h}</strong><small>{t("In the last 24 hours")}</small></a>
     </div>
+    <section className="ops-panel ui-glance" aria-label={t("At a glance")}>
+      <a href="/services"><span>{t("Services")}</span>{STATES.filter(s => data.services[s]).map(s => <span key={s}><State value={s} /> <b>{data.services[s]}</b></span>)}{!Object.values(data.services).some(Boolean) && <small>{t("No services yet.")}</small>}</a>
+      <a href="/oncall"><span>{t("On call now")}</span><b>{data.oncall.join(", ") || t("nobody")}</b></a>
+      <a href="/slo"><span>{t("SLOs at risk")}</span><b>{data.slos_at_risk.map(s => s.name).join(", ") || t("none")}</b></a>
+      <a href="/warnings"><span>{t("Early warnings")}</span><b>{data.warnings.high + data.warnings.medium}</b>{data.warnings.high > 0 && <small>{t("{n} urgent", { n: data.warnings.high })}</small>}</a>
+    </section>
     <div className="now-columns">
       <section className="ops-panel"><h2>{t("Handle first")}</h2>
         {incidents.items.map(row => <a className="ui-row" key={row.id} href={`/incidents?incident=${row.id}`}>

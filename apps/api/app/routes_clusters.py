@@ -6,7 +6,7 @@ from .auth import User, require_role
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from . import lifecycle
-from .clusters import ClusterError, KubeReader, Registry, safe_manifest, visible_scopes
+from .clusters import EXTERNAL, ClusterError, KubeReader, Registry, safe_manifest, visible_scopes
 from .config import settings
 from .deps import get_audit_service, get_llm_gateway
 from .incidents import IncidentService, PostgresIncidentStore
@@ -60,7 +60,7 @@ def incidents(query: IncidentQuery = Query(),
               user: User = Depends(require_role("viewer")), registry=Depends(get_registry),
               store=Depends(get_incident_store),audit=Depends(get_audit_service)):
     cluster_id=query.cluster_id
-    if cluster_id is not None:
+    if cluster_id not in (None,EXTERNAL):
         reader_for(cluster_id,user,registry)
     # Namespace scope is enforced even if configuration has narrowed since collection.
     scopes={k:v for k,v in visible_scopes(registry,user).items() if cluster_id in (None,k)}
@@ -100,8 +100,11 @@ def incident_stats(days: int = Query(default=30, ge=1, le=365), user: User = Dep
 def incident(incident_id: str, user: User = Depends(require_role("viewer")), registry=Depends(get_registry), store=Depends(get_incident_store)):
     row = store.get(incident_id)
     if not row: raise HTTPException(404,detail={"code":"incident_not_found"})
-    reader=reader_for(row["cluster_id"],user,registry)
-    checked(lambda:reader.namespace(row["namespace"]))
+    if row["cluster_id"] == EXTERNAL:
+        if row["namespace"] not in visible_scopes(registry, user).get(EXTERNAL, ()): raise HTTPException(404, detail={"code": "incident_not_found"})
+    else:
+        reader=reader_for(row["cluster_id"],user,registry)
+        checked(lambda:reader.namespace(row["namespace"]))
     view = history_view(row)
     return {**view, "durations": lifecycle.durations(view)}
 
@@ -115,8 +118,8 @@ class IncidentAction(BaseModel):
 
 @router.post("/incidents/{incident_id}/lifecycle")
 def change_incident(incident_id: str, body: IncidentAction, user: User = Depends(require_role("operator")), registry=Depends(get_registry),
-                    store=Depends(get_incident_store), audit=Depends(get_audit_service)):
-    incident(incident_id, user, registry, store)
+                    store=Depends(get_incident_store), audit=Depends(get_audit_service), notifier=Depends(get_notifier)):
+    before = incident(incident_id, user, registry, store)["status"]
     now, text = datetime.now(timezone.utc), scrub_text(body.text)
     if body.action in ("note", "resolve") and not text:
         # A resolution without a reason is useless to the next person who meets the same incident.
@@ -128,6 +131,8 @@ def change_incident(incident_id: str, body: IncidentAction, user: User = Depends
                "note": lambda d: lifecycle.add_note(d, user.username, text, now)}
     row = checked(lambda: store.mutate(incident_id, changes[body.action]))
     audit.record(user.username, "incident." + body.action, incident_id, {"assignee": body.assignee} if body.action == "assign" else {})
+    if body.action == "resolve" and before != "resolved" and settings.notify_resolved:
+        IncidentService(store, audit, notifier).announce(row, "resolved")
     return {**row, "durations": lifecycle.durations(row)}
 
 
