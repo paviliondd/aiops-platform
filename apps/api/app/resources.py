@@ -213,6 +213,7 @@ def collect(reader, namespaces, rates: Rates, now=None) -> tuple[dict, dict]:
         try: summaries[node["metadata"]["name"]] = reader.node_stats(node)
         except ClusterError as error: failed = error.code
     if nodes: coverage["stats"] = "available" if len(summaries) == len(nodes) else "partial" if summaries else failed
+    if failed and summaries: coverage["stats_reason"] = failed
     fallback = {}
     if len(summaries) < len(nodes):
         for m in attempt("metrics_server", reader.node_metrics, []):

@@ -95,6 +95,9 @@ def test_counters_that_restart_give_no_rate_and_nothing_measured_is_not_zero(clu
     n = doc["nodes"][0]
     assert n["cpu"]["percent"] is n["disk"]["used"] is n["source"] is doc["namespaces"][0]["cpu"] is None and usage == {}
     assert doc["coverage"]["stats"] == "node_unreachable" and doc["volumes"][0]["percent"] is None
+    cluster.machines, cluster.measured = [node(), node("n2")], {"n1": stats()}
+    assert resources.collect(cluster, ("shop",), rates, NOW)[0]["coverage"] | {"stats": "partial", "stats_reason": "node_unreachable"} == resources.collect(cluster, ("shop",), rates, NOW)[0]["coverage"]
+    cluster.machines, cluster.measured = [node()], {}
     cluster.metrics = [{"metadata": {"name": "n1"}, "usage": {"cpu": "1", "memory": "2Gi"}}]
     n = resources.collect(cluster, ("shop",), rates, NOW)[0]["nodes"][0]
     assert (n["source"], n["cpu"]["percent"], n["memory"]["percent"]) == ("metrics-server", 25.0, 25.0)

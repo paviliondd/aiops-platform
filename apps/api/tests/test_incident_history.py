@@ -9,7 +9,7 @@ from app import main
 from app.audit import AuditService,InMemoryAuditStore
 from app.clusters import ClusterError,Registry
 from app.incident_history import IncidentQuery,history_view,observe,pod_observation
-from app.incidents import IncidentService
+from app.incidents import IncidentService, MemoryIncidentStore
 from app.routes_clusters import get_registry,get_incident_store
 from .test_clusters import incident_store,config,reader,POD
 from .helpers import make_token,bearer
@@ -185,3 +185,36 @@ def test_container_readiness_alone_does_not_override_pod_readiness_gate(ready,ex
 
 def test_completed_pod_does_not_reopen_historical_failure():
     assert pod_observation({'status':{'phase':'Succeeded'}},['OOMKilled'])=='not_observed'
+
+
+def job_pod(name, made, phase, ended="2026-12-01T08:00:00Z", owner="export"):
+    done = {"terminated": {"exitCode": 1, "reason": "Error", "finishedAt": ended}} if phase == "Failed" else {"running": {}}
+    return {"metadata": {"name": name, "uid": name, "namespace": "shop", "creationTimestamp": made, "ownerReferences": [{"kind": "Job", "name": owner, "controller": True}]},
+            "spec": {"containers": [{"name": "app"}]}, "status": {"phase": phase, "containerStatuses": [{"name": "app", "ready": False, "restartCount": 0, "state": done}]}}
+
+
+def test_a_failed_job_is_an_incident_until_a_retry_replaces_it(tmp_path):
+    from .fakes import Cluster
+    store = MemoryIncidentStore(); service = IncidentService(store, AuditService(InMemoryAuditStore())); r = Cluster(config(tmp_path))
+    r.logs = lambda *a: "Traceback (most recent call last):\nKeyError: 'total'"
+    just_now = datetime.now(timezone.utc).isoformat()
+    r.podlist = [job_pod("a", "2026-12-01T07:00:00Z", "Failed", ended=just_now)]
+    assert service.collect(r, "shop", "test") == []  # a retry may follow at once
+    r.podlist = [job_pod("a", "2026-12-01T07:00:00Z", "Failed")]
+    row = service.collect(r, "shop", "test")[0]
+    assert (row["signals"], row["severity"], row["workload"], row["diagnosis"]["findings"][0]["rule"]) == (["JobFailed"], "warning", {"kind": "Job", "name": "export"}, "code-error")
+    r.podlist.append(job_pod("b", "2026-12-01T07:05:00Z", "Succeeded"))
+    service.collect(r, "shop", "test")
+    assert store.get(row["id"])["observation"]["state"] == "not_observed"
+
+
+def test_the_log_of_a_failing_init_container_is_read(tmp_path):
+    from .fakes import Cluster
+    r = Cluster(config(tmp_path)); asked = []
+    r.logs = lambda ns, pod, container, previous=False: asked.append(container) or "getaddrinfo ENOTFOUND db"
+    broken = {"metadata": {"name": "web-1", "uid": "u", "namespace": "shop"}, "spec": {"initContainers": [{"name": "ready"}, {"name": "wait"}], "containers": [{"name": "app"}]},
+              "status": {"phase": "Pending", "initContainerStatuses": [{"name": "ready", "ready": True, "restartCount": 0, "state": {"terminated": {"exitCode": 0}}},
+                                                                       {"name": "wait", "ready": False, "restartCount": 3, "state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}}
+    r.podlist = [broken]
+    row = IncidentService(MemoryIncidentStore(), AuditService(InMemoryAuditStore())).collect(r, "shop", "test")[0]
+    assert set(asked) == {"wait"} and row["diagnosis"]["findings"][0]["rule"] == "dns"

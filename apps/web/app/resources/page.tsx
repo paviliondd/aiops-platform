@@ -119,7 +119,7 @@ const REASONS: Record<string, string> = {
   kubernetes_request_denied: "AIOps may not read nodes in this cluster. Run ./install.sh install again with a cluster administrator account.",
   node_stats_denied: "The nodes refuse to give their figures. Run ./install.sh install again with a cluster administrator account.",
   node_stats_not_configured: "This installation does not read nodes yet. Upgrade it with ./install.sh install.",
-  node_unreachable: "AIOps cannot reach port 10250 of the nodes, so disk and network figures are missing. Allow it in the cluster's network.",
+  node_unreachable: "AIOps cannot reach port 10250 of these nodes, so their disk and network figures are missing. A firewall on the node usually blocks it: allow TCP port 10250 from the pod network and from the other nodes.",
 };
 
 function Page_() {
@@ -135,14 +135,15 @@ function Page_() {
   useEffect(() => { if (cluster) window.history.replaceState(null, "", `/resources?${new URLSearchParams({ cluster, tab, ...(open ? { open } : {}) })}`); }, [cluster, tab, open]);
   const { data, error } = useLoad<Resources>(cluster ? `/api/resources?cluster_id=${encodeURIComponent(cluster)}` : "", 60);
   const wanted = find.trim().toLowerCase(), match = <T extends { name: string; namespace?: string }>(rows: T[]) => rows.filter(r => `${r.name} ${r.namespace ?? ""}`.toLowerCase().includes(wanted));
-  const toggle = (id: string) => setOpen(open === id ? "" : id), problem = data && REASONS[data.coverage.nodes !== "available" ? data.coverage.nodes : data.coverage.stats];
+  const toggle = (id: string) => setOpen(open === id ? "" : id), problem = data && REASONS[data.coverage.nodes !== "available" ? data.coverage.nodes : data.coverage.stats_reason ?? data.coverage.stats];
+  const silent = data ? data.nodes.filter(n => n.source !== "kubelet").map(n => n.name) : [];
   return <>
     <header className="ops-heading"><div><h1>{t("Resources")}</h1><p>{t("What the whole cluster has, how much is used and what runs out first. Measured every minute.")}</p></div></header>
     {clusters.length > 1 && <div className="ui-filters"><label>{t("Cluster")}<select value={cluster} onChange={e => { setOpen(""); setCluster(e.target.value); }}>{clusters.map(c => <option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}</select></label></div>}
     <ErrorNote text={error || clusterError} />
     {!data ? !error && !clusterError && <p role="status">{t("Loading…")}</p> : <>
       {data.stale && <p className="ops-callout" role="status">{t("These figures are old. The collector may have stopped.")} <Ago at={data.at} /></p>}
-      {problem && <p className="ops-callout" role="status">{t(problem)}</p>}
+      {problem && <p className="ops-callout" role="status">{t(problem)}{silent.length > 0 && <> {t("Nodes")}: {silent.slice(0, 10).join(", ")}{silent.length > 10 && ` +${silent.length - 10}`}</>}</p>}
       <Summary data={data} />
       {data.findings.length > 0 && <section className="ops-panel"><h2>{t("Needs attention")}</h2><ul className="ui-findings">{data.findings.slice(0, 20).map(i => <li key={`${i.check}/${i.namespace}/${i.target}/${i.facts.resource ?? i.facts.condition ?? ""}`}><Severity value={i.level} /><div><b>{i.check === "cluster_full" ? t(i.target === "cpu" ? "CPU" : "Memory") : i.target}</b> <small>{t(`check:${i.check}`)}{i.namespace && ` · ${i.namespace}`}</small><p>{explain(i)}</p></div></li>)}</ul></section>}
       <section className="ops-panel">

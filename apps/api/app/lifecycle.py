@@ -44,10 +44,15 @@ def combine(existing: dict, detected: dict) -> dict:
     return {**merged, "diagnosis": diagnose({**existing, **merged})}
 
 
+def cause_of(doc) -> str | None:
+    findings = (doc.get("diagnosis") or {}).get("findings") or []
+    return findings[0]["rule"] if findings else None
+
+
 def merge_detection(existing: dict, detected: dict) -> tuple[dict, str]:
     """Fold a new detection into the incident for the same workload.
 
-    Returns (document, change) where change is seen, signals_changed or reopened.
+    Returns (document, change) where change is seen, signals_changed, reopened, pod_replaced or cause_changed.
     """
     doc = history_view(existing)
     now = detected["last_seen"]
@@ -70,6 +75,14 @@ def merge_detection(existing: dict, detected: dict) -> tuple[dict, str]:
     if new_signals and change == "seen":
         change = "signals_changed"
         event(doc, "signals_changed", now, added=new_signals)
+    if change == "seen" and detected.get("pod_replaced"):
+        # The pod this incident was read from is gone, often because someone deployed a fix. The new one may fail for another reason.
+        detected = combine(doc, detected)
+        if cause_of(detected) == cause_of(doc):
+            doc.update(pod=detected["pod"], diagnosis=copy.deepcopy(detected["diagnosis"]))
+            return doc, "pod_replaced"
+        change = "cause_changed"
+        event(doc, "cause_changed", now)
     if change == "seen":
         return doc, change
     if change == "signals_changed" and "evidence" in detected:

@@ -17,6 +17,7 @@ function describe(i: Item): string {
   if (i.check === "certificate") return days < 0 ? t("The certificate has expired.") : t("The certificate expires in {n} days.", { n: Math.floor(days) });
   if (i.check === "kubernetes_version") return days < 0 ? t("This Kubernetes version stopped receiving fixes {n} days ago.", { n: -days }) : t("This Kubernetes version stops receiving fixes in {n} days.", { n: days });
   if (i.check === "deprecated_api") return t("Something still calls this API. Kubernetes {version} removes it.", { version: f.removed_in });
+  if (i.check === "service_empty") return t("No pod carries the labels this Service looks for, so every call to it fails.");
   if (i.check === "memory_limit") return t("{container} used {n}% of its memory limit. Suggested limit: {limit}.", { container: f.container, n: f.used_percent, limit: f.suggested_limit });
   return t("The autoscaler reached its maximum of {n} pods and cannot add more.", { n: f.max });
 }

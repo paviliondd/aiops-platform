@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from aiops_actions import content_hash
+from aiops_scrubber import scrub_text
 
 from .clusters import KINDS, ClusterError, gitops_owner
 from .workloads import workload_of
@@ -38,6 +39,12 @@ def changed_by(meta) -> str | None:
     return next((label for prefix, label in MANAGERS if manager.startswith(prefix)), re.sub(r"[^A-Za-z0-9 ._-]", "", manager)[:40])
 
 
+def blocked(status) -> str | None:
+    """Why Kubernetes refuses to create the pods. There is no pod then, so nothing else would show it."""
+    refused = next((c for c in status.get("conditions") or [] if c.get("type") == "ReplicaFailure" and c.get("status") == "True"), None)
+    return scrub_text(str(refused.get("message") or refused.get("reason") or "unknown"))[:300] if refused else None
+
+
 def workload_row(kind, obj) -> dict:
     meta, spec, status = obj.get("metadata", {}), obj.get("spec", {}), obj.get("status", {})
     template = spec.get("template", {})
@@ -49,7 +56,7 @@ def workload_row(kind, obj) -> dict:
             "resources": {c["name"]: {k: dict((c.get("resources") or {}).get(k) or {}) for k in ("requests", "limits")} for c in containers},
             "template_hash": content_hash(template), "revision": (meta.get("annotations") or {}).get(REVISION),
             "changed_by": changed_by(meta), "gitops": gitops_owner(obj), "chart": str((meta.get("labels") or {}).get("helm.sh/chart", ""))[:100] or None,
-            "labels": template.get("metadata", {}).get("labels") or {},
+            "blocked": blocked(status), "labels": template.get("metadata", {}).get("labels") or {},
             "api_versions": sorted({e["apiVersion"] for e in meta.get("managedFields") or [] if e.get("apiVersion")})}
 
 
@@ -65,8 +72,9 @@ def snapshot(reader, namespace, now=None, configmaps=False) -> dict:
     for kind in KINDS:
         for obj in reader.workloads(namespace, kind):
             rows[kind, obj["metadata"]["name"]] = workload_row(kind, obj)
+    pod_labels = []
     for pod in reader.pods(namespace):
-        key = workload_of(pod)
+        key = workload_of(pod); pod_labels.append(pod["metadata"].get("labels") or {})
         if key not in rows:
             if pod.get("status", {}).get("phase") == "Succeeded": continue
             rows[key] = {"kind": key[0], "name": key[1], "replicas": None, "ready": None, "images": {}, "resources": {}, "gitops": [], "chart": None,
@@ -87,6 +95,8 @@ def snapshot(reader, namespace, now=None, configmaps=False) -> dict:
         selector = s.get("spec", {}).get("selector") or {}
         services.append({"name": s["metadata"]["name"], "type": s.get("spec", {}).get("type", "ClusterIP"),
                          "ports": [p.get("port") for p in s.get("spec", {}).get("ports") or []][:20],
+                         # Labels may be added to a running pod, for example to mark the leader, so the pods count too.
+                         "matches": not selector or any(selector.items() <= labels.items() for labels in [*pod_labels, *(w["labels"] for w in workloads)]),
                          "targets": [w["kind"] + "/" + w["name"] for w in workloads if selector and selector.items() <= w["labels"].items()]})
     ingresses = []
     for i in optional("ingresses", lambda: reader.optional(namespace, "ingresses")):

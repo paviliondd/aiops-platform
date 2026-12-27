@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import digest, foresight, inventory, learning, logsources, oncall, resources, slo
 from .analyzer import analyze_incidents
-from .clusters import EXTERNAL, ClusterError, KubeReader, namespaces_of
+from .clusters import CLUSTER_WIDE, EXTERNAL, ClusterError, KubeReader, namespace_directory, namespaces_of
 from .config import settings
 from .deps import get_audit_service, get_documents, get_llm_gateway, get_log_store, get_status_store, get_telemetry
 from .incidents import LOG_SPIKE, NEW_ERROR, IncidentService
@@ -41,12 +41,16 @@ class FailureLog:
 
 
 def scan_pods(service, registry, failures, reader_factory=KubeReader):
-    status = {}
+    status, active = {}, {}
+    for row in service.store.active(): active.setdefault((row["cluster_id"], row["namespace"]), []).append(row)
     for cfg in registry.clusters.values():
-        names, errors = namespaces_of(cfg), 0
+        (names, reachable), errors = namespace_directory.lookup(cfg), 0
+        if reachable and names and cfg.discovers_namespaces:
+            for (cluster_id, ns), rows in active.items():
+                if cluster_id == cfg.id and ns not in names and ns != CLUSTER_WIDE: service.namespace_deleted(rows, datetime.now(timezone.utc).isoformat())
         for ns in names:
             try:
-                service.collect(reader_factory(cfg), ns, "event-watcher")
+                service.collect(reader_factory(cfg), ns, "event-watcher", active.get((cfg.id, ns), ()))
                 failures.ok((cfg.id, ns), cfg.id, {"namespace": ns})
             except Exception as error:
                 errors += 1
@@ -123,6 +127,7 @@ def scan_inventory(registry, documents, telemetry, failures, reader_factory=Kube
                 telemetry.add_usage(now, rows); telemetry.add_pod_usage(now, pods); totals["usage_rows"] += len(rows)
             except ClusterError: pass  # neither the nodes nor metrics-server answered; the pages say that nothing was measured
     fresh = [s for s in inventory.snapshots(documents, {c.id: set(namespaces_of(c)) for c in registry.clusters.values()}) if s["at"] == now.isoformat()]
+    if service is not None and foresight.load(documents).open_incidents: foresight.open_incidents({"items": foresight.blocked_items(fresh)}, service, now, resources.HOLD)
     slo.record_readiness(slo.load(documents), fresh, telemetry, now)
     return totals
 

@@ -172,6 +172,7 @@ Lệnh này giữ cơ sở dữ liệu, bản sao lưu và mật khẩu để c�
 | Pod `ImagePullBackOff` | Cụm không tải được image: dùng `--registry … --push` hoặc `--pull-secret` |
 | `aiops-postgres-0` ở trạng thái `Pending` | Cụm không cấp được ổ đĩa: chọn `--storage-class`, hoặc `--ephemeral` để chạy thử |
 | Trang Tài nguyên thiếu ổ đĩa và mạng | Cụm chặn cổng 10250 của node, hoặc tài khoản cài không phải quản trị cụm. Trang nói rõ lý do |
+| Chỉ vài node thiếu ổ đĩa và mạng | Tường lửa trên node đó chặn cổng 10250. Với ufw, chạy trên từng node: `ufw allow from <mạng pod> to any port 10250 proto tcp`, và một lệnh như vậy cho IP của mỗi node khác |
 | Pod không tạo được | Admission policy của cụm chặn: xem `kubectl -n aiops get events` |
 | Quên mật khẩu quản trị | Xem [khôi phục truy cập](OPERATIONS-RUNBOOK.md#mat-quyen-quan-tri) |
 

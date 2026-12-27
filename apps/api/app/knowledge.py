@@ -54,10 +54,16 @@ class Context:
 
 
 # Each entry: (rule id, category, weight, matcher, title, cause, steps). Matcher returns a facts dict or None.
+PASSING = re.compile(r"^(?!.*\b(?:ERROR|FATAL)\b).*(?:\b(?:WARN|WARNING|INFO|DEBUG)\b|\b(?:will retry|retrying|sẽ thử lại)\b)", re.IGNORECASE)
+
+
 def _log(pattern):
     def match(ctx):
-        found = ctx.find(pattern, ctx.logs)
-        return {"log_line": _excerpt(ctx.logs, found)} if found else None
+        found = [_excerpt(ctx.logs, m) for m in re.finditer(pattern, ctx.logs, re.IGNORECASE)]
+        if not found: return None
+        serious = next((line for line in found if not PASSING.search(line)), None)
+        # The application went on after a warning, so it is a weaker lead than the line it died with.
+        return {"log_line": serious} if serious else {"log_line": found[0], "only_a_warning": True}
     return match
 
 
@@ -83,6 +89,14 @@ def _exit(code):
         names = sorted(name for name, value in ctx.exit_codes().items() if value == code)
         return {"exit_code": code, "containers": names} if names else None
     return match
+
+
+def _finished(ctx):
+    if "CrashLoopBackOff" not in ctx.signals: return None
+    status = (ctx.evidence.get("pod") or {}).get("status") or {}
+    names = sorted(c.get("name", "?") for c in status.get("containerStatuses") or [] if c.get("restartCount") and
+                   any(((c.get(s) or {}).get("terminated") or {}).get("exitCode") == 0 for s in ("state", "lastState")))
+    return {"exit_code": 0, "containers": names} if names else None
 
 
 def _rollout(ctx):
@@ -180,18 +194,18 @@ RULES = (
      _t("Node thiếu RAM hoặc ổ đĩa nên kubelet đẩy pod ra.", "The node ran short of memory or disk, so the kubelet evicted the pod."),
      (_step("Kiểm tra áp lực RAM và ổ đĩa của node vào thời điểm đó", "Check memory and disk pressure on the node at that time"),
       _step("Đặt request sát thực tế và giới hạn ephemeral-storage", "Set realistic requests and an ephemeral-storage limit", "medium"))),
-    ("dns", "network", 86, _log(r"(no such host|could not resolve host|Name or service not known|Temporary failure in name resolution|getaddrinfo (ENOTFOUND|EAI_AGAIN)|UnknownHostException)"),
+    ("dns", "network", 86, _log(r"(no such host|could not resolve host|Name or service not known|Temporary failure in name resolution|getaddrinfo (ENOTFOUND|EAI_AGAIN)|UnknownHostException|không phân giải được)"),
      _t("Không phân giải được tên miền", "A hostname could not be resolved"),
      _t("Ứng dụng gọi một tên không tồn tại, hoặc DNS trong cụm gặp sự cố.", "The application uses a name that does not exist, or cluster DNS is failing."),
      (_step("Kiểm tra tên Service và namespace trong cấu hình kết nối", "Check the Service name and namespace in the connection settings"),
       _step("Kiểm tra CoreDNS và NetworkPolicy cho cổng 53", "Check CoreDNS and any NetworkPolicy affecting port 53"))),
-    ("db-auth", "dependency", 89, _log(r"(password authentication failed|Access denied for user|authentication failed|WRONGPASS|NOAUTH|SASL authentication)"),
+    ("db-auth", "dependency", 89, _log(r"(password authentication failed|Access denied for user|authentication failed|WRONGPASS|NOAUTH|SASL authentication|sai mật khẩu|đăng nhập (thất bại|không thành công))"),
      _t("Sai thông tin đăng nhập tới dịch vụ phụ thuộc", "Login to a dependency failed"),
      _t("Database, cache hoặc queue từ chối đăng nhập. Hay gặp sau khi đổi mật khẩu mà chưa khởi động lại ứng dụng.",
         "A database, cache or queue rejected the login. This is common after a password rotation without an application restart."),
      (_step("Đối chiếu thời điểm đổi mật khẩu với lần khởi động gần nhất của ứng dụng", "Compare the last password change with the application's last restart"),
       _step("Cập nhật Secret rồi khởi động lại cuốn chiếu", "Update the Secret, then do a rolling restart", "medium"))),
-    ("connection", "dependency", 84, _log(r"(connection refused|ECONNREFUSED|connection timed out|ETIMEDOUT|i/o timeout|No route to host|Connection reset by peer|dial tcp)"),
+    ("connection", "dependency", 84, _log(r"(connection refused|ECONNREFUSED|connection timed out|ETIMEDOUT|i/o timeout|No route to host|Connection reset by peer|dial tcp|không (thể )?kết nối|mất kết nối|kết nối (bị từ chối|thất bại)|từ chối kết nối)"),
      _t("Không kết nối được tới dịch vụ phụ thuộc", "A dependency could not be reached"),
      _t("Dịch vụ đích chưa chạy, sai cổng, hoặc bị NetworkPolicy hay firewall chặn.",
         "The target service is down, the port is wrong, or a NetworkPolicy or firewall blocks it."),
@@ -218,7 +232,7 @@ RULES = (
      _t("Cổng đã bị chiếm", "The port is already in use"),
      _t("Hai tiến trình trong cùng pod dùng chung cổng, hoặc hostNetwork bị trùng cổng.", "Two processes in the pod share a port, or hostNetwork causes a conflict."),
      (_step("Đổi cổng của một container hoặc bỏ hostNetwork", "Change one container's port or stop using hostNetwork", "medium"),)),
-    ("missing-env", "configuration", 82, _log(r"((environment variable|env var|config(uration)?)[^\n]{0,60}(not set|missing|required|undefined)|KeyError: '[A-Z_]{3,}')"),
+    ("missing-env", "configuration", 82, _log(r"((environment variable|env var|config(uration)?)[^\n]{0,60}(not set|missing|required|undefined)|(?-i:KeyError: '[A-Z][A-Z0-9_]{2,}'))"),
      _t("Thiếu biến môi trường hoặc cấu hình bắt buộc", "A required setting is missing"),
      _t("Ứng dụng dừng vì không tìm thấy cấu hình bắt buộc.", "The application stopped because a required setting was not found."),
      (_step("Bổ sung biến vào ConfigMap hoặc Secret, kiểm tra đúng tên khóa", "Add the setting to the ConfigMap or Secret and check the key name", "medium"),)),
@@ -227,6 +241,12 @@ RULES = (
      _t("Log có ngoại lệ không được xử lý hoặc thiếu module.", "The log shows an unhandled exception or a missing module."),
      (_step("Đọc dòng đầu và dòng cuối của stack trace để tìm vị trí lỗi", "Read the first and last lines of the stack trace to locate the fault"),
       _step("Quay lại bản trước nếu lỗi xuất hiện sau lần deploy", "Roll back if the error started with a deployment", "medium"))),
+    ("file-missing", "configuration", 76, _log(r"(FileNotFoundError|FileNotFoundException|ENOENT|no such file or directory|không tìm thấy (tệp|file))"),
+     _t("Ứng dụng không tìm thấy một tệp cần dùng", "The application did not find a file it needs"),
+     _t("Tệp không có trong image, hoặc ConfigMap, Secret hay ổ đĩa chứa nó chưa được mount đúng đường dẫn.",
+        "The file is not in the image, or the ConfigMap, Secret or volume that holds it is not mounted at that path."),
+     (_step("So đường dẫn trong log với volumeMounts của container", "Compare the path in the log with the container's volumeMounts"),
+      _step("Kiểm tra tệp có trong image và biến cấu hình trỏ đúng đường dẫn", "Check that the image has the file and the setting points to the right path"))),
     ("exit-127", "configuration", 78, _exit(127),
      _t("Không tìm thấy lệnh khởi động", "The start command was not found"),
      _t("Mã thoát 127: command hoặc args trỏ tới file không có trong image.", "Exit code 127: command or args points to a file missing from the image."),
@@ -285,6 +305,12 @@ RULES = (
      _t("Pod chờ ổ đĩa nên không khởi động. Thường do thiếu StorageClass, hết chỗ, hoặc ổ đĩa nằm ở vùng khác.", "The pod waits for its volume and does not start. The StorageClass may be missing, storage may be full, or the disk is in another zone."),
      (_step("Đọc event của PVC để biết lý do", "Read the events of the volume claim for the reason"),
       _step("Kiểm tra cụm có StorageClass mà PVC yêu cầu", "Check that the cluster has the StorageClass the claim asks for"))),
+    ("pods-not-created", "configuration", 87, _early("pods_blocked"),
+     _t("Kubernetes từ chối tạo pod", "Kubernetes refuses to create the pods"),
+     _t("Deployment có mặt nhưng pod không được tạo, nên không có log nào. Thường do hết hạn mức (quota), thiếu ServiceAccount hoặc chính sách của cụm chặn.",
+        "The Deployment exists but its pods are not created, so there are no logs. A used-up quota, a missing ServiceAccount or a cluster policy is the usual reason."),
+     (_step("Đọc lý do trong phần bằng chứng", "Read the reason in the evidence"),
+      _step("Tạo ServiceAccount còn thiếu, tăng hạn mức, hoặc sửa pod cho đúng chính sách", "Create the missing ServiceAccount, raise the quota, or change the pod to satisfy the policy", "medium"))),
     ("early-warning", "configuration", 71, _signal("EarlyWarning"),
      _t("Sắp có sự cố nếu không xử lý", "This will cause an incident if nothing is done"),
      _t("Kiểm tra định kỳ phát hiện một giới hạn sắp tới: chứng chỉ hết hạn hoặc ổ đĩa đầy.", "A periodic check found a limit that is about to be reached: an expiring certificate or a full volume."),
@@ -293,6 +319,17 @@ RULES = (
      _t("Hệ thống giám sát gửi cảnh báo", "A monitoring system sent an alert"),
      _t("Cảnh báo do hệ thống khác gửi vào, chưa rõ nguyên nhân từ dữ liệu của cụm.", "Another system sent this alert. The cluster data does not show a cause yet."),
      (_step("Mở biểu đồ của cảnh báo và so với các thay đổi gần đây", "Open the alert's graph and compare it with recent changes"),)),
+    ("exit-0", "configuration", 62, _finished,
+     _t("Chương trình chạy xong rồi thoát, không phải bị lỗi", "The program finishes normally instead of staying up"),
+     _t("Mã thoát 0: tiến trình làm xong việc và kết thúc. Deployment luôn khởi động lại nó, nên trông giống bị lỗi liên tục.",
+        "Exit code 0: the process did its work and ended. A Deployment always starts it again, which looks like a crash loop."),
+     (_step("Nếu đây là việc chạy một lần, chuyển sang Job hoặc CronJob", "If this is one-time work, use a Job or CronJob", "medium"),
+      _step("Nếu là dịch vụ, kiểm tra lệnh khởi động có chạy ở nền (daemon) rồi thoát không", "If it is a service, check whether the start command goes to the background and exits"))),
+    ("job-failed", "application", 45, _signal("JobFailed"),
+     _t("Job chạy thất bại", "A job failed"),
+     _t("Lần chạy gần nhất của Job kết thúc với lỗi. Log đã thu chưa cho thấy nguyên nhân cụ thể.", "The last run of the job ended with an error. The collected logs do not show a specific cause."),
+     (_step("Xem log và mã thoát của pod trong phần bằng chứng", "Read the pod's log and exit code in the evidence"),
+      _step("Sửa nguyên nhân rồi chạy lại Job", "Fix the cause, then run the job again", "medium"))),
     ("crash-generic", "unknown", 40, _signal("CrashLoopBackOff"),
      _t("Container khởi động rồi dừng liên tục", "The container keeps starting and exiting"),
      _t("Chưa thấy nguyên nhân cụ thể trong log đã thu.", "The collected logs do not show a specific cause."),
@@ -332,6 +369,7 @@ def diagnose(incident: dict) -> dict:
     for rule, category, weight, matcher, title, cause, steps in RULES:
         facts = matcher(ctx)
         if facts is not None:
+            if facts.pop("only_a_warning", False): weight -= 30
             findings.append({"rule": rule, "category": category, "weight": weight, "title": title, "cause": cause,
                              "facts": facts, "steps": list(steps)})
     findings.sort(key=lambda item: -item["weight"])

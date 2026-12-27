@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import db, experience
 from .prompting import compact_evidence, dumps
-from .clusters import EXTERNAL, ClusterError, KubeReader, gitops_owner, safe_manifest
+from .clusters import EXTERNAL, KINDS, ClusterError, KubeReader, gitops_owner, safe_manifest
 from .watchdog import prometheus_values, resource_metrics
 from .ownership import pod_owner
 from .incident_history import history_view, event, observe, pod_observation, search_memory
@@ -28,7 +28,8 @@ from .llm import LLMError
 from .workloads import workload_key, workload_of
 
 # Fault signals read from pod status and events.
-POD_SIGNALS = {"CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Evicted", "CreateContainerConfigError", "FailedScheduling"}
+POD_SIGNALS = {"CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Evicted", "CreateContainerConfigError", "FailedScheduling", "JobFailed"}
+JOB_WAIT = timedelta(seconds=30)  # a retry usually starts sooner
 SIGNAL_ALIASES = {"ErrImagePull": "ImagePullBackOff", "InvalidImageName": "ImagePullBackOff",
                   "CreateContainerError": "CreateContainerConfigError"}
 LOG_SPIKE = "LogErrorSpike"
@@ -349,6 +350,22 @@ def signals(pod, events):
     return sorted(found)
 
 
+def job_failed(pod, now) -> bool:
+    """A pod of a Job that ended with an error and was not followed by a retry."""
+    if pod.get("status", {}).get("phase") != "Failed" or workload_of(pod)[0] not in ("Job", "CronJob"): return False
+    ends = [c["state"]["terminated"]["finishedAt"] for c in pod["status"].get("containerStatuses") or [] if ((c.get("state") or {}).get("terminated") or {}).get("finishedAt")]
+    return not ends or now - datetime.fromisoformat(max(ends)) >= JOB_WAIT
+
+
+def without_retried(pods) -> list[dict]:
+    """Failed pods of a Job stay around after a retry. Only the newest run of a Job says how it is doing."""
+    newest = {}
+    for pod in pods:
+        key, made = workload_of(pod), pod["metadata"].get("creationTimestamp") or ""
+        if key[0] in ("Job", "CronJob"): newest[key] = max(newest.get(key, ""), made)
+    return [p for p in pods if p.get("status", {}).get("phase") != "Failed" or (p["metadata"].get("creationTimestamp") or "") >= newest.get(workload_of(p), "")]
+
+
 def worst_state(current, new):
     """A workload is healthy only when every pod is; one failing pod marks the whole workload."""
     order = {"not_observed": 0, "unknown": 1, "observed": 2}
@@ -382,7 +399,7 @@ class IncidentService:
             row, change = self.store.record(doc, self.notifier.plan(doc), lambda merged: self.notifier.plan(merged, 'reopened'))
         else:
             row, change = self.store.record(doc)
-        if change != "seen":
+        if change not in ("seen", "pod_replaced"):
             # A failing pod is seen on every poll. Recording each sighting would bury real decisions in the audit chain.
             self.audit.record(actor, "incident." + change, row["id"], {"cluster_id": row["cluster_id"], "signals": row["signals"]})
         if change in ("created", "reopened") and self.notifier is not None:
@@ -401,8 +418,12 @@ class IncidentService:
     def evidence(self, reader, ns, pod, events, reasons):
         meta = pod["metadata"]
         logs, unavailable = {}, []
-        statuses = {c.get("name"): c for c in pod.get("status", {}).get("containerStatuses", [])}
-        for container in pod.get("spec", {}).get("containers", [])[:5]:
+        status = pod.get("status", {})
+        # While an init container fails, the others have not started and have no log.
+        stuck = {c.get("name") for c in status.get("initContainerStatuses") or [] if not c.get("ready") and ((c.get("restartCount") or 0) > 0 or (c.get("state") or {}).get("terminated"))}
+        statuses = {c.get("name"): c for c in (status.get("containerStatuses") or []) + (status.get("initContainerStatuses") or [])}
+        starting = [c for c in pod.get("spec", {}).get("initContainers") or [] if c["name"] in stuck]
+        for container in (starting or pod.get("spec", {}).get("containers", []))[:5]:
             try: logs[container["name"]] = reader.logs(ns, meta["name"], container["name"])
             except ClusterError: unavailable.append(container["name"])
             if statuses.get(container['name'],{}).get('restartCount',0)>0:
@@ -423,12 +444,31 @@ class IncidentService:
             if len(clean) <= 45000: return json.loads(clean)
         raise ClusterError("evidence_too_large", 413)
 
-    def collect(self, reader: KubeReader, ns: str, actor: str):
+    @staticmethod
+    def deleted(reader, ns, row) -> bool:
+        """True only when the cluster says that the workload does not exist, not when it cannot be asked."""
+        kind, name = row["workload"]["kind"], row["workload"]["name"]
+        try:
+            if kind in ("Job", "CronJob"): return name not in {j["metadata"]["name"] for j in reader.optional(ns, "jobs" if kind == "Job" else "cronjobs")}
+            if kind == "Pod": reader.pod(ns, name)
+            elif kind in KINDS: reader.workload(ns, kind, name)
+        except ClusterError as error: return error.missing
+        return False
+
+    def namespace_deleted(self, rows, at):
+        for row in rows:
+            self.store.mutate(row["id"], lambda doc: observe(doc, "not_observed", at)[0])
+            if row["observation"]["state"] != "not_observed": self.audit.record("event-watcher", "incident.observation_changed", row["id"], {"state": "not_observed"})
+
+    def collect(self, reader: KubeReader, ns: str, actor: str, active=()):
+        """active: open incidents of this namespace, to close those whose workload was deleted."""
         result = []
         scan_at=utcnow().isoformat()
         observations={}
         troubled={}
-        for pod in reader.pods(ns):
+        present=reader.pods(ns)
+        names={p["metadata"]["name"] for p in present}
+        for pod in without_retried(present):
             meta = pod["metadata"]
             fingerprint = fingerprint_for(reader.cfg.id, ns, pod)
             state = pod_observation(pod, [])
@@ -437,6 +477,7 @@ class IncidentService:
                 # Events are only needed for pods that are not healthy; this keeps polling cheap on large namespaces.
                 events = reader.events(ns, meta["uid"])
                 reasons = signals(pod, events)
+                if job_failed(pod, utcnow()): reasons = sorted({*reasons, "JobFailed"})
                 state = pod_observation(pod, reasons)
             observations[meta["uid"]] = state
             observations[fingerprint] = worst_state(observations.get(fingerprint), state)
@@ -448,7 +489,8 @@ class IncidentService:
             found = sorted({reason for item in pods for reason in item[2]})
             known = self.store.find(fingerprint)
             sighting = {"signals": found, "severity": severity_of(found), "last_seen": scan_at}
-            if known and merge_detection(known, sighting)[1] == "seen":
+            replaced = bool(known) and known["pod"] not in names
+            if known and not replaced and merge_detection(known, sighting)[1] == "seen":
                 # Nothing new: skip log and metric reads, only count the sighting.
                 result.append(self.store.mutate(known["id"], lambda doc: merge_detection(doc, sighting)[0]))
                 continue
@@ -456,8 +498,11 @@ class IncidentService:
             evidence["affected_pods"] = {"count": len(pods), "names": sorted(p["metadata"]["name"] for p, _, _ in pods)[:10]}
             doc = new_incident(fingerprint=fingerprint, cluster_id=reader.cfg.id, namespace=ns, pod=pod["metadata"]["name"],
                                workload=workload_of(pod), found=found, evidence=evidence, at=scan_at)
+            if replaced: doc["pod_replaced"] = True
             row, _ = self.save(doc, actor)
             result.append(row)
+        for row in active:
+            if row["fingerprint"] not in observations and self.deleted(reader, ns, row): observations[row["fingerprint"]] = "not_observed"
         for transition in self.store.observe_scope(reader.cfg.id,ns,observations,scan_at):
             self.audit.record(actor,"incident.observation_changed",transition['id'],{'state':transition['state']})
         if self.notifier is not None and getattr(self.notifier,'outbox_enabled',False):drain(self.store,self.notifier,self.audit,actor)

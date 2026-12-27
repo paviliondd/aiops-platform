@@ -7,7 +7,7 @@ from . import lifecycle
 from .incident_history import history_view
 
 EVENTS = {
-    "detected": ("Phát hiện sự cố", "Incident detected"), "signals_changed": ("Xuất hiện dấu hiệu mới", "New signals appeared"),
+    "detected": ("Phát hiện sự cố", "Incident detected"), "signals_changed": ("Xuất hiện dấu hiệu mới", "New signals appeared"), "cause_changed": ("Nguyên nhân thay đổi sau khi pod được thay", "The cause changed after the pod was replaced"),
     "reopened": ("Mở lại", "Reopened"), "acknowledged": ("Có người nhận xử lý", "Someone took it"), "assigned": ("Đổi người xử lý", "Reassigned"),
     "resolved": ("Đã xử lý xong", "Resolved"), "auto_resolved": ("Tự đóng vì workload đã khỏe", "Closed automatically, the workload is healthy"),
     "escalated": ("Báo lên cấp trên", "Escalated"), "analysis_complete": ("AI phân tích xong", "AI analysis finished"),

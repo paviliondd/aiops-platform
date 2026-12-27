@@ -30,8 +30,8 @@ KINDS = {"Deployment": "deployments", "StatefulSet": "statefulsets", "DaemonSet"
 
 
 class ClusterError(Exception):
-    def __init__(self, code: str, status: int = 409):
-        self.code, self.status = code, status
+    def __init__(self, code: str, status: int = 409, missing: bool = False):
+        self.code, self.status, self.missing = code, status, missing  # missing: the cluster answered that it does not exist
         super().__init__(code)
 
 
@@ -166,7 +166,7 @@ class KubeReader:
                 with client.stream("GET", self.cfg.server.rstrip("/") + path, params=params,
                                    headers={"Authorization": "Bearer " + token, **({"Accept": accept} if accept else {})}) as res:
                     if res.status_code != 200:
-                        raise ClusterError("kubernetes_request_denied" if res.status_code in (401,403) else "kubernetes_unavailable", 502)
+                        raise ClusterError("kubernetes_request_denied" if res.status_code in (401,403) else "kubernetes_unavailable", 502, missing=res.status_code == 404)
                     body = bytearray()
                     for chunk in res.iter_bytes():
                         body.extend(chunk)

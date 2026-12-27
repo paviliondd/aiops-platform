@@ -133,6 +133,22 @@ def test_collector_audits_failure_once_and_recovery_once(tmp_path):
     assert [e.action for e in reversed(audit.list())] in (["collector.failed", "collector.recovered"], ["collector.recovered", "collector.failed"])
 
 
+def test_incidents_of_a_deleted_namespace_recover_but_not_while_the_cluster_is_silent(tmp_path, monkeypatch):
+    from .fakes import problem
+    cfg = config(tmp_path).model_copy(update={"namespaces": ("*",)})
+    svc, registry = IncidentService(MemoryIncidentStore(), AuditService(InMemoryAuditStore())), Registry(json.dumps([cfg.model_dump(mode="json")]))
+    svc.store.record(problem(namespace="gone"))
+    seen = {"names": ("shop",), "reachable": False}
+    monkeypatch.setattr(watcher.namespace_directory, "lookup", lambda c: (seen["names"], seen["reachable"]))
+    class R:
+        def __init__(self, cfg): self.cfg = cfg
+        def pods(self, ns): return []
+    def state(): watcher.scan_pods(svc, registry, watcher.FailureLog(svc.audit), R); return svc.store.list()[0]["observation"]["state"]
+    assert state() == "observed"
+    seen["reachable"] = True
+    assert state() == "not_observed"
+
+
 def test_log_scan_totals_and_failed_namespace(tmp_path):
     class R:
         def __init__(self, cfg): self.cfg = cfg

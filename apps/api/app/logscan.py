@@ -18,8 +18,8 @@ from .clusters import ClusterError
 from .workloads import workload_of
 
 TIMESTAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})) ?(.*)$")
-FATAL = re.compile(r"\b(FATAL|CRITICAL|EMERG(?:ENCY)?|PANIC|panic:|OutOfMemoryError|segmentation fault)\b|\"(?:level|severity)\"\s*:\s*\"(?:fatal|critical|panic)\"|\blevel=(?:fatal|panic|critical)\b", re.I)
-ERROR = re.compile(r"\b(ERROR|ERR|SEVERE|Exception|Traceback|Unhandled)\b|\w+(?:Error|Exception)\b:|\"(?:level|severity)\"\s*:\s*\"(?:error|err)\"|\blevel=(?:error|err)\b|\s5\d\d\s+\d+\s*(?:\"|$)")
+FATAL = re.compile(r"\b(FATAL|CRITICAL|EMERG(?:ENCY)?|PANIC|panic:|OutOfMemoryError|segmentation fault|(?-i:NGHIÊM TRỌNG))\b|\"(?:level|severity)\"\s*:\s*\"(?:fatal|critical|panic)\"|\blevel=(?:fatal|panic|critical)\b", re.I)
+ERROR = re.compile(r"\b(ERROR|ERR|SEVERE|(?-i:LỖI)|Exception|Traceback|Unhandled)\b|\w+(?:Error|Exception)\b:|\"(?:level|severity)\"\s*:\s*\"(?:error|err)\"|\blevel=(?:error|err)\b|\s5\d\d\s+\d+\s*(?:\"|$)")
 # "0 errors", "error=null" and debug/info lines that merely mention the word are not failures.
 BENIGN = re.compile(r"\b(?:0|no|without) errors?\b|\berrors?[\"']?\s*[=:]\s*(?:0|null|none|nil|false|\"\")(?:\W|$)|\"(?:level|severity)\"\s*:\s*\"(?:info|debug|trace)\"|\blevel=(?:info|debug|trace)\b", re.I)
 CONTINUATION = re.compile(r"^(?:\s+|at |Caused by|\.\.\. \d+ more|File \"|[A-Za-z_.]+(?:Error|Exception)\b)")

@@ -607,11 +607,11 @@ def test_6_1_to_6_6_and_7_1_to_7_3_ops_chaos_multicloud_and_security_suite():
     assert "aiops-vault-ha" in ha_stack
     assert "CronJob" in ha_stack
 
-    # 7.1 Chaos simulation across all 6 Kubernetes fault signals & MTTR verification
+    # 7.1 Chaos simulation across all Kubernetes fault signals & MTTR verification
     chaos_res = client.post("/api/ops/chaos/simulate", headers=operator, json={})
     assert chaos_res.status_code == 200
     chaos_body = chaos_res.json()
-    assert chaos_body["signals_tested"] == 6
+    assert chaos_body["signals_tested"] == 7
     assert chaos_body["all_passed"] is True
     # A drill in memory measures no recovery time and must not leave incidents behind.
     assert chaos_body["mttr_seconds"] is None

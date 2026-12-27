@@ -71,6 +71,31 @@ def test_repeat_sightings_do_not_reread_logs(incident_store, tmp_path):
     assert first > 0 and len(calls) == first
 
 
+def test_a_replaced_pod_that_fails_for_another_reason_gets_a_new_diagnosis(incident_store, tmp_path):
+    svc, log = service(incident_store), ["getaddrinfo ENOTFOUND db"]
+    def look(name):
+        r = reader_with(tmp_path, pod(name, name)); r.logs = lambda *a: log[0]
+        return svc.collect(r, "shop", "op")[0]
+    first = look("web-1"); same = look("web-2")
+    assert [d["diagnosis"]["findings"][0]["rule"] for d in (first, same)] == ["dns", "dns"] and same["pod"] == "web-2" and same["evidence_hash"] == first["evidence_hash"]
+    log[0] = "FATAL: password authentication failed for user shop"
+    changed = look("web-3")
+    assert changed["id"] == first["id"] and changed["diagnosis"]["findings"][0]["rule"] == "db-auth" and changed["timeline"][-1]["kind"] == "cause_changed"
+    assert [e.action for e in reversed(svc.audit.list())] == ["incident.created", "incident.cause_changed"] and len(incident_store.evidence_history(first["id"])) == 2
+
+
+def test_an_incident_recovers_when_its_workload_was_deleted(incident_store, tmp_path):
+    from app.clusters import ClusterError
+    svc = service(incident_store); svc.collect(reader_with(tmp_path, pod("web-1", "u1")), "shop", "op")
+    r, answer = reader_with(tmp_path), [ClusterError("kubernetes_unavailable", 502)]
+    def workload(ns, kind, name): raise answer[0]
+    r.workload = workload
+    def state(): svc.collect(r, "shop", "op", incident_store.active()); return incident_store.list()[0]["observation"]["state"]
+    assert state() == "unknown"  # the cluster did not say that it is gone
+    answer[0] = ClusterError("kubernetes_unavailable", 502, missing=True)
+    assert state() == "not_observed"
+
+
 def test_new_signal_updates_evidence_and_asks_for_new_analysis(incident_store, tmp_path):
     svc = service(incident_store)
     row = svc.collect(reader_with(tmp_path, pod("web-1", "u1")), "shop", "op")[0]

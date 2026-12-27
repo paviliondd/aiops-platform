@@ -245,3 +245,22 @@ def test_api(cluster, incident_store):
     assert client.post("/api/capacity/prices", json={"cpu_core_month": 20, "memory_gib_month": 3}, headers=auth("admin")).status_code == 200
     assert client.get("/api/capacity", headers=auth()).json()["prices"]["cpu_core_month"] == 20
     assert client.post("/api/capacity/prices", json={"cpu_core_month": -1}, headers=auth("admin")).status_code == 422
+
+
+def test_a_deployment_whose_pods_are_refused_opens_an_incident(cluster, telemetry, incident_store):
+    d = deployment(ready=0); d["status"]["conditions"] = [{"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate", "message": 'pods "web-1" is forbidden: exceeded quota: team'}]
+    cluster.deployments = [d]
+    from app import inventory
+    found = foresight.blocked_items([inventory.snapshot(cluster, "shop", NOW)])
+    foresight.open_incidents({"items": found}, service(incident_store), NOW)
+    row = incident_store.list()[0]
+    first = row["diagnosis"]["findings"][0]
+    assert (row["workload"], first["rule"]) == ({"kind": "Deployment", "name": "web"}, "pods-not-created") and "exceeded quota" in first["facts"]["event"]
+
+
+def test_a_service_without_pods_is_a_warning(cluster, telemetry):
+    def svc(name, selector): return {"metadata": {"name": name}, "spec": {"selector": selector, "ports": [{"port": 80}]}}
+    leader = {"metadata": {"name": "db-0", "uid": "db-0", "labels": {"app": "db", "role": "leader"}}, "spec": {"containers": [{"name": "db"}]}, "status": {"phase": "Running"}}
+    cluster.podlist = [leader]
+    cluster.extra["services"] = [svc("web", {"app": "web"}), svc("typo", {"app": "wbe"}), svc("leader", {"role": "leader"}), svc("external", None)]
+    assert [(i["check"], i["target"]) for i in scan(cluster, telemetry)["items"]] == [("service_empty", "typo")]

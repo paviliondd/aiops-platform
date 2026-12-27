@@ -132,6 +132,8 @@ def scan_limits(inventories, usage):
     items = []
     for s in inventories:
         scope = (s["cluster_id"], s["namespace"])
+        for service in s["services"]:
+            if not service.get("matches", True): items.append(_item("service_empty", "medium", scope, service["name"], None))
         for w in s["workloads"]:
             name = w["kind"] + "/" + w["name"]
             for container, r in w["resources"].items():
@@ -169,11 +171,17 @@ INCIDENT_KIND = {"certificate": "Certificate", "volume": "PersistentVolumeClaim"
                  **{"node_" + check: "Node" for check in ("down", "pressure", "disk", "image_disk", "inodes", "memory", "pids")}}
 
 
+def blocked_items(inventories) -> list[dict]:
+    """Workloads whose pods Kubernetes refuses to create. Checked every minute, like a dead node."""
+    return [{**_item("pods_blocked", "high", (s["cluster_id"], s["namespace"]), w["name"], None, reason=w["blocked"]), "kind": w["kind"]}
+            for s in inventories for w in s["workloads"] if w.get("blocked")]
+
+
 def open_incidents(result, service, now, hold=HOLD) -> int:
     """High findings that will break something become incidents, so they are assigned and closed like any other."""
     count = 0
     for item in result["items"]:
-        kind = INCIDENT_KIND.get(item["check"])
+        kind = item.get("kind") or INCIDENT_KIND.get(item["check"])
         if item["level"] != "high" or kind is None or not item["namespace"]: continue
         fingerprint = content_hash(workload_key(item["cluster_id"], item["namespace"], kind, item["target"]))
         facts = ", ".join(f"{k}: {v}" for k, v in item["facts"].items())
