@@ -181,7 +181,6 @@ add_cluster() {
   fi
   case "$(uname -m)" in x86_64|amd64|aarch64|arm64) ;; *) die "Chỉ hỗ trợ máy amd64 và arm64." "Only amd64 and arm64 machines are supported." ;; esac
   [ -d /run/systemd/system ] || have openrc-run || die "Máy này chưa có Kubernetes, và k3s cần systemd hoặc OpenRC. Trên WSL: thêm [boot] systemd=true vào /etc/wsl.conf rồi chạy wsl --shutdown. Trong container: hãy chạy trên máy chủ thật." "This machine has no Kubernetes, and k3s needs systemd or OpenRC. On WSL: add [boot] systemd=true to /etc/wsl.conf and run wsl --shutdown. Inside a container: run on the host instead."
-  [ "$(id -u)" = 0 ] || have sudo || die "Cần quyền root hoặc sudo để cài k3s." "Installing k3s needs root or sudo."
   if port_used 6443; then die "Cổng 6443 đang được dùng, có thể máy này đã chạy Kubernetes. Hãy trỏ KUBECONFIG tới cụm đó." "Port 6443 is in use, so this machine may already run Kubernetes. Point KUBECONFIG at that cluster."; fi
   memory=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo); disk=$(df -Pm /var/lib 2>/dev/null | awk 'NR==2{print $4}')
   [ "${memory:-0}" -ge 1800 ] || die "Máy chỉ có ${memory:-?} MB RAM. Cần ít nhất 2 GB, nên có 4 GB." "This machine has only ${memory:-?} MB of memory. At least 2 GB is needed, 4 GB is better."
@@ -192,6 +191,7 @@ add_cluster() {
     say "Có thể cài k3s $K3S_VERSION, một bản Kubernetes gọn chạy như dịch vụ hệ thống. Gỡ bằng: k3s-uninstall.sh" "k3s $K3S_VERSION, a small Kubernetes that runs as a system service, can be installed. Remove it with: k3s-uninstall.sh"
     confirm "Cài k3s?" "Install k3s?" || exit 0
   fi
+  [ "$(id -u)" = 0 ] || have sudo || die "Cần quyền root hoặc sudo để cài k3s." "Installing k3s needs root or sudo."
   # Its ingress controller takes ports 80 and 443 of the whole machine, so leave it out when a web server is there.
   if port_used 80 || port_used 443; then exec_args="server --disable traefik"; warn "Cổng 80 hoặc 443 đang được dùng nên không cài Ingress của k3s." "Port 80 or 443 is in use, so the k3s ingress is left out."; fi
   if have ufw && as_root ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
