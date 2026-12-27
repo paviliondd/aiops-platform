@@ -9,12 +9,12 @@ import { atLeast, useMe } from "../lib/useMe";
 type Item = { href: string; label: string; min?: string; local?: boolean };
 const groups: { label: string; items: Item[] }[] = [
   { label: "Monitor", items: [
-    { href: "/now", label: "Overview" }, { href: "/services", label: "Services" }, { href: "/incidents", label: "Incidents" }, { href: "/logs", label: "Error logs" },
+    { href: "/now", label: "Overview" }, { href: "/services", label: "Services" }, { href: "/usage", label: "CPU & memory" }, { href: "/incidents", label: "Incidents" }, { href: "/logs", label: "Error logs" },
     { href: "/changes", label: "Change timeline" }, { href: "/chat", label: "Ask AIOps", min: "operator" }] },
   { label: "Prevent", items: [
     { href: "/slo", label: "SLOs" }, { href: "/warnings", label: "Early warnings" }, { href: "/capacity", label: "Right-sizing" }, { href: "/posture", label: "Configuration check" }] },
   { label: "Respond", items: [
-    { href: "/oncall", label: "On-call" }, { href: "/noise", label: "Alert noise" }, { href: "/approvals", label: "Approvals" }, { href: "/runbooks", label: "Runbooks" }] },
+    { href: "/oncall", label: "On-call" }, { href: "/noise", label: "Alert noise" }, { href: "/approvals", label: "Approvals" }, { href: "/runbooks", label: "Runbooks" }, { href: "/memory", label: "Lessons learned" }] },
   { label: "Build", items: [
     { href: "/clusters", label: "Pods & logs" }, { href: "/explorer", label: "Workloads" }, { href: "/gitops", label: "GitOps PR", min: "operator" }, { href: "/iac", label: "Create infrastructure" }] },
   { label: "Review", items: [

@@ -108,8 +108,8 @@ def scan_inventory(registry, documents, telemetry, failures, reader_factory=Kube
                 failures.failed(("inventory", cfg.id, ns), cfg.id, {"namespace": ns, "job": "inventory", "code": getattr(error, "code", type(error).__name__)})
                 continue
             try:
-                rows = inventory.usage_rows(reader, ns)
-                telemetry.add_usage(now, rows); totals["usage_rows"] += len(rows)
+                rows, pods = inventory.usage_rows(reader, ns)
+                telemetry.add_usage(now, rows); telemetry.add_pod_usage(now, pods); totals["usage_rows"] += len(rows)
             except ClusterError: pass  # metrics-server is optional; the right-sizing page says when nothing was measured
     fresh = [s for s in inventory.snapshots(documents, {c.id: set(namespaces_of(c)) for c in registry.clusters.values()}) if s["at"] == now.isoformat()]
     slo.record_readiness(slo.load(documents), fresh, telemetry, now)
@@ -145,6 +145,7 @@ def scan_sources(sources, logs, failures):
 def prune(documents, telemetry, now=None):
     now = now or datetime.now(timezone.utc)
     telemetry.prune(now - timedelta(days=settings.telemetry_retention_days))
+    telemetry.prune_pod_usage(now - timedelta(hours=settings.pod_usage_hours))
     for kind, days in ((learning.KIND, 7), ("silence", 31), ("noise", 90), ("chat", 180), (inventory.KIND, 7)):
         documents.prune(kind, now - timedelta(days=days))
 
@@ -204,7 +205,7 @@ def main():
 
     def analysis():
         done = analyze_incidents(service.store, audit, get_llm_gateway(), language=settings.default_language,
-                                 max_attempts=settings.auto_analyze_max_attempts)
+                                 max_attempts=settings.auto_analyze_max_attempts, documents=documents)
         return {"analyzed": len(done), "llm_available": get_llm_gateway().available()}
 
     def reliability():

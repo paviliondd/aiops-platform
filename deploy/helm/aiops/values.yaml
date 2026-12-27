@@ -53,6 +53,8 @@ collector:
   inventorySeconds: 60
   warningScanSeconds: 600
   telemetryRetentionDays: 35
+  # CPU and memory of every pod in five-minute steps, for the charts
+  podUsageHours: 48
   # Record ConfigMap changes in the change timeline. This grants permission to list ConfigMaps.
   watchConfigMaps: false
 

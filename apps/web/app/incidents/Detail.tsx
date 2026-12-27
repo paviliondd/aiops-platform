@@ -7,12 +7,13 @@ import { atLeast, type Me } from "../../lib/useMe";
 import { Ago, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
 import { AiPlan, AskAi, Checks, RuleDiagnosis, type Diagnosis, type Plan } from "./Analysis";
 import IncidentChange from "./IncidentChange";
+import { SeenBefore, UsageAround } from "./Seen";
 
 type Entry = { id: string; at: string; kind: string; actor?: string; assignee?: string | null; previous?: string; state?: string };
 type Note = { at: string; actor: string; text: string };
 export type Incident = {
   id: string; cluster_id: string; namespace: string; pod: string; workload: { kind: string; name: string }; severity: string; status: string; signals: string[];
-  first_seen: string; last_seen: string; occurrences: number; reopened_count: number; assignee: string | null; acknowledged_by: string | null; resolved_by: string | null; resolution: string | null;
+  first_seen: string; opened_at?: string; last_seen: string; occurrences: number; reopened_count: number; assignee: string | null; acknowledged_by: string | null; resolved_by: string | null; resolution: string | null;
   escalated_at: string | null; analysis_status: string; analysis_error?: string | null; evidence_hash: string; evidence: unknown; plan: Plan | null; diagnosis: Diagnosis | null;
   observation: { state: string; checked_at: string | null }; timeline: Entry[]; timeline_omitted: number; notes: Note[];
   durations: { time_to_acknowledge_seconds: number | null; time_to_resolve_seconds: number | null };
@@ -110,8 +111,10 @@ export default function Detail({ id, me, onChanged, onBack }: { id: string; me: 
       {analyzing && <p className="ops-callout" role="status">{t("AI is reading the evidence. This usually takes under a minute.")}</p>}
       {!analyzing && row.analysis_status === "failed" && <p className="ops-callout">{t("The last AI analysis failed.")} {row.analysis_error && t(`error:${row.analysis_error}`)}</p>}
       {row.plan && <AiPlan plan={row.plan} evidence={row.evidence} />}
+      <SeenBefore key={`seen-${row.id}`} incident={row} me={me} />
       <Suspects id={row.id} />
       <RuleDiagnosis diagnosis={row.diagnosis} secondary={!!row.plan} />
+      <UsageAround key={`usage-${row.id}`} incident={row} />
       <Checks diagnosis={row.diagnosis} />
       {operator && !resolved && <IncidentChange key={row.id + row.analysis_status} incident={row} />}
       {operator && <AskAi incidentId={row.id} />}

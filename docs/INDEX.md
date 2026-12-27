@@ -19,7 +19,8 @@
 
 - [AI phân tích log và đề xuất xử lý](AI-ANALYSIS.md)
 - [Dịch vụ, thay đổi, phát hiện lỗi và hỏi đáp](SERVICES-AND-LEARNING.md)
-- [SLO, cảnh báo sớm và tối ưu tài nguyên](RELIABILITY.md)
+- [Học từ sự cố cũ](LEARNING.md)
+- [SLO, cảnh báo sớm, tối ưu tài nguyên, biểu đồ CPU và RAM](RELIABILITY.md)
 - [Trực sự cố, kênh cảnh báo và giảm nhiễu](ON-CALL.md)
 - [Tạo Terraform từ mô tả](IAC-GENERATOR.md)
 - [Runbook vận hành](OPERATIONS-RUNBOOK.md)

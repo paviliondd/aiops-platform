@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     inventory_seconds: int = Field(default=60, ge=15, le=3600)
     warning_scan_seconds: int = Field(default=600, ge=60, le=86400)
     watch_configmaps: bool = False   # needs permission to list ConfigMaps
+    # CPU and memory of every pod in five-minute steps, for the charts. Older usage stays as hourly values per workload.
+    pod_usage_hours: int = Field(default=48, ge=1, le=336)
     telemetry_retention_days: int = Field(default=35, ge=2, le=400)
     notify_resolved: bool = True
 

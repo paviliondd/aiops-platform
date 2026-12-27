@@ -234,6 +234,25 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
         -- Everything collected before learning existed is part of normal, or the upgrade itself would raise alerts.
         UPDATE error_patterns SET known=TRUE;
     """),
+    (6, "cpu and memory per pod", """
+        CREATE TABLE pod_usage (
+            cluster_id TEXT NOT NULL,
+            namespace TEXT NOT NULL,
+            bucket TIMESTAMPTZ NOT NULL,
+            pod TEXT NOT NULL,
+            workload TEXT NOT NULL,
+            samples INTEGER NOT NULL,
+            cpu_sum DOUBLE PRECISION NOT NULL,
+            cpu_max DOUBLE PRECISION NOT NULL,
+            memory_max DOUBLE PRECISION NOT NULL,
+            cpu_request DOUBLE PRECISION,
+            cpu_limit DOUBLE PRECISION,
+            memory_request DOUBLE PRECISION,
+            memory_limit DOUBLE PRECISION,
+            PRIMARY KEY (cluster_id, namespace, bucket, pod)
+        );
+        CREATE INDEX pod_usage_bucket_idx ON pod_usage (bucket);
+    """),
 )
 
 

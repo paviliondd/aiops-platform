@@ -146,7 +146,7 @@ def test_migrations_apply_once_and_upgrade_an_existing_database(pg_only):
     with db.connect(TEST_DB_URL) as c:
         assert [r["version"] for r in c.execute("SELECT version FROM schema_migrations ORDER BY version")] == [m[0] for m in db.MIGRATIONS]
         assert db.migrate(c) == []
-        c.execute("DROP TABLE schema_migrations, documents, cluster_changes, usage_samples, sli_samples, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, local_users, collector_status")
+        c.execute("DROP TABLE schema_migrations, documents, pod_usage, cluster_changes, usage_samples, sli_samples, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, local_users, collector_status")
     db.reset_initialized_cache(); db.ensure_schema(TEST_DB_URL)
     with db.connect(TEST_DB_URL) as c:
         assert c.execute("SELECT count(*) AS n FROM incident_analyses").fetchone()["n"] == 0

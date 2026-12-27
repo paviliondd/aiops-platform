@@ -33,6 +33,7 @@ from .routes_iac import router as iac_router
 from .routes_iac_cloud import router as iac_cloud_router
 from .routes_ops import router as ops_router
 from .routes_logs import router as logs_router
+from .routes_memory import router as memory_router
 from .routes_local_auth import router as local_auth_router
 from .intake import router as intake_router
 from .routes_services import router as services_router
@@ -104,7 +105,7 @@ app.include_router(iac_cloud_router)
 app.include_router(ops_router)
 app.include_router(logs_router)
 app.include_router(local_auth_router)
-for extra in (intake_router, services_router, reliability_router, response_router, chat_router):
+for extra in (intake_router, services_router, reliability_router, response_router, chat_router, memory_router):
     app.include_router(extra)
 
 

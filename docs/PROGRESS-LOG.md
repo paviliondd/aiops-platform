@@ -207,3 +207,10 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Chưa kiểm: nhà cung cấp AI thật, gửi thật tới các kênh, hệ thống log ngoài thật, EKS/GKE/AKS.
 - Đã đưa lên VPS (`1878702b665a`), chỉ thêm quyền đọc trong `aiops-demo`. Đã đặt lại mật khẩu `aiops-admin` theo yêu cầu chủ VPS, đăng nhập SSO và gọi API thành công. Mật khẩu `platform-admin` đang lưu đã cũ, chưa đặt lại.
 - Kiểm thử: 1152 test bộ nhớ, 339 test trên PostgreSQL, 66 test OPA, 48 test web.
+
+## 2026-12-27 — Học từ sự cố cũ, biểu đồ CPU và RAM theo pod
+
+- Bài học do người xác nhận được tìm lại khi gặp sự cố giống, đưa cho AI làm gợi ý, và cho phép bỏ qua phân tích tự động với lỗi đã biết. Có đo chất lượng và xuất tệp huấn luyện. Xem `docs/LEARNING.md`.
+- Trang CPU và RAM, thêm biểu đồ trong từng sự cố. Database lên migration 6, chỉ thêm bảng `pod_usage`; quyền Kubernetes không đổi.
+- Kiểm thử: toàn bộ test bộ nhớ và PostgreSQL, 52 test web. Đã thao tác thật trên trình duyệt với dữ liệu mẫu, bản VI, EN và điện thoại. Tìm trong 5000 bài học mất 0,56 giây.
+- Chưa kiểm: nhà cung cấp AI thật có dùng gợi ý tốt hơn không, huấn luyện mô hình thật, số liệu metrics-server trên cụm thật. Chưa đưa lên VPS.

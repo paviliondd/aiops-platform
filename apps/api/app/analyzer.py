@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from aiops_actions import content_hash
 
 from .clusters import ClusterError
-from .incident_history import _time
+from .experience import already_explained, opened_at
+from .incident_history import _time, event
 from .incidents import LOG_SPIKE, IncidentService, RCAGraphAgent
 from .knowledge import diagnose
 from .lifecycle import SEVERITY_RANK
@@ -26,26 +27,46 @@ def due(row, now, max_attempts) -> bool:
     opened = _time(row.get("opened_at") or row["first_seen"])
     if opened is not None and now - opened < SETTLE:
         return False
+    known = row.get("known_lesson")
+    if known and known["opened_at"] == opened_at(row) and known["evidence_hash"] == row["evidence_hash"]:
+        return False  # a person already explained this problem; anyone can still ask for an analysis
     last = _time(row.get("analysis_started_at"))
     # Back off 2, 4, 8 ... minutes between attempts.
     return last is None or now - last >= timedelta(minutes=2 ** max(1, row["analysis_attempts"]))
 
 
-def analyze_incidents(store, audit, gateway, *, language="vi", max_attempts=3, limit=2, now=None) -> list[str]:
+def analyze_incidents(store, audit, gateway, *, language="vi", max_attempts=3, limit=2, now=None, documents=None) -> list[str]:
     now = now or datetime.now(timezone.utc)
     if not gateway.available():
         return []
     rows = sorted((r for r in store.active() if due(r, now, max_attempts)),
                   key=lambda r: (-SEVERITY_RANK.get(r["severity"], 0), r["first_seen"]))
-    done = []
-    for row in rows[:limit]:
+    done, asked = [], 0
+    for row in rows:
+        if asked >= limit: break
+        match = already_explained(documents, row) if documents is not None else None
+        if match:
+            recognise(store, audit, row, match, now)
+            continue
+        asked += 1
         try:
-            IncidentService(store, audit).analyze(row["id"], gateway, ACTOR, language=language)
+            IncidentService(store, audit).analyze(row["id"], gateway, ACTOR, language=language, documents=documents)
             done.append(row["id"])
         except ClusterError as error:
             if error.code in ("llm_budget_exceeded", "llm_not_configured"):
                 break
     return done
+
+
+def recognise(store, audit, row, match, now):
+    lesson = match["lesson"]
+
+    def mark(doc):
+        doc["known_lesson"] = {"id": lesson["id"], "score": match["score"], "opened_at": opened_at(doc), "evidence_hash": row["evidence_hash"], "at": now.isoformat()}
+        event(doc, "recognised", now.isoformat())
+        return doc
+    store.mutate(row["id"], mark)
+    audit.record(ACTOR, "incident.recognised", row["id"], {"lesson": lesson["id"], "score": match["score"]})
 
 
 def pattern_incident(row) -> dict:

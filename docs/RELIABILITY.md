@@ -62,3 +62,13 @@ Quản trị viên nhập đơn giá một nhân CPU và một GiB bộ nhớ đ
 Nút **Yêu cầu thay đổi** gửi một yêu cầu duyệt, kèm bản xem trước. Workload do GitOps quản lý thì phải sửa trong repository.
 
 Hệ thống không đề xuất giới hạn CPU, vì giới hạn CPU làm chậm ứng dụng ngay cả khi node còn rảnh.
+
+## Biểu đồ CPU và RAM theo pod
+
+Trang **CPU và RAM** vẽ mức dùng của từng pod trong 1, 6, 24 hoặc 48 giờ, kèm đường limit và request. Pod gần chạm limit nhất nằm trên cùng. Bấm tên pod để xem biểu đồ lớn; rê chuột hoặc dùng phím mũi tên để đọc từng giá trị. Mỗi sự cố cũng có biểu đồ của workload quanh lúc bắt đầu.
+
+- Cụm cần có metrics-server. Số liệu được lấy mỗi 60 giây và lưu theo bước 5 phút.
+- Khoảng không đo được để trống, không vẽ thành số 0.
+- Pod chỉ có limit khi mọi container của nó đều đặt limit.
+- Dữ liệu từng pod được giữ 48 giờ. Đổi bằng `collector.podUsageHours` trong Helm chart hoặc biến `POD_USAGE_HOURS`, tối đa 336 giờ. Trang hiện xem được tối đa 48 giờ gần nhất.
+- metrics-server lấy mẫu thưa, nên một đỉnh RAM rất ngắn trước khi container bị dừng có thể không hiện trên biểu đồ.

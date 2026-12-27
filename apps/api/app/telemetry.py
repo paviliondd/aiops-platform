@@ -7,6 +7,10 @@ import threading
 from datetime import datetime, timezone
 
 from . import db
+from .logscan import bucket_of
+
+
+SIZES = ("cpu_request", "cpu_limit", "memory_request", "memory_limit")
 
 
 def hour_of(at: datetime) -> datetime:
@@ -15,7 +19,7 @@ def hour_of(at: datetime) -> datetime:
 
 class MemoryTelemetry:
     def __init__(self):
-        self.changes_, self.usage_, self.sli_, self.lock = {}, {}, {}, threading.Lock()
+        self.changes_, self.usage_, self.sli_, self.pods_, self.lock = {}, {}, {}, {}, threading.Lock()
 
     def add_changes(self, items):
         with self.lock:
@@ -40,6 +44,22 @@ class MemoryTelemetry:
         with self.lock:
             return [{"cluster_id": k[0], "namespace": k[1], "workload": k[2], "container": k[3], "hour": k[4], **v}
                     for k, v in sorted(self.usage_.items()) if k[1] in allowed.get(k[0], ()) and k[4] >= since]
+
+    def add_pod_usage(self, at, rows):
+        with self.lock:
+            for r in rows:
+                now = self.pods_.setdefault((r["cluster_id"], r["namespace"], bucket_of(at), r["pod"]), {"samples": 0, "cpu_sum": 0.0, "cpu_max": 0.0, "memory_max": 0.0})
+                now["samples"] += 1; now["cpu_sum"] += r["cpu"]
+                now["cpu_max"], now["memory_max"] = max(now["cpu_max"], r["cpu"]), max(now["memory_max"], r["memory"])
+                now.update({k: r[k] for k in ("workload", *SIZES)})
+
+    def pod_usage(self, cluster_id, namespace, since, until=None, workload=None, pod=None):
+        with self.lock:
+            return [{"cluster_id": k[0], "namespace": k[1], "bucket": k[2], "pod": k[3], **v} for k, v in sorted(self.pods_.items())
+                    if k[:2] == (cluster_id, namespace) and k[2] >= since and (until is None or k[2] <= until) and workload in (None, v["workload"]) and pod in (None, k[3])]
+
+    def prune_pod_usage(self, before):
+        with self.lock: self.pods_ = {k: v for k, v in self.pods_.items() if k[2] >= before}
 
     def add_sli(self, slo_id, bucket, good, total):
         with self.lock:
@@ -98,6 +118,26 @@ class PostgresTelemetry:
         condition, params = self.scope(allowed)
         with self.conn() as c:
             return c.execute(f"SELECT * FROM usage_samples WHERE {condition} AND hour>=%s ORDER BY cluster_id, namespace, workload, container, hour", [*params, since]).fetchall()
+
+    def add_pod_usage(self, at, rows):
+        if not rows: return
+        columns = ("cluster_id", "namespace", "bucket", "pod", "workload", "samples", "cpu_sum", "cpu_max", "memory_max", *SIZES)
+        values = [(r["cluster_id"], r["namespace"], bucket_of(at), r["pod"], r["workload"], 1, r["cpu"], r["cpu"], r["memory"], *(r[k] for k in SIZES))
+                  for r in sorted(rows, key=lambda r: (r["cluster_id"], r["namespace"], r["pod"]))]
+        with self.conn() as c, c.cursor() as cursor:
+            cursor.executemany(f"INSERT INTO pod_usage AS u ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))}) ON CONFLICT (cluster_id, namespace, bucket, pod) DO UPDATE SET "
+                               "samples=u.samples+1, cpu_sum=u.cpu_sum+EXCLUDED.cpu_sum, cpu_max=GREATEST(u.cpu_max, EXCLUDED.cpu_max), memory_max=GREATEST(u.memory_max, EXCLUDED.memory_max), "
+                               "workload=EXCLUDED.workload, " + ", ".join(f"{k}=EXCLUDED.{k}" for k in SIZES), values)
+
+    def pod_usage(self, cluster_id, namespace, since, until=None, workload=None, pod=None):
+        condition, params = "cluster_id=%s AND namespace=%s AND bucket>=%s", [cluster_id, namespace, since]
+        for clause, value in (("bucket<=%s", until), ("workload=%s", workload), ("pod=%s", pod)):
+            if value is not None: condition += " AND " + clause; params.append(value)
+        with self.conn() as c:
+            return c.execute(f"SELECT * FROM pod_usage WHERE {condition} ORDER BY bucket, pod", params).fetchall()
+
+    def prune_pod_usage(self, before):
+        with self.conn() as c: c.execute("DELETE FROM pod_usage WHERE bucket<%s", (before,))
 
     def add_sli(self, slo_id, bucket, good, total):
         with self.conn() as c:
