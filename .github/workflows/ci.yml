@@ -63,7 +63,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Policy tests
-        run: docker run --rm -v "$PWD/packages/policies:/policies:ro" openpolicyagent/opa:1.0.0 test /policies
+        run: docker run --rm -v "$PWD/packages/policies:/policies:ro" openpolicyagent/opa:1.0.0-static test /policies
       - name: The chart ships the tested policy
         run: cmp packages/policies/aiops.rego deploy/helm/aiops/policies/aiops.rego
       - name: Installer

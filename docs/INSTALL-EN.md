@@ -47,4 +47,6 @@ To see it work on a real failure in its own namespace:
 scripts/demo-incident.sh --lang en
 ```
 
-It has been installed for real on kind. Other distributions are recognised by tested rules but have not been installed on yet. The interface has a VI/EN switch in the top bar; the other guides are in Vietnamese.
+A Linux machine without Kubernetes needs 2 GB of memory (4 GB is better), 6 GB of free disk, systemd or OpenRC, and root or sudo. `./install.sh install --install-cluster` then installs a pinned, checksum-verified k3s first; `k3s-uninstall.sh` removes it with everything in it. On macOS and Windows, turn on Kubernetes in Docker Desktop (on Windows, run the commands inside WSL 2). Every machine needs `curl` and internet access to GitHub, ghcr.io and Docker Hub; amd64 and arm64 are supported.
+
+Every change is installed for real on empty Ubuntu 22.04 and 24.04 machines (amd64 and arm64) with k3s, on kind without storage, and with Docker Compose. Every release, and every week, the public images are installed on machines without Docker. Other distributions are recognised by tested rules but have not been installed on yet. The interface has a VI/EN switch in the top bar; the other guides are in Vietnamese.

@@ -2,6 +2,7 @@
 # AIOps control panel: installs into whichever Kubernetes cluster kubectl points at, then manages it.
 #   ./install.sh                 menu
 #   ./install.sh install         detect the cluster, ask what is unclear, install or upgrade
+#                                a Linux machine without Kubernetes can get k3s first (asks, or --install-cluster)
 #   ./install.sh help            every command and option
 # Works with bash 3.2 or newer on Linux and macOS.
 set -euo pipefail
@@ -11,9 +12,10 @@ VERSION="0.5.0" # x-release-please-version
 REPO="${AIOPS_REPO:-paviliondd/aiops-platform}"
 REF="${AIOPS_REF:-main}"
 HELM_VERSION="v3.19.0"
+K3S_VERSION="v1.37.4+k3s1" ; K3S_SHA256="ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b" # of its install script
 RELEASE="aiops"
 NS="aiops"
-CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0 ; ADD_STORAGE=0
+CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0 ; ADD_STORAGE=0 ; ADD_CLUSTER=0
 REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; PULL_SECRET="" ; PROM_URL=""
 YES=0 ; DRY=0 ; DELETE_DATA=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
 AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; WATCH_CONFIGMAPS=0
@@ -86,6 +88,7 @@ Tùy chọn
   --env dev|staging|production   production cần hai người duyệt mỗi thay đổi
   --name "TÊN"           tên cụm hiển thị
   --storage-class TÊN    StorageClass cho database
+  --install-cluster      máy Linux chưa có Kubernetes: cài k3s trước (cần root hoặc sudo)
   --install-storage      cụm chưa có lưu trữ: cài local-path, giữ dữ liệu trên ổ đĩa của một node
   --ephemeral            không lưu dữ liệu; mất hết khi pod khởi động lại
   --host TÊN [--tls-secret TÊN] [--ingress-class TÊN]   mở qua Ingress
@@ -128,6 +131,7 @@ Options
   --env dev|staging|production   production needs two approvers for each change
   --name "NAME"          cluster name to display
   --storage-class NAME   StorageClass for the database
+  --install-cluster      a Linux machine without Kubernetes: install k3s first (needs root or sudo)
   --install-storage      cluster without storage: add local-path, which keeps data on one node's disk
   --ephemeral            store nothing; everything is lost when a pod restarts
   --host NAME [--tls-secret NAME] [--ingress-class NAME]   publish through an Ingress
@@ -151,13 +155,70 @@ k() { if [ -n "$CONTEXT" ]; then $KUBECTL --context "$CONTEXT" "$@"; else $KUBEC
 kn() { k -n "$NS" "$@"; }
 h() { if [ -n "$CONTEXT" ]; then "$HELM" --kube-context "$CONTEXT" -n "$NS" "$@"; else "$HELM" -n "$NS" "$@"; fi; }
 
+# ------------------------------------------------------------------ a machine without Kubernetes
+port_used() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+cluster_known() { # is there any cluster this account could use? An unreachable one counts: it must not get a second one next to it
+  [ -n "$CONTEXT$ADMIN_CONFIG${KUBECONFIG:-}${KUBERNETES_SERVICE_HOST:-}" ] && return 0
+  [ -n "$($KUBECTL config get-contexts -o name 2>/dev/null || true)" ]
+}
+
+need_cluster() { # need_cluster ask|"" : only installing may add one
+  local f
+  if [ -n "$KUBECTL" ] && cluster_known; then return; fi
+  for f in $ADMIN_CONFIGS; do
+    [ ! -e "$f" ] || die "Máy này đã có Kubernetes nhưng tài khoản của bạn không đọc được $f. Chạy lại bằng sudo." "This machine already runs Kubernetes, but your account cannot read $f. Run again with sudo."
+  done
+  if [ "${1:-}" = ask ]; then add_cluster; return; fi
+  [ -n "$KUBECTL" ] || die "Chưa có kubectl. Cài theo https://kubernetes.io/docs/tasks/tools/ rồi chạy lại." "kubectl is missing. Install it from https://kubernetes.io/docs/tasks/tools/ and run again."
+  die "kubectl chưa được nối tới cụm nào. Máy chưa có Kubernetes thì chạy: ./install.sh install" "kubectl is not connected to any cluster. If this machine has no Kubernetes yet, run: ./install.sh install"
+}
+
+add_cluster() {
+  local memory disk exec_args="server" i
+  if [ "$(uname -s)" != Linux ]; then
+    die "Máy này chưa có Kubernetes. Trên macOS và Windows: cài Docker Desktop, mở Settings > Kubernetes > Enable Kubernetes, đợi chạy xong rồi chạy lại lệnh này." "This machine has no Kubernetes. On macOS and Windows: install Docker Desktop, turn on Settings > Kubernetes > Enable Kubernetes, wait until it runs, then run this command again."
+  fi
+  case "$(uname -m)" in x86_64|amd64|aarch64|arm64) ;; *) die "Chỉ hỗ trợ máy amd64 và arm64." "Only amd64 and arm64 machines are supported." ;; esac
+  [ -d /run/systemd/system ] || have openrc-run || die "Máy này chưa có Kubernetes, và k3s cần systemd hoặc OpenRC. Trên WSL: thêm [boot] systemd=true vào /etc/wsl.conf rồi chạy wsl --shutdown. Trong container: hãy chạy trên máy chủ thật." "This machine has no Kubernetes, and k3s needs systemd or OpenRC. On WSL: add [boot] systemd=true to /etc/wsl.conf and run wsl --shutdown. Inside a container: run on the host instead."
+  [ "$(id -u)" = 0 ] || have sudo || die "Cần quyền root hoặc sudo để cài k3s." "Installing k3s needs root or sudo."
+  if port_used 6443; then die "Cổng 6443 đang được dùng, có thể máy này đã chạy Kubernetes. Hãy trỏ KUBECONFIG tới cụm đó." "Port 6443 is in use, so this machine may already run Kubernetes. Point KUBECONFIG at that cluster."; fi
+  memory=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo); disk=$(df -Pm /var/lib 2>/dev/null | awk 'NR==2{print $4}')
+  [ "${memory:-0}" -ge 1800 ] || die "Máy chỉ có ${memory:-?} MB RAM. Cần ít nhất 2 GB, nên có 4 GB." "This machine has only ${memory:-?} MB of memory. At least 2 GB is needed, 4 GB is better."
+  [ "${disk:-0}" -ge 6000 ] || die "Ổ đĩa chỉ còn ${disk:-?} MB trống. Cần ít nhất 6 GB." "Only ${disk:-?} MB of disk is free. At least 6 GB is needed."
+  if [ "$ADD_CLUSTER" = 0 ]; then
+    tty || die "Máy này chưa có Kubernetes. Thêm --install-cluster để cài k3s, hoặc trỏ KUBECONFIG tới cụm có sẵn." "This machine has no Kubernetes. Add --install-cluster to install k3s, or point KUBECONFIG at an existing cluster."
+    title "Máy này chưa có Kubernetes" "This machine has no Kubernetes"
+    say "Có thể cài k3s $K3S_VERSION, một bản Kubernetes gọn chạy như dịch vụ hệ thống. Gỡ bằng: k3s-uninstall.sh" "k3s $K3S_VERSION, a small Kubernetes that runs as a system service, can be installed. Remove it with: k3s-uninstall.sh"
+    confirm "Cài k3s?" "Install k3s?" || exit 0
+  fi
+  # Its ingress controller takes ports 80 and 443 of the whole machine, so leave it out when a web server is there.
+  if port_used 80 || port_used 443; then exec_args="server --disable traefik"; warn "Cổng 80 hoặc 443 đang được dùng nên không cài Ingress của k3s." "Port 80 or 443 is in use, so the k3s ingress is left out."; fi
+  if have ufw && as_root ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
+    warn "Tường lửa ufw đang bật. Nếu pod không nối được với nhau: ufw allow from 10.42.0.0/16; ufw allow from 10.43.0.0/16" "The ufw firewall is on. If pods cannot reach each other: ufw allow from 10.42.0.0/16; ufw allow from 10.43.0.0/16"
+  elif have firewall-cmd && as_root firewall-cmd --state >/dev/null 2>&1; then
+    warn "firewalld đang bật. Nếu pod không nối được với nhau, hãy thêm 10.42.0.0/16 và 10.43.0.0/16 vào zone trusted." "firewalld is on. If pods cannot reach each other, add 10.42.0.0/16 and 10.43.0.0/16 to the trusted zone."
+  fi
+  say "Đang cài k3s $K3S_VERSION (1–3 phút)…" "Installing k3s $K3S_VERSION (1–3 minutes)…"
+  curl -fsSL --retry 3 -o "$TMP/k3s.sh" "https://raw.githubusercontent.com/k3s-io/k3s/$(printf '%s' "$K3S_VERSION" | sed 's/+/%2B/')/install.sh" || die "Không tải được k3s. Kiểm tra mạng rồi chạy lại." "Could not download k3s. Check the network and run again."
+  [ "$(sha256 "$TMP/k3s.sh")" = "$K3S_SHA256" ] || die "Script k3s tải về sai mã kiểm tra nên không dùng." "The k3s script failed its checksum and was not used."
+  as_root env INSTALL_K3S_VERSION="$K3S_VERSION" INSTALL_K3S_EXEC="$exec_args" sh "$TMP/k3s.sh" >"$TMP/k3s.log" 2>&1 || { tail -15 "$TMP/k3s.log" >&2; die "Không cài được k3s." "k3s could not be installed."; }
+  mkdir -p "$HOME/.kube"; as_root cat /etc/rancher/k3s/k3s.yaml | sed "s/: default\$/: k3s-$(hostname | tr '[:upper:]' '[:lower:]')/" > "$HOME/.kube/config"
+  find_kubectl; [ -n "$KUBECTL" ] || KUBECTL="/usr/local/bin/k3s kubectl"
+  for i in $(seq 60); do $KUBECTL get nodes 2>/dev/null | grep ' Ready ' >/dev/null && break; sleep 3; done
+  $KUBECTL get nodes 2>/dev/null | grep ' Ready ' >/dev/null || die "k3s chưa sẵn sàng sau 3 phút. Xem: journalctl -u k3s -n 50" "k3s was not ready after 3 minutes. See: journalctl -u k3s -n 50"
+  for i in $(seq 40); do $KUBECTL get storageclass 2>/dev/null | grep '(default)' >/dev/null && break; sleep 3; done
+  ok "k3s đã chạy." "k3s is running."
+}
+
+KUBECTL="" ; ADMIN_CONFIG="" ; ADMIN_CONFIGS="/etc/rancher/k3s/k3s.yaml /etc/rancher/rke2/rke2.yaml /etc/kubernetes/admin.conf /var/snap/microk8s/current/credentials/client.config"
 find_kubectl() {
   if have kubectl; then KUBECTL=kubectl; elif have oc; then KUBECTL=oc; elif have k3s; then KUBECTL="k3s kubectl"
   elif have microk8s; then KUBECTL="microk8s kubectl"; elif have minikube; then KUBECTL="minikube kubectl --"
-  else die "Chưa có kubectl. Cài theo https://kubernetes.io/docs/tasks/tools/ rồi chạy lại." "kubectl is missing. Install it from https://kubernetes.io/docs/tasks/tools/ and run again."; fi
+  fi
   if [ -z "${KUBECONFIG:-}" ] && [ ! -s "$HOME/.kube/config" ] && [ -z "${KUBERNETES_SERVICE_HOST:-}" ]; then
-    local f; for f in /etc/rancher/k3s/k3s.yaml /etc/rancher/rke2/rke2.yaml /etc/kubernetes/admin.conf /var/snap/microk8s/current/credentials/client.config; do
-      if [ -r "$f" ]; then export KUBECONFIG="$f"; break; fi
+    local f; for f in $ADMIN_CONFIGS; do
+      if [ -r "$f" ]; then export KUBECONFIG="$f"; ADMIN_CONFIG="$f"; break; fi
     done
   fi
 }
@@ -303,8 +364,31 @@ published() { # published REPOSITORY TAG: can anyone pull this image from ghcr.i
   curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$1/manifests/$2" 2>/dev/null
 }
 
+loadable() { # can a locally built image be put into this cluster?
+  [ "$BUILD" != no ] && [ "$LOCAL" = 1 ] && [ -n "$1" ] || return 1
+  case "$DISTRO|$NODE1" in minikube*) have minikube ;; "docker-desktop|desktop-"*) return 1 ;; *) return 0 ;; esac
+}
+use_published() { # the released images, if both can really be pulled
+  local part tag="${TAG:-$VERSION}"
+  for part in api web; do published "$REPO/aiops-$part" "$tag" || { MISSING="ghcr.io/$REPO/aiops-$part:$tag"; return 1; }; done
+  IMG_API="ghcr.io/$REPO/aiops-api:$tag"; IMG_WEB="ghcr.io/$REPO/aiops-web:$tag"
+}
+build_local() { # build_local BUILDER TAG
+  local b=$1 image part
+  for part in api web; do
+    image="docker.io/library/aiops-$part:$2"
+    if ! "$b" image inspect "$image" >/dev/null 2>&1; then
+      say "Đang build aiops-$part từ mã nguồn (vài phút ở lần đầu)…" "Building aiops-$part from source (a few minutes the first time)…"
+      "$b" build -t "$image" -f "$SOURCE/apps/$part/Dockerfile" "$(build_context "$part")" >"$TMP/build.log" 2>&1 || { tail -20 "$TMP/build.log" >&2; warn "Build image aiops-$part thất bại." "Building the aiops-$part image failed."; return 1; }
+    fi
+    say "Đang đưa aiops-$part vào cụm…" "Loading aiops-$part into the cluster…"
+    load_image "$image" "$b" >"$TMP/load.log" 2>&1 || { tail -5 "$TMP/load.log" >&2; warn "Không nạp được image aiops-$part vào cụm." "The aiops-$part image could not be loaded into the cluster."; return 1; }
+  done
+  IMG_API="docker.io/library/aiops-api:$2"; IMG_WEB="docker.io/library/aiops-web:$2"
+}
+
 prepare_images() {
-  local b arch tag image part platforms
+  local b arch tag part platforms MISSING=""
   if [ -n "$REGISTRY" ] && [ "$PUSH" = 0 ]; then
     IMG_API="$REGISTRY/aiops-api:${TAG:-$VERSION}"; IMG_WEB="$REGISTRY/aiops-web:${TAG:-$VERSION}"; return
   fi
@@ -319,25 +403,14 @@ prepare_images() {
     done
     IMG_API="$REGISTRY/aiops-api:$tag"; IMG_WEB="$REGISTRY/aiops-web:$tag"; return
   fi
-  if [ "$BUILD" != no ] && [ "$LOCAL" = 1 ] && [ -n "$b" ]; then
-    IMG_API="docker.io/library/aiops-api:$tag"; IMG_WEB="docker.io/library/aiops-web:$tag"
-    for part in api web; do
-      image="docker.io/library/aiops-$part:$tag"
-      if ! "$b" image inspect "$image" >/dev/null 2>&1; then
-        say "Đang build aiops-$part từ mã nguồn (vài phút ở lần đầu)…" "Building aiops-$part from source (a few minutes the first time)…"
-        "$b" build -t "$image" -f "$SOURCE/apps/$part/Dockerfile" "$(build_context "$part")" >"$TMP/build.log" 2>&1 || { tail -20 "$TMP/build.log" >&2; die "Build image thất bại." "The image build failed."; }
-      fi
-      say "Đang đưa aiops-$part vào cụm…" "Loading aiops-$part into the cluster…"
-      load_image "$image" "$b" || die "Không nạp được image vào cụm." "The image could not be loaded into the cluster."
-    done
-    return
+  if loadable "$b"; then
+    build_local "$b" "$tag" && return
+    [ "$BUILD" = yes ] && die "Không dùng được image tự build." "The locally built images cannot be used."
+    use_published || die "Không build được, và $MISSING chưa được phát hành." "The build failed, and $MISSING is not published."
+    warn "Chuyển sang dùng image đã phát hành $VERSION." "Using the released images $VERSION instead."; return
   fi
-  [ "$BUILD" = yes ] && die "Cụm này ở xa, không nạp image trực tiếp được. Dùng --registry KHO --push." "This cluster is remote, so images cannot be loaded directly. Use --registry REPO --push."
-  REGISTRY="ghcr.io/$REPO"; TAG="${TAG:-$VERSION}"
-  for part in api web; do
-    published "$REPO/aiops-$part" "$TAG" || die "Image $REGISTRY/aiops-$part:$TAG chưa có hoặc chưa công khai. Bản mới cần chờ GitHub build xong; hoặc tự build: ./install.sh install --registry KHO --push" "The image $REGISTRY/aiops-$part:$TAG does not exist or is not public. A new release needs its build on GitHub to finish; or build your own: ./install.sh install --registry REPO --push"
-  done
-  IMG_API="$REGISTRY/aiops-api:$TAG"; IMG_WEB="$REGISTRY/aiops-web:$TAG"
+  [ "$BUILD" = yes ] && die "Không nạp image trực tiếp vào cụm này được (cụm ở xa, hoặc máy không có Docker). Dùng --registry KHO --push." "Images cannot be loaded into this cluster directly (it is remote, or this machine has no Docker). Use --registry REPO --push."
+  use_published || die "Image $MISSING chưa có hoặc chưa công khai. Bản mới cần chờ GitHub build xong; hoặc tự build: ./install.sh install --registry KHO --push" "The image $MISSING does not exist or is not public. A new release needs its build on GitHub to finish; or build your own: ./install.sh install --registry REPO --push"
 }
 
 # ------------------------------------------------------------------ secrets
@@ -362,15 +435,26 @@ set_integration() { # set_integration NAME VALUE ; the value travels on stdin on
 }
 
 # ------------------------------------------------------------------ helm
+CHART=""
+choose_chart() { # choose_chart values.json : released images run with the chart of the same release, not with a newer one
+  local image tag; CHART="$SOURCE/deploy/helm/aiops"
+  image=$(sed -n 's/.*"images":{"api":"\([^"]*\)".*/\1/p' "$1"); image=${image:-${INSTALLED#*/}}
+  case "$image" in "ghcr.io/$REPO/aiops-api:"*) tag=${image##*:} ;; *) return 0 ;; esac
+  # A release checkout already has the right chart.
+  if [ "$(git -C "$SOURCE" describe --tags --exact-match 2>/dev/null)" = "v$tag" ]; then return 0; fi
+  mkdir -p "$TMP/chart"
+  curl -fsSL --retry 3 "https://codeload.github.com/$REPO/tar.gz/refs/tags/v$tag" 2>/dev/null | tar -xz -C "$TMP/chart" --strip-components 1 2>/dev/null || true
+  if [ -f "$TMP/chart/deploy/helm/aiops/Chart.yaml" ]; then CHART="$TMP/chart/deploy/helm/aiops"; fi
+}
 apply_chart() { # apply_chart values.json
   local args="--reset-then-reuse-values"
-  find_source; find_helm
-  if [ "$DRY" = 1 ]; then h upgrade --install "$RELEASE" "$SOURCE/deploy/helm/aiops" $args -f "$1" --dry-run=server >"$TMP/dry" 2>&1 || { tail -20 "$TMP/dry" >&2; exit 1; }
+  find_source; find_helm; choose_chart "$1"
+  if [ "$DRY" = 1 ]; then h upgrade --install "$RELEASE" "$CHART" $args -f "$1" --dry-run=server >"$TMP/dry" 2>&1 || { tail -20 "$TMP/dry" >&2; exit 1; }
     ok "Chạy thử thành công, chưa thay đổi gì." "The dry run succeeded; nothing was changed."; return; fi
   say "Đang triển khai (thường 1–3 phút)…" "Deploying (usually 1–3 minutes)…"
   clear_stale_operation
   # Not helm --wait: with most cloud storage the backup volume is created only when the first backup runs.
-  if ! h upgrade --install "$RELEASE" "$SOURCE/deploy/helm/aiops" $args -f "$1" >"$TMP/helm" 2>&1; then
+  if ! h upgrade --install "$RELEASE" "$CHART" $args -f "$1" >"$TMP/helm" 2>&1; then
     tail -5 "$TMP/helm" >&2; die "Kubernetes từ chối cấu hình trên. Không có dữ liệu nào bị mất." "Kubernetes rejected the configuration above. No data is lost."
   fi
   wait_ready || { explain_pods; die "Triển khai chưa xong. Sửa lỗi trên rồi chạy lại lệnh này; dữ liệu không bị mất." "The deployment did not finish. Fix the problem above and run this command again; no data is lost."; }
@@ -696,7 +780,7 @@ while [ $# -gt 0 ]; do
   esac
   case "$1" in
     --context) CONTEXT=$2; shift ;; -n|--namespace) NS=$2; shift ;; --watch) NAMESPACES=$2; shift ;; --env) ENVIRONMENT=$2; shift ;; --name) CLUSTER_NAME=$2; shift ;; --id) CLUSTER_ID=$2; shift ;;
-    --storage-class) STORAGE_CLASS=$2; shift ;; --ephemeral) EPHEMERAL=1 ;; --install-storage) ADD_STORAGE=1 ;; --host) HOST=$2; shift ;; --tls-secret) TLS_SECRET=$2; shift ;; --ingress-class) INGRESS_CLASS=$2; shift ;; --node-port) NODE_PORT=$2; shift ;;
+    --storage-class) STORAGE_CLASS=$2; shift ;; --ephemeral) EPHEMERAL=1 ;; --install-storage) ADD_STORAGE=1 ;; --install-cluster) ADD_CLUSTER=1 ;; --host) HOST=$2; shift ;; --tls-secret) TLS_SECRET=$2; shift ;; --ingress-class) INGRESS_CLASS=$2; shift ;; --node-port) NODE_PORT=$2; shift ;;
     --prometheus) PROM_URL=$2; shift ;; --registry) REGISTRY=${2%/}; shift ;; --push) PUSH=1 ;; --tag) TAG=$2; shift ;; --pull-secret) PULL_SECRET=$2; shift ;; --build) BUILD=yes ;; --no-build) BUILD=no ;;
     --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
     --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;;
@@ -712,11 +796,12 @@ case "$NS" in *[!a-z0-9-]*|-*|*-|"") die "Tên namespace không hợp lệ." "Th
 case "$NODE_PORT$PORT" in *[!0-9]*) die "Cổng phải là số." "The port must be a number." ;; esac
 
 if [ "$COMMAND" = help ]; then usage; exit 0; fi
+have curl || die "Cần lệnh curl. Trên Debian, Ubuntu: apt install curl" "The curl command is needed. On Debian, Ubuntu: apt install curl"
 find_kubectl
 case "${COMMAND:-menu}" in
-  menu) if tty; then menu; else usage; fi ;;
-  install|upgrade) cmd_install ;;
-  detect) choose_context; detect; show_cluster ;;
-  status|open|password|ai|notify|webhook|fixes|expose|doctor|backup|uninstall) choose_context; detect; "cmd_$COMMAND" ;;
+  menu) if tty; then need_cluster ask; menu; else usage; fi ;;
+  install|upgrade) need_cluster "$([ "$DRY" = 1 ] || echo ask)"; cmd_install ;;
+  detect) need_cluster; choose_context; detect; show_cluster ;;
+  status|open|password|ai|notify|webhook|fixes|expose|doctor|backup|uninstall) need_cluster; choose_context; detect; "cmd_$COMMAND" ;;
   *) die "Không có lệnh $COMMAND. Xem: ./install.sh help" "Unknown command $COMMAND. See: ./install.sh help" ;;
 esac

@@ -2,6 +2,19 @@
 
 `install.sh` cài AIOps vào **đúng cụm mà kubectl của bạn đang trỏ tới**. Script tự nhận loại cụm, nơi lưu dữ liệu, Ingress, Prometheus và cách đưa image vào cụm. Bạn không cần Keycloak, Redis hay cơ sở dữ liệu riêng.
 
+## Máy của bạn thuộc loại nào
+
+| Máy | Cần có trước | Lệnh |
+|---|---|---|
+| Đã có cụm Kubernetes 1.26 trở lên | `kubectl` đã nối tới cụm | `./install.sh` |
+| Linux chưa có Kubernetes | 2 GB RAM (nên 4 GB), 6 GB ổ đĩa trống, systemd hoặc OpenRC, root hoặc sudo | `./install.sh install --install-cluster` |
+| macOS hoặc Windows | Docker Desktop, bật **Settings > Kubernetes**. Windows chạy lệnh trong WSL 2 | `./install.sh` |
+| Chỉ muốn xem thử, không dùng Kubernetes | Docker và Docker Compose | `make community-demo-up`, xem [chạy thử cục bộ](QUICKSTART.md) |
+
+Mọi máy cần `curl` và ra được internet (GitHub, ghcr.io, Docker Hub). Hỗ trợ amd64 và arm64. Chưa hỗ trợ cài trong mạng không có internet.
+
+Với `--install-cluster`, script cài [k3s](https://k3s.io) phiên bản cố định, có kiểm checksum, chạy như dịch vụ hệ thống nên tự lên lại sau khi khởi động máy. Script không bao giờ cài khi chưa được đồng ý, hoặc khi máy đã có cụm. Cổng 80 hoặc 443 đang được dùng thì Ingress của k3s được bỏ ra để không chiếm cổng của web server có sẵn. Gỡ k3s cùng mọi dữ liệu trong đó bằng `k3s-uninstall.sh`.
+
 ## Bắt đầu nhanh
 
 Cần `kubectl` đã kết nối tới cụm, với tài khoản được phép tạo namespace và ClusterRole. Khi cụm chạy trên máy của bạn (minikube, kind, k3d…) cần thêm Docker để build image. Helm sẽ được tải và kiểm checksum nếu máy chưa có.
@@ -65,14 +78,14 @@ Muốn xem trước mà không thay đổi gì:
 | Mục | Cách xử lý |
 |---|---|
 | Loại cụm | minikube, kind, k3d, k3s, RKE2, MicroK8s, Docker Desktop, Rancher Desktop, kubeadm, EKS, GKE, AKS, DigitalOcean, OpenShift |
-| Image | Cụm trên máy bạn: build từ mã nguồn rồi nạp vào cụm. Cụm ở xa: dùng image đã phát hành, hoặc registry của bạn qua `--registry` |
+| Image | Cụm trên máy bạn và có Docker: build từ mã nguồn rồi nạp vào cụm, không được thì chuyển sang image đã phát hành. Còn lại: dùng image đã phát hành kèm chart đúng phiên bản đó, hoặc registry của bạn qua `--registry` |
 | Lưu trữ | StorageClass mặc định. Cụm chưa có thì script hỏi: cài local-path, chạy thử không lưu, hoặc dừng |
 | Ingress | Liệt kê IngressClass để dùng với `expose` |
 | Prometheus | Tìm Service quen thuộc trong cụm, hoặc nhận qua `--prometheus` |
 | OpenShift | Bỏ UID cố định để theo SCC của cụm |
 | Bản cài trước | Nâng cấp tại chỗ. Bản cài không do script tạo thì không bị ghi đè |
 
-Đã cài thử thật trên kind. Các loại cụm khác được nhận dạng bằng quy tắc và kiểm thử, chưa cài thử thật.
+Mỗi thay đổi được cài thử thật trên GitHub: máy Ubuntu 22.04 và 24.04 trống (amd64 và arm64) với k3s, cụm kind không có lưu trữ, và bản Docker Compose trên cả hai kiến trúc. Mỗi bản phát hành và mỗi tuần còn được cài lại bằng image công khai trên máy không có Docker. Các loại cụm khác được nhận dạng bằng quy tắc và kiểm thử, chưa cài thử thật.
 
 ### Cụm chưa có lưu trữ
 

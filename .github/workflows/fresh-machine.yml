@@ -1,0 +1,125 @@
+# Installs AIOps on throw-away GitHub machines without Kubernetes, Helm or an earlier copy of this project.
+# "source" builds the images from this commit. "published" has no container tools and uses the released images, like most
+# servers; release.yml calls it after every release. These steps remove tools, so they live here and not in a script.
+name: Fresh machine
+
+on:
+  push:
+    branches: [main, "fix/**"]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1" # upstream images and download addresses change without a commit here
+  workflow_dispatch:
+    inputs:
+      published: {type: boolean, default: false, description: Test the released images instead of this commit}
+  workflow_call:
+    inputs:
+      published: {type: boolean, default: false}
+
+permissions:
+  contents: read
+
+env:
+  AIOPS_LANG: en
+
+jobs:
+  kubernetes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      IMAGES: ${{ inputs.published && 'published' || 'source' }}
+      AIOPS_REF: ${{ github.sha }}
+      OPTIONS: ${{ inputs.published && '--no-build' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Can this release run here
+        id: can
+        run: |
+          if [ "$IMAGES/$(./install.sh --version)/$(uname -m)" = published/0.5.0/aarch64 ]; then
+            echo "::notice::0.5.0 uses an OPA image without an arm64 build; fixed in the next release"
+          else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Make the machine as empty as a new one
+        if: steps.can.outputs.run
+        run: |
+          for tool in kubectl helm kind minikube; do while path=$(command -v $tool); do sudo rm -f "$path"; hash -r; done; done
+          rm -rf "$HOME/.kube" "$HOME/.minikube"
+          if [ "$IMAGES" = published ]; then
+            sudo systemctl stop docker.socket docker containerd
+            sudo rm -f /usr/bin/docker /usr/bin/podman
+            # Nothing but the installer itself: it has to fetch the rest.
+            mkdir "$RUNNER_TEMP/new" && cp install.sh "$RUNNER_TEMP/new/" && echo "INSTALLER=$RUNNER_TEMP/new/install.sh" >> "$GITHUB_ENV"
+          else echo "INSTALLER=$PWD/install.sh" >> "$GITHUB_ENV"; fi
+      - name: Kubernetes is never added without being asked for
+        if: steps.can.outputs.run
+        run: |
+          if "$INSTALLER" install --yes > stop.log 2>&1; then exit 1; fi
+          cat stop.log; grep -- --install-cluster stop.log
+      - name: Install
+        if: steps.can.outputs.run
+        run: |
+          "$INSTALLER" install --yes --install-cluster $OPTIONS
+          "$INSTALLER" status
+          kubectl -n aiops get deploy aiops-api aiops-web -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}'
+      - name: Open the website and sign in
+        if: steps.can.outputs.run
+        run: |
+          "$INSTALLER" open --port 8090 > open.log 2>&1 &
+          curl -fsS -o /dev/null --retry 20 --retry-delay 3 --retry-all-errors http://127.0.0.1:8090/now
+          password=$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data.LOCAL_ADMIN_PASSWORD}' | base64 -d)
+          curl -fsS -o /dev/null -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$password\"}" http://127.0.0.1:8090/api/auth/login
+      - name: A broken workload is found, explained and seen to recover
+        if: steps.can.outputs.run
+        run: scripts/demo-incident.sh --yes --lang en
+      - name: It survives a restart of Kubernetes, an upgrade and a removal
+        if: steps.can.outputs.run
+        run: |
+          before=$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data}' | sha256sum)
+          sudo systemctl restart k3s
+          for _ in $(seq 40); do kubectl get nodes 2>/dev/null | grep ' Ready ' && break; sleep 3; done
+          "$INSTALLER" install --yes $OPTIONS
+          test "$before" = "$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data}' | sha256sum)"
+          "$INSTALLER" uninstall --yes --delete-data
+      - if: failure()
+        run: |
+          cat open.log || true; "$INSTALLER" doctor || true
+          kubectl get nodes,pods -A -o wide || true; kubectl -n aiops describe pods | tail -60 || true
+
+  compose:
+    if: ${{ !inputs.published }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make community-demo-up
+      - run: |
+          for url in http://localhost:8000/ready http://localhost:3000/now http://localhost:8080/realms/aiops/.well-known/openid-configuration; do
+            curl -fsS -o /dev/null --retry 30 --retry-delay 3 --retry-all-errors "$url"; echo "ok $url"
+          done
+      - if: failure()
+        run: make community-demo-status community-demo-logs || true
+
+  macos:
+    if: ${{ !inputs.published }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The bash of macOS can run the installer, which says what is missing
+        run: |
+          /bin/bash --version | head -1; /bin/bash -n install.sh; /bin/bash install.sh help > /dev/null
+          if HOME=$RUNNER_TEMP PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/bash install.sh install --yes > out.log 2>&1; then exit 1; fi
+          cat out.log; grep "Docker Desktop" out.log

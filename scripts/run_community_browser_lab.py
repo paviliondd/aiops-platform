@@ -101,7 +101,7 @@ def main():
         redis = stack.enter_context(container("-p", "127.0.0.1::6379", "redis:7-alpine"))
         opa = stack.enter_context(container(
             "-p", "127.0.0.1::8181", "-v", f"{ROOT}/packages/policies:/policies:ro",
-            "openpolicyagent/opa:1.0.0", "run", "--server", "--addr=0.0.0.0:8181",
+            "openpolicyagent/opa:1.0.0-static", "run", "--server", "--addr=0.0.0.0:8181",
             "--ignore=*_test.rego", "/policies",
         ))
         backend = {

@@ -4,7 +4,7 @@ images:
   api: aiops-api:local
   web: aiops-web:local
   postgres: pgvector/pgvector:pg16
-  opa: openpolicyagent/opa:1.0.0
+  opa: openpolicyagent/opa:1.0.0-static
   pullPolicy: IfNotPresent
   # Name of an existing docker-registry Secret, for private registries.
   pullSecret: ""

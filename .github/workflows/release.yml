@@ -1,12 +1,16 @@
 # Every push to main updates one open "release" pull request with the next version and its changelog.
 # Merging that pull request creates the tag and the GitHub release, then this workflow publishes the images
 # that install.sh uses on remote clusters. A tag pushed by hand, such as v0.5.0, publishes images as well.
+# Every push to main also checks that the current release can really be pulled, and builds what is missing, so one
+# cancelled run does not leave a version that nobody can install.
 name: Release
 
 on:
   push:
     branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  schedule:
+    - cron: "47 3 * * 1" # can the current release still be installed?
   workflow_dispatch:
     inputs:
       tag:
@@ -39,15 +43,17 @@ jobs:
   images:
     needs: version
     # A tag created with the workflow token starts no other workflow, so both paths end in this job.
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || needs.version.outputs.created == 'true') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     env:
-      TAG: ${{ inputs.tag || github.ref_type == 'tag' && github.ref_name || needs.version.outputs.tag }}
+      WANTED: ${{ inputs.tag || github.ref_type == 'tag' && github.ref_name || needs.version.outputs.tag }}
+      IMAGE: aiops-${{ matrix.name }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {name: api, context: ., dockerfile: apps/api/Dockerfile}
@@ -55,14 +61,32 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - name: Choose the release and see whether everyone can already pull it
+        id: plan
+        run: |
+          tag=${WANTED:-v$(./install.sh --version)}
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          if ! git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null; then echo "$tag is not released yet"; exit 0; fi
+          repo=$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')/$IMAGE
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token || true)
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$repo/manifests/${tag#v}"; then
+            echo "$repo:${tag#v} is public"; exit 0
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.build == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
       - name: The tag matches the version in the installer and the chart
+        if: steps.plan.outputs.build == 'true'
         run: |
           version=${TAG#v}
           test "$(./install.sh --version)" = "$version"
           grep -q "^appVersion: \"$version\"" deploy/helm/aiops/Chart.yaml
       - name: Build for amd64 and arm64, then push
+        if: steps.plan.outputs.build == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -74,3 +98,11 @@ jobs:
           if [ "${{ matrix.name }}" = web ]; then sed -i '1s/^FROM /FROM --platform=$BUILDPLATFORM /' "${{ matrix.dockerfile }}"; head -1 "${{ matrix.dockerfile }}"; fi
           docker buildx build --platform linux/amd64,linux/arm64 --provenance=true --sbom=true --push \
             -t "$repo/aiops-${{ matrix.name }}:${TAG#v}" -f "${{ matrix.dockerfile }}" "${{ matrix.context }}"
+
+  # The proof that counts: machines that never saw this project install the published release.
+  try:
+    needs: images
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    uses: ./.github/workflows/fresh-machine.yml
+    with:
+      published: true
