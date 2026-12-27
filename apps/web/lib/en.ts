@@ -209,4 +209,7 @@ export const en: Record<string, string> = {
   "error:payload_invalid": "The message could not be read.",
   "error:subscription_failed": "The SNS subscription could not be confirmed.",
   "error:invalid_subscribe_url": "The SNS confirmation address is not from AWS.",
+  "error:resources_not_measured": "This cluster has not been measured yet. The first figures take about a minute; if it takes longer, upgrade with ./install.sh install.",
+  "check:node_down": "Node not answering", "check:node_pressure": "Node short of resources", "check:node_disk": "Node disk", "check:node_image_disk": "Disk for images", "check:node_inodes": "Node inodes", "check:node_memory": "Node memory", "check:node_cpu": "Node CPU", "check:node_pids": "Processes on the node", "check:node_pods": "Pods on the node",
+  "check:cluster_full": "Room in the cluster", "check:node_loss": "Spare room for a lost node", "check:volume_unbound": "Volume not ready", "check:quota": "Quota", "check:job_failed": "Failed job",
 };

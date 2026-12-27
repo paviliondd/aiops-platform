@@ -3,6 +3,7 @@ export type Point = [string, number, number, number];
 export type Pod = {
   pod: string; workload: string; live: boolean; measured_at: string; cpu: number; memory: number; cpu_peak: number; memory_peak: number;
   cpu_request: number | null; cpu_limit: number | null; memory_request: number | null; memory_limit: number | null; cpu_percent: number | null; memory_percent: number | null; points: Point[];
+  rx: number | null; tx: number | null; storage: number | null; network: [string, number, number][];
 };
 export type Usage = { hours: number; from: string; until: string; measured: boolean; step_seconds: number; pods: Pod[]; total_pods: number; live_pods: number; totals: Point[] };
 

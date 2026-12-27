@@ -47,6 +47,7 @@ imagePullSecrets: [{name: {{ . }}}]
 {{- if has "*" $v.cluster.namespaces -}}
 {{- $_ := set $entry "exclude_namespaces" (concat $v.cluster.excludeNamespaces (list .ctx.Release.Namespace) | uniq) -}}
 {{- end -}}
+{{- if $v.collector.readNodes }}{{ $_ := set $entry "stats_account" (printf "%s/aiops-node-stats" .ctx.Release.Namespace) }}{{ end -}}
 {{- with $v.prometheus.url }}{{ $_ := set $entry "prometheus_url" . }}{{ end -}}
 {{- with $v.prometheus.errorRateQuery }}{{ $_ := set $entry "error_rate_query" . }}{{ end -}}
 {{- with $v.prometheus.latencyQuery }}{{ $_ := set $entry "latency_query" . }}{{ end -}}
@@ -72,4 +73,7 @@ env:
   - name: {{ $key }}
     valueFrom: {secretKeyRef: {name: {{ $.Values.secretName }}, key: {{ $key }}}}
   {{- end }}
+  # Links in alerts carry the secret part of the address, so they open for whoever receives them.
+  - name: PANEL_ENTRY
+    valueFrom: {secretKeyRef: {name: {{ .Values.panel.entrySecretName }}, key: PANEL_ENTRY, optional: true}}
 {{- end }}

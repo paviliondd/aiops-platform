@@ -26,11 +26,17 @@ def share(used, limit):
     return round(100 * used / limit, 1) if limit else None
 
 
+def speed(row, key):
+    """Bytes per second; None when nobody measured it."""
+    return round(row[key] / row["network_samples"], 1) if row["network_samples"] and row[key] is not None else None
+
+
 def pod_view(rows, now, limit) -> dict:
     last = rows[-1]
     cpu = last["cpu_sum"] / last["samples"]
     return {"pod": last["pod"], "workload": last["workload"], "live": now - last["bucket"] <= FRESH, "measured_at": last["bucket"].isoformat(), **{k: last[k] for k in SIZES},
             "cpu": round(cpu, 4), "memory": round(last["memory_max"]), "cpu_peak": round(max(r["cpu_max"] for r in rows), 4), "memory_peak": round(max(r["memory_max"] for r in rows)),
+            "rx": speed(last, "rx_sum"), "tx": speed(last, "tx_sum"), "storage": last["storage_max"], "network": [[r["bucket"].isoformat(), speed(r, "rx_sum"), speed(r, "tx_sum")] for r in rows if r["network_samples"]] if limit > SPARK else [],
             "cpu_percent": share(cpu, last["cpu_limit"]), "memory_percent": share(last["memory_max"], last["memory_limit"]), "points": points(rows, limit)}
 
 

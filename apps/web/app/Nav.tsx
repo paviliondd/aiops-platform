@@ -9,7 +9,7 @@ import { atLeast, useMe } from "../lib/useMe";
 type Item = { href: string; label: string; min?: string; local?: boolean };
 const groups: { label: string; items: Item[] }[] = [
   { label: "Monitor", items: [
-    { href: "/now", label: "Overview" }, { href: "/services", label: "Services" }, { href: "/usage", label: "CPU & memory" }, { href: "/incidents", label: "Incidents" }, { href: "/logs", label: "Error logs" },
+    { href: "/now", label: "Overview" }, { href: "/services", label: "Services" }, { href: "/resources", label: "Resources" }, { href: "/usage", label: "CPU & memory" }, { href: "/incidents", label: "Incidents" }, { href: "/logs", label: "Error logs" },
     { href: "/changes", label: "Change timeline" }, { href: "/chat", label: "Ask AIOps", min: "operator" }] },
   { label: "Prevent", items: [
     { href: "/slo", label: "SLOs" }, { href: "/warnings", label: "Early warnings" }, { href: "/capacity", label: "Right-sizing" }, { href: "/posture", label: "Configuration check" }] },

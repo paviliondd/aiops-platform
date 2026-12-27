@@ -53,7 +53,9 @@ collector:
   inventorySeconds: 60
   warningScanSeconds: 600
   telemetryRetentionDays: 35
-  # CPU and memory of every pod in five-minute steps, for the charts
+  # Read nodes: CPU, memory, disk, network, volumes and pods of every node. Needs two small ClusterRoles, also with a fixed namespace list.
+  readNodes: true
+  # Pods, nodes and volumes in five-minute steps, for the charts
   podUsageHours: 48
   # Record ConfigMap changes in the change timeline. This grants permission to list ConfigMaps.
   watchConfigMaps: false
@@ -90,6 +92,20 @@ ingress:
   tlsSecret: ""
   annotations: {}
 
+# The way in for people: HTTPS with its own certificate, behind a secret first address that install.sh prints.
+panel:
+  # none, NodePort or LoadBalancer. With none, use an Ingress or ./install.sh open.
+  expose: none
+  # Empty: Kubernetes chooses one.
+  nodePort: null
+  # Names and IP addresses to put into the self-signed certificate.
+  addresses: []
+  # Existing kubernetes.io/tls Secret with your own certificate instead of the self-signed one.
+  tlsSecret: ""
+  # Secret with PANEL_ENTRY, the secret part of the address. Without it, every address opens the sign-in page.
+  entrySecretName: aiops-panel
+
+# Plain HTTP inside the cluster, for an Ingress and for port-forward.
 service:
   type: ClusterIP
   nodePort: null
@@ -105,5 +121,6 @@ resources:
   collector: {requests: {cpu: 100m, memory: 192Mi}, limits: {memory: 768Mi}}
   executor: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 512Mi}}
   web: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+  panel: {requests: {cpu: 10m, memory: 40Mi}, limits: {memory: 192Mi}}
   postgres: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
   opa: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}

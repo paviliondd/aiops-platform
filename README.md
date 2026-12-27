@@ -9,11 +9,13 @@
 git clone https://github.com/paviliondd/aiops-platform.git && cd aiops-platform && ./install.sh
 ```
 
+Cài xong, script in địa chỉ HTTPS có phần đuôi ngẫu nhiên, tài khoản quản trị và mật khẩu mạnh. Xem lại bằng `./install.sh info`.
+
 Script tự nhận cụm mà `kubectl` đang trỏ tới (minikube, kind, k3s, EKS, GKE, AKS, OpenShift…), chọn cấu hình phù hợp và mở bảng điều khiển trong terminal. Mặc định chỉ đọc. [Hướng dẫn cài](docs/INSTALL.md) · [English](docs/INSTALL-EN.md) · [AI phân tích log](docs/AI-ANALYSIS.md) · [Tạo Terraform từ mô tả](docs/IAC-GENERATOR.md) · [Runbook vận hành](docs/OPERATIONS-RUNBOOK.md)
 
 Máy Linux chưa có Kubernetes thì script hỏi rồi cài k3s giúp bạn, hoặc chạy thẳng `./install.sh install --install-cluster`. Yêu cầu cho từng loại máy (Linux, macOS, Windows, amd64, arm64) ở [hướng dẫn cài](docs/INSTALL.md).
 
-**Mới:** [học từ sự cố cũ](docs/LEARNING.md) · [biểu đồ CPU và RAM theo pod](docs/RELIABILITY.md)
+**Mới:** trang Tài nguyên (node, ổ đĩa, mạng, hạn mức, job) · [học từ sự cố cũ](docs/LEARNING.md) · [biểu đồ CPU và RAM theo pod](docs/RELIABILITY.md)
 
 **Có gì trong bản 0.5:** [bản đồ dịch vụ, dòng thời gian thay đổi, học lỗi thường gặp, hỏi đáp](docs/SERVICES-AND-LEARNING.md) · [SLO, cảnh báo sớm, tối ưu tài nguyên](docs/RELIABILITY.md) · [lịch trực và 12 kênh cảnh báo](docs/ON-CALL.md) · [nhận cảnh báo](docs/ALERT-SOURCES.md) và [log](docs/LOG-SOURCES.md) từ hệ thống khác · [so sánh với Versus](docs/VERSUS-COMPARISON.md) · [cách phát hành](docs/RELEASING.md)
 

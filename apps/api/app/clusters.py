@@ -6,6 +6,7 @@ Credentials are projected short-lived token files, reloaded per request.
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import re
 import ssl
@@ -23,6 +24,8 @@ NAME = r"^[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?$"
 LABEL = r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$"
 PROTECTED_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
 ALL = "*"
+# Stands where a namespace would, for problems of nodes. No real namespace can have this name.
+CLUSTER_WIDE = "(cluster)"
 KINDS = {"Deployment": "deployments", "StatefulSet": "statefulsets", "DaemonSet": "daemonsets"}
 
 
@@ -48,6 +51,8 @@ class ClusterConfig(BaseModel):
     # A separate executor service holds the write credential; this process cannot write.
     remote_executor: bool = False
     write_token_file: str | None = None
+    # "namespace/name" of an account that may read node statistics and nothing else.
+    stats_account: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62}$")
     sandbox_server: str | None = None
     sandbox_proxy: str = Field(default="http://egress-proxy:3128", pattern=r"^http://[a-z0-9][a-z0-9.-]*:[0-9]{1,5}$")
     prometheus_url: str | None = None
@@ -153,7 +158,7 @@ class KubeReader:
         if not re.fullmatch(NAME, value):
             raise ClusterError("invalid_resource_name", 422)
 
-    def _get(self, path: str, params=None, text=False, clean=True, accept=None):
+    def _get(self, path: str, params=None, text=False, clean=True, accept=None, most=1_000_000):
         try:
             token = short_token(self.cfg.token_file)
             context = ssl.create_default_context(cafile=self.cfg.ca_file) if self.transport is None else True
@@ -165,7 +170,7 @@ class KubeReader:
                     body = bytearray()
                     for chunk in res.iter_bytes():
                         body.extend(chunk)
-                        if len(body) > 1_000_000:
+                        if len(body) > most:
                             raise ClusterError("kubernetes_response_too_large", 502)
             if not text:
                 return json.loads(body)
@@ -177,10 +182,10 @@ class KubeReader:
         except Exception:
             raise ClusterError("kubernetes_unavailable", 502) from None
 
-    def _collection(self, path: str, accept=None):
+    def _collection(self, path: str, accept=None, pages=10, **options):
         result, cursor = [], None
-        for _ in range(10):
-            page = self._get(path, {"limit": 100, **({"continue": cursor} if cursor else {})}, **({"accept": accept} if accept else {}))
+        for _ in range(pages):
+            page = self._get(path, {"limit": 100, **({"continue": cursor} if cursor else {})}, **({"accept": accept} if accept else {}), **options)
             items = page.get("items", [])
             if not isinstance(items, list) or len(items) > 100:
                 raise ClusterError("invalid_collection_page", 502)
@@ -231,7 +236,9 @@ class KubeReader:
     OPTIONAL = {"services": "/api/v1/namespaces/{ns}/services", "ingresses": "/apis/networking.k8s.io/v1/namespaces/{ns}/ingresses",
                 "autoscalers": "/apis/autoscaling/v2/namespaces/{ns}/horizontalpodautoscalers",
                 "certificates": "/apis/cert-manager.io/v1/namespaces/{ns}/certificates",
-                "usage": "/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods"}
+                "usage": "/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods",
+                "volumes": "/api/v1/namespaces/{ns}/persistentvolumeclaims", "quotas": "/api/v1/namespaces/{ns}/resourcequotas",
+                "jobs": "/apis/batch/v1/namespaces/{ns}/jobs", "cronjobs": "/apis/batch/v1/namespaces/{ns}/cronjobs"}
 
     def optional(self, ns: str, what: str):
         self.namespace(ns)
@@ -242,6 +249,63 @@ class KubeReader:
         self.namespace(ns)
         rows = self._collection(f"/api/v1/namespaces/{ns}/configmaps", accept="application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1")
         return {r["metadata"]["name"]: r["metadata"]["resourceVersion"] for r in rows}
+
+    def nodes(self):
+        return self._collection("/api/v1/nodes", most=20_000_000)
+
+    def node_metrics(self):
+        return self._collection("/apis/metrics.k8s.io/v1beta1/nodes")
+
+    def all_pods(self):
+        """Every pod, because requests of system pods fill nodes too. The caller keeps only sums of what it may not show."""
+        return self._collection("/api/v1/pods", pages=100, most=20_000_000)
+
+    def node_stats(self, node: dict) -> dict:
+        """The kubelet's own measurements, asked directly: going through the API server would need nodes/proxy, which can run commands."""
+        address = next((a["address"] for a in node.get("status", {}).get("addresses") or [] if a.get("type") == "InternalIP"), None)
+        port = ((node.get("status", {}).get("daemonEndpoints") or {}).get("kubeletEndpoint") or {}).get("Port") or 10250
+        try: host = ipaddress.ip_address(address or "")
+        except ValueError: raise ClusterError("node_address_unknown", 502) from None
+        token = self._stats_token()
+        url = f"https://{f'[{host}]' if host.version == 6 else host}:{int(port)}/stats/summary"
+        # Many kubelets sign their own certificate, so it cannot be checked everywhere. That is why the token sent here
+        # belongs to an account that can read these statistics and nothing else, and lives for ten minutes.
+        for verify in ([True] if self.transport else [ssl.create_default_context(cafile=self.cfg.ca_file), False]):
+            try:
+                with httpx.Client(verify=verify, transport=self.transport, timeout=8, trust_env=False, follow_redirects=False) as client:
+                    with client.stream("GET", url, headers={"Authorization": "Bearer " + token}) as res:
+                        if res.status_code != 200: raise ClusterError("node_stats_denied" if res.status_code in (401, 403) else "node_stats_unavailable", 502)
+                        body = bytearray()
+                        for chunk in res.iter_bytes():
+                            body.extend(chunk)
+                            if len(body) > 20_000_000: raise ClusterError("kubernetes_response_too_large", 502)
+                return json.loads(body)
+            except httpx.ConnectError as error:
+                if verify is not False and "CERTIFICATE_VERIFY_FAILED" in str(error): continue
+                raise ClusterError("node_unreachable", 502) from None
+            except ClusterError: raise
+            except Exception: raise ClusterError("node_stats_unavailable", 502) from None
+        raise ClusterError("node_stats_unavailable", 502)
+
+    _stats_tokens: dict = {}
+
+    def _stats_token(self) -> str:
+        """The one request that is not a read: a short-lived token for the statistics account, allowed for that account only."""
+        if not self.cfg.stats_account: raise ClusterError("node_stats_not_configured", 409)
+        kept = self._stats_tokens.get(self.cfg.id)
+        if kept and kept[1] > time.monotonic() and self.transport is None: return kept[0]
+        namespace, name = self.cfg.stats_account.split("/")
+        try:
+            context = ssl.create_default_context(cafile=self.cfg.ca_file) if self.transport is None else True
+            with httpx.Client(verify=context, transport=self.transport, timeout=10, trust_env=False, follow_redirects=False) as client:
+                res = client.post(f"{self.cfg.server.rstrip('/')}/api/v1/namespaces/{namespace}/serviceaccounts/{name}/token", headers={"Authorization": "Bearer " + short_token(self.cfg.token_file)},
+                                  json={"apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest", "spec": {"expirationSeconds": 600}})
+                if res.status_code != 201: raise ClusterError("node_stats_denied" if res.status_code in (401, 403, 404) else "kubernetes_unavailable", 502)
+                token = res.json()["status"]["token"]
+        except ClusterError: raise
+        except Exception: raise ClusterError("kubernetes_unavailable", 502) from None
+        self._stats_tokens[self.cfg.id] = (token, time.monotonic() + 420)
+        return token
 
     def version(self) -> str:
         return str(self._get("/version").get("gitVersion", ""))[:40]
@@ -300,7 +364,7 @@ def external_sources() -> set[str]:
 
 def visible_scopes(registry, user) -> dict[str, set[str]]:
     """Cluster id to namespaces the user may see now."""
-    scopes = {c.id: set(namespaces_of(c)) for c in registry.clusters.values() if c.visible_to(user)}
+    scopes = {c.id: {*namespaces_of(c), CLUSTER_WIDE} for c in registry.clusters.values() if c.visible_to(user)}
     # Nothing ties an external service to a cluster, so only people who may see every cluster see these.
     if user.role == "admin" or len(scopes) == len(registry.clusters): scopes[EXTERNAL] = external_sources()
     return scopes

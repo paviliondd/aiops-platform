@@ -67,7 +67,7 @@ def generate_cluster_rbac_manifest(
         },
         # Optional reads for the service map, usage and certificate expiry. A cluster without one of these APIs still works.
         *({"apiGroups": [group], "resources": [resource], "verbs": ["list"]} for group, resource in (
-            ("", "services"), ("networking.k8s.io", "ingresses"), ("autoscaling", "horizontalpodautoscalers"),
+            ("", "services"), ("", "persistentvolumeclaims"), ("", "resourcequotas"), ("batch", "jobs"), ("batch", "cronjobs"), ("networking.k8s.io", "ingresses"), ("autoscaling", "horizontalpodautoscalers"),
             ("metrics.k8s.io", "pods"), ("cert-manager.io", "certificates"))),
     ]
     forbidden_resources = ["secrets", "namespaces", "persistentvolumes", "clusterroles", "clusterrolebindings"]

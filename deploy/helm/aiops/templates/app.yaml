@@ -88,6 +88,8 @@ spec:
         {{- include "aiops.kubeToken" . | nindent 8 }}
         - {name: tmp, emptyDir: {}}
 ---
+{{- $exposed := has .Values.panel.expose (list "NodePort" "LoadBalancer") }}
+{{- if and (not $exposed) (ne .Values.panel.expose "none") }}{{ fail "panel.expose must be none, NodePort or LoadBalancer" }}{{ end }}
 apiVersion: v1
 kind: Service
 metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-web") | nindent 2 }}
@@ -97,7 +99,7 @@ spec:
   ports:
     - name: http
       port: 80
-      targetPort: 3000
+      targetPort: 8080
       {{- with .Values.service.nodePort }}
       nodePort: {{ . }}
       {{- end }}
@@ -113,6 +115,7 @@ spec:
       labels:
         app.kubernetes.io/name: aiops-web
         {{- include "aiops.labels" . | nindent 8 }}
+      annotations: {checksum/panel: {{ toJson .Values.panel | sha256sum }}}
     spec:
       automountServiceAccountToken: false
       {{- include "aiops.pullSecrets" . | nindent 6 }}
@@ -122,19 +125,45 @@ spec:
           image: {{ .Values.images.web }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
+            # Only the panel container next to it may talk to the web server.
+            - {name: HOSTNAME, value: 127.0.0.1}
             - {name: AIOPS_AUTH_MODE, value: local}
             - {name: AIOPS_DEFAULT_LANGUAGE, value: {{ .Values.language | quote }}}
             - {name: AIOPS_API_INTERNAL_URL, value: "http://aiops-api:8000"}
             {{- if .Values.executor.enabled }}
             - {name: AIOPS_EXECUTOR_INTERNAL_URL, value: "http://aiops-executor:8000"}
             {{- end }}
-          ports: [{containerPort: 3000}]
           securityContext: {{- include "aiops.containerSecurity" . | nindent 12 }}
-          readinessProbe: {httpGet: {path: /runtime-config.js, port: 3000}, periodSeconds: 10, timeoutSeconds: 5}
-          livenessProbe: {httpGet: {path: /runtime-config.js, port: 3000}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 5}
+          livenessProbe:
+            exec: {command: [node, -e, "fetch('http://127.0.0.1:3000/runtime-config.js',{signal:AbortSignal.timeout(8000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]}
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
           resources: {{- toYaml .Values.resources.web | nindent 12 }}
           volumeMounts: [{name: tmp, mountPath: /tmp}, {name: cache, mountPath: /app/.next/cache}]
+        - name: panel
+          image: {{ .Values.images.web }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [node, --max-old-space-size=96, panel.cjs]
+          env:
+            - name: PANEL_ENTRY
+              valueFrom: {secretKeyRef: {name: {{ .Values.panel.entrySecretName }}, key: PANEL_ENTRY, optional: true}}
+            {{- if $exposed }}
+            - {name: PANEL_TLS_DIR, value: /run/tls}
+            {{- end }}
+          ports: [{containerPort: 8080}, {containerPort: 8443}]
+          securityContext: {{- include "aiops.containerSecurity" . | nindent 12 }}
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 5, timeoutSeconds: 5}
+          livenessProbe: {tcpSocket: {port: 8080}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 5}
+          resources: {{- toYaml .Values.resources.panel | nindent 12 }}
+          {{- if $exposed }}
+          volumeMounts: [{name: tls, mountPath: /run/tls, readOnly: true}]
+          {{- end }}
       volumes:
+        {{- if $exposed }}
+        - {name: tls, secret: {secretName: {{ .Values.panel.tlsSecret | default "aiops-panel-tls" }}, defaultMode: 0440}}
+        {{- end }}
         - {name: tmp, emptyDir: {}}
         - {name: cache, emptyDir: {}}
 {{- if .Values.ingress.enabled }}

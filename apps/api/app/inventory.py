@@ -169,21 +169,29 @@ def pod_sizes(pod) -> dict:
     return sizes
 
 
-def usage_rows(reader, namespace) -> tuple[list[dict], list[dict]]:
-    """Current CPU cores and memory bytes from metrics-server, per container (the busiest pod stands for the workload) and per pod."""
+def from_metrics_server(reader, namespace) -> dict:
+    found = {}
+    for pod in reader.optional(namespace, "usage"):
+        sizes = {c["name"]: (quantity(c.get("usage", {}).get("cpu")), quantity(c.get("usage", {}).get("memory"))) for c in pod.get("containers", [])}
+        found[pod.get("metadata", {}).get("name")] = {"containers": {k: v for k, v in sizes.items() if None not in v}}
+    return found
+
+
+def usage_rows(reader, namespace, measured=None) -> tuple[list[dict], list[dict]]:
+    """Current CPU cores and memory bytes, per container (the busiest pod stands for the workload) and per pod.
+
+    measured: pod name to what its node reported. Without it, metrics-server is asked."""
     pods = {p["metadata"]["name"]: p for p in reader.pods(namespace)}
     peak, by_pod = {}, []
-    for pod in reader.optional(namespace, "usage"):
-        name = pod.get("metadata", {}).get("name")
+    for name, found in (measured or from_metrics_server(reader, namespace)).items():
         if name not in pods: continue
         workload, whole = "/".join(workload_of(pods[name])), [0.0, 0.0]
-        for c in pod.get("containers", []):
-            cpu, memory = quantity(c.get("usage", {}).get("cpu")), quantity(c.get("usage", {}).get("memory"))
-            if cpu is None or memory is None: continue
-            row = peak.setdefault((workload, c["name"]), {"cluster_id": reader.cfg.id, "namespace": namespace, "workload": workload, "container": c["name"], "cpu": 0.0, "memory": 0.0})
+        for container, (cpu, memory) in found["containers"].items():
+            row = peak.setdefault((workload, container), {"cluster_id": reader.cfg.id, "namespace": namespace, "workload": workload, "container": container, "cpu": 0.0, "memory": 0.0})
             row["cpu"], row["memory"] = max(row["cpu"], cpu), max(row["memory"], memory)
             whole = [whole[0] + cpu, whole[1] + memory]
-        if whole[1]: by_pod.append({"cluster_id": reader.cfg.id, "namespace": namespace, "pod": name, "workload": workload, "cpu": whole[0], "memory": whole[1], **pod_sizes(pods[name])})
+        if whole[1]: by_pod.append({"cluster_id": reader.cfg.id, "namespace": namespace, "pod": name, "workload": workload, "cpu": whole[0], "memory": whole[1], **pod_sizes(pods[name]),
+                                      **{k: found.get(k) for k in ("rx", "tx", "storage")}})
     return list(peak.values()), by_pod
 
 

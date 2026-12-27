@@ -13,7 +13,7 @@ from aiops_actions import content_hash
 from cryptography import x509
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import prom
+from . import prom, resources
 from .capacity import memory_text
 from .clusters import ClusterError, namespaces_of
 from .incidents import EARLY, new_incident
@@ -40,6 +40,9 @@ class ForesightSettings(BaseModel):
         value = [v.strip().lower() for v in value if v.strip()]
         if any(not re.fullmatch(HOST, v) for v in value): raise ValueError("invalid host name")
         return sorted(set(value))
+
+
+def load(documents) -> ForesightSettings: return ForesightSettings.model_validate(documents.get("settings", "foresight", {}))
 
 
 def certificate_end(host, timeout=5) -> datetime:
@@ -141,11 +144,17 @@ def scan_limits(inventories, usage):
     return items
 
 
-def scan(reader, inventories, telemetry, settings, now=None, probe=certificate_end, transport=None) -> dict:
+def scan(reader, inventories, telemetry, settings, now=None, probe=certificate_end, transport=None, measured=None) -> dict:
     now, cfg = now or datetime.now(timezone.utc), reader.cfg
     namespaces = namespaces_of(cfg)
     items, unreachable = scan_certificates(reader, namespaces, inventories, settings, now, probe)
     volumes, volume_state = scan_volumes(cfg, namespaces, transport) if namespaces else ([], "no_data")
+    if measured is not None and now - datetime.fromisoformat(measured["at"]) < timedelta(minutes=10):
+        found = [_item(i["check"], i["level"], (cfg.id, i["namespace"]), i["target"], None, **i["facts"]) for i in resources.judge(measured, resources.trends(telemetry, cfg.id, now), now)]
+        # Measured by the nodes themselves, so Prometheus only adds volumes that no running pod uses here.
+        known = {(i["namespace"], i["target"]) for i in found if i["check"] == "volume"}
+        items += found; volumes = [v for v in volumes if (v["namespace"], v["target"]) not in known]
+        if volume_state != "available" and any(v["percent"] is not None for v in measured["volumes"]): volume_state = "available"
     items += volumes
     try: version = reader.version()
     except ClusterError: version = ""
@@ -156,10 +165,11 @@ def scan(reader, inventories, telemetry, settings, now=None, probe=certificate_e
             "coverage": {"volumes": volume_state, "deprecated_api": "available" if cfg.prometheus_url else "prometheus_not_configured"}}
 
 
-INCIDENT_KIND = {"certificate": "Certificate", "volume": "PersistentVolumeClaim"}
+INCIDENT_KIND = {"certificate": "Certificate", "volume": "PersistentVolumeClaim", "volume_unbound": "PersistentVolumeClaim",
+                 **{"node_" + check: "Node" for check in ("down", "pressure", "disk", "image_disk", "inodes", "memory", "pids")}}
 
 
-def open_incidents(result, service, now) -> int:
+def open_incidents(result, service, now, hold=HOLD) -> int:
     """High findings that will break something become incidents, so they are assigned and closed like any other."""
     count = 0
     for item in result["items"]:
@@ -172,6 +182,6 @@ def open_incidents(result, service, now) -> int:
                     "alert": {"name": item["check"], "severity": "critical", "summary": f"{kind} {item['target']} ({facts})", "description": item["deadline"] or ""}}
         doc = new_incident(fingerprint=fingerprint, cluster_id=item["cluster_id"], namespace=item["namespace"], pod=item["target"], workload=(kind, item["target"]),
                            found=[EARLY], evidence=evidence, at=now.isoformat(), severity="critical")
-        doc["held_until"] = (now + HOLD).isoformat()
+        doc["held_until"] = (now + hold).isoformat()
         service.save(doc, "early-warning"); count += 1
     return count

@@ -64,3 +64,44 @@ def test_the_policy_image_runs_on_arm64():
     # openpolicyagent/opa:1.0.0 exists for amd64 only; the -static tag exists for both.
     for path in ("deploy/helm/aiops/values.yaml", "docker-compose.yml"):
         assert re.findall(r"openpolicyagent/opa:(\S+)", (ROOT / path).read_text()) == ["1.0.0-static"], path
+
+
+def functions(*names):
+    text = (ROOT / "install.sh").read_text()
+    return "\n".join(re.search(rf"^{name}\(\) \{{.*?^\}}", text, re.M | re.S)[0] for name in names)
+
+
+def shell(script, **env):
+    return subprocess.run(["bash", "-euc", script], capture_output=True, text=True, timeout=30, env={"PATH": os.environ["PATH"], **env}).stdout.strip()
+
+
+def test_first_passwords_are_strong_and_differ():
+    made = shell(functions("strong_password") + "\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12; do strong_password; echo; done").split("\n")
+    assert len(set(made)) == 12
+    for value in made:
+        assert len(value) == 20 and value[0] != "-" and not set(value) & set("0OIl1 '\"\\$`")
+        assert all(re.search(kind, value) for kind in ("[a-z]", "[A-Z]", "[0-9]", "[^A-Za-z0-9]"))
+
+
+ACCESS = """tty() { return 1; }; say() { :; }; confirm() { return 1; }; find_helm() { :; }; h() { echo "$VALUES"; }; free_node_port() { echo 31000; }; machine_ip() { echo 10.0.0.5; }; internet_ip() { echo 203.0.113.7; }
+node_ips() { echo 10.0.0.5; }; kn() { case "$*" in *aiops-panel*) printf '%s' "$SERVICE" ;; *) return 1 ;; esac; }; private_ip() { case "$1" in 10.*) return 0 ;; esac; return 1; }
+RELEASE=aiops; PANEL=x; PANEL_IPS=""; PANEL_ADDRESS=""; LOCAL_ONLY=${LOCAL_ONLY:-0}; LOAD_BALANCER=${LOAD_BALANCER:-0}; NODE_PORT=${NODE_PORT:-}; HOST=${HOST:-}; INSTALLED=${INSTALLED:-}
+"""
+
+
+@pytest.mark.parametrize("given, expected", [
+    ({"DISTRO": "k3s"}, "NodePort 31000 203.0.113.7,10.0.0.5,"), ({"DISTRO": "eks"}, "none"), ({"DISTRO": "k3s", "LOCAL_ONLY": "1"}, "none"), ({"DISTRO": "eks", "LOAD_BALANCER": "1"}, "LoadBalancer"),
+    ({"DISTRO": "k3s", "HOST": "aiops.example.com"}, "none"), ({"DISTRO": "k3s", "NODE_PORT": "30080"}, "NodePort 30080"),
+    ({"DISTRO": "k3s", "INSTALLED": "1", "SERVICE": "NodePort 31555"}, "NodePort 31555"),  # an upgrade keeps the address
+    ({"DISTRO": "k3s", "INSTALLED": "1", "VALUES": '{"panel":{"expose":"none"}}'}, ""),  # and keeps the choice not to open a port
+])
+def test_how_people_reach_the_interface(given, expected):
+    out = shell(ACCESS + functions("choose_access") + '\nchoose_access || true; echo "$PANEL $NODE_PORT $PANEL_IPS"', **{"SERVICE": "", "VALUES": "{}", **given})
+    assert out.startswith(expected) and (expected or not out)
+
+
+@pytest.mark.parametrize("args", [("install", "--node-port", "8080"), ("install", "--node-port", "30080;id"), ("install", "--panel-address", "a b")])
+def test_unusable_addresses_and_ports_are_refused(machine, args):
+    machine.stub("kubectl")
+    code, _, calls = machine(*args)
+    assert code == 1 and "create" not in calls and "apply" not in calls

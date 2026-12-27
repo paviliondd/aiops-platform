@@ -69,13 +69,10 @@ jobs:
       - name: Installer
         run: |
           bash -n install.sh
-          shellcheck -S warning install.sh scripts/demo-incident.sh
+          shellcheck -S warning install.sh scripts/demo-incident.sh scripts/check_panel.sh scripts/dev/check_chart.sh
       - name: Chart renders in every supported shape
         run: |
-          helm lint deploy/helm/aiops
-          helm template aiops deploy/helm/aiops -n aiops > /dev/null
-          helm template aiops deploy/helm/aiops -n aiops --set 'cluster.namespaces={shop,api}' --set executor.enabled=true --set openshift=true > /dev/null
-          helm template aiops deploy/helm/aiops -n aiops --set persistence.enabled=false --set backup.enabled=false --set ingress.enabled=true --set ingress.host=aiops.example.com > /dev/null
+          scripts/dev/check_chart.sh
 
   generated-terraform:
     # Plans every sample design against a simulated provider, then scans it. No cloud account is involved.
@@ -109,7 +106,9 @@ jobs:
       - run: kind create cluster --wait 120s
       - name: The cluster has no storage, like a new kubeadm cluster
         run: kubectl delete namespace local-path-storage && kubectl delete storageclass --all
-      - run: ./install.sh install --yes --install-storage --lang en
+      - run: set -o pipefail; ./install.sh install --yes --install-storage --lang en | tee install.log | grep -v Password
+      - name: The printed address and account work, and nobody else gets in
+        run: scripts/check_panel.sh install.log
       - run: ./install.sh status --lang en
       - name: A broken workload is found, explained and seen to recover
         run: scripts/demo-incident.sh --yes --lang en

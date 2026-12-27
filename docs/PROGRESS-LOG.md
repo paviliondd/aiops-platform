@@ -216,3 +216,9 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Chưa kiểm: nhà cung cấp AI thật có dùng gợi ý tốt hơn không, huấn luyện mô hình thật, số liệu metrics-server trên cụm thật. Chưa đưa lên VPS.
 - **2026-12-27 14:38:19 +07** — Dựng harness cho AI coding agent: AGENTS.md gọn, 3 skill dự án, giới hạn kết quả lệnh và ngữ cảnh, scripts/dev (check, preview, deploy_vps, tokens). Prompt phân tích sự cố gom dòng log lặp, giữ nguyên mã trạng thái/IP khác nhau; thêm effort cho LLM_PROVIDERS. Test: api 1188, Postgres 366, web 52, docs và chart đạt. Chưa đo với nhà cung cấp AI thật.
 - **2026-12-27 15:51:21 +07** — Cài được trên máy khác: installer tự cài k3s khi máy Linux chưa có Kubernetes (có hỏi, có checksum), chuyển sang image phát hành khi build lỗi, ghép image với chart cùng phiên bản; image OPA đổi sang bản có arm64. Release tự build bù image thiếu, image web 0.5.0 đã công khai. Cài thật đạt trên Ubuntu 22.04, 24.04, 24.04 ARM, Docker Compose amd64/arm64; image công khai đạt trên hai máy amd64 không có Docker. ARM bằng image công khai cần bản 0.6.0. Sau khi VPS khởi động lại, minikube không lên vì dịch vụ dùng sai tài khoản; đã sửa bằng drop-in, chưa thử reboot thật.
+
+## 27/12/2026 — Vào giao diện như hosting panel, trang Tài nguyên
+
+- Cài xong in địa chỉ HTTPS có phần đuôi ngẫu nhiên, tài khoản `admin` và mật khẩu 20 ký tự. Trước đây `open` chỉ nghe trên 127.0.0.1 nên máy khác không vào được. Cổng panel (`apps/web/panel.cjs`) chạy cạnh web; không có phần đuôi thì nhận 404.
+- Trang Tài nguyên: node, namespace, ổ đĩa, hạn mức, job; CPU, RAM, ổ đĩa, inode, mạng, tiến trình, GPU, chỗ dự phòng khi mất một node và ngày dự kiến đầy ổ đĩa. Số liệu lấy thẳng từ kubelet bằng tài khoản chỉ có quyền `nodes/stats`.
+- `scripts/check_panel.sh` dùng đúng những gì bộ cài in ra để vào, đăng nhập và đọc số liệu node; chạy trên máy trống và cụm kind ở GitHub.

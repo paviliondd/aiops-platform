@@ -1,9 +1,12 @@
 """SLOs, early warnings and right-sizing."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime, timedelta, timezone
+from typing import Literal
 
-from . import capacity, foresight, slo
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from . import capacity, foresight, resources, slo
 from .auth import User, require_role
 from .clusters import namespaces_of, visible_scopes
 from .deps import get_audit_service, get_documents, get_telemetry
@@ -64,7 +67,7 @@ def warnings(user: User = Depends(require_role("viewer")), registry=Depends(get_
     items = [i for doc in results for i in doc["items"] if not i["namespace"] or visible(i, scopes)]
     items.sort(key=lambda i: (i["level"] != "high", i["deadline"] or "9999", i["target"]))
     return {"items": items, "clusters": [{k: doc[k] for k in ("cluster_id", "at", "version", "coverage", "unreachable_hosts")} for doc in results],
-            "settings": foresight.ForesightSettings.model_validate(documents.get("settings", "foresight", {})).model_dump()}
+            "settings": foresight.load(documents).model_dump()}
 
 
 @router.post("/warnings/settings")
@@ -72,6 +75,26 @@ def save_warnings(body: foresight.ForesightSettings, user: User = Depends(requir
     documents.put("settings", "foresight", body.model_dump())
     audit.record(user.username, "warnings.settings_changed", "", {"hosts": len(body.hosts), "certificate_days": body.certificate_days})
     return body
+
+
+@router.get("/resources")
+def cluster_resources(cluster_id: str = Query(max_length=63), user: User = Depends(require_role("viewer")), registry=Depends(get_registry), documents=Depends(get_documents), telemetry=Depends(get_telemetry)):
+    """Nodes, namespaces, volumes, quotas and jobs as last measured, and what needs attention."""
+    checked(lambda: registry.get(cluster_id, user))
+    now, doc = datetime.now(timezone.utc), documents.get(resources.KIND, cluster_id)
+    if doc is None: raise HTTPException(404, detail={"code": "resources_not_measured"})
+    return resources.view(doc, visible_scopes(registry, user), resources.trends(telemetry, cluster_id, now), now)
+
+
+@router.get("/resources/history")
+def resource_history(kind: Literal["node", "volume"], cluster_id: str = Query(max_length=63), name: str = Query(max_length=253), namespace: str = Query(default="", max_length=63), hours: int = Query(default=24, ge=1, le=336),
+                     user: User = Depends(require_role("viewer")), registry=Depends(get_registry), telemetry=Depends(get_telemetry)):
+    allowed = visible_scopes(registry, user).get(cluster_id)
+    if allowed is None or (kind == "volume" and namespace not in allowed): raise HTTPException(404, detail={"code": "scope_not_found"})
+    now, metrics = datetime.now(timezone.utc), {}
+    for r in telemetry.resource_usage(cluster_id, now - timedelta(hours=hours), kind=kind, namespace=namespace if kind == "volume" else "", name=name):
+        metrics.setdefault(r["metric"], []).append([r["bucket"].isoformat(), round(r["value_sum"] / r["samples"], 4), round(r["value_max"], 4), r["total"]])
+    return {"from": (now - timedelta(hours=hours)).isoformat(), "until": now.isoformat(), "step_seconds": 300, "metrics": metrics}
 
 
 @router.get("/capacity")

@@ -11,6 +11,7 @@ from .logscan import bucket_of
 
 
 SIZES = ("cpu_request", "cpu_limit", "memory_request", "memory_limit")
+RESOURCE = ("cluster_id", "kind", "namespace", "name", "metric")
 
 
 def hour_of(at: datetime) -> datetime:
@@ -19,7 +20,7 @@ def hour_of(at: datetime) -> datetime:
 
 class MemoryTelemetry:
     def __init__(self):
-        self.changes_, self.usage_, self.sli_, self.pods_, self.lock = {}, {}, {}, {}, threading.Lock()
+        self.changes_, self.usage_, self.sli_, self.pods_, self.resources_, self.lock = {}, {}, {}, {}, {}, threading.Lock()
 
     def add_changes(self, items):
         with self.lock:
@@ -48,10 +49,14 @@ class MemoryTelemetry:
     def add_pod_usage(self, at, rows):
         with self.lock:
             for r in rows:
-                now = self.pods_.setdefault((r["cluster_id"], r["namespace"], bucket_of(at), r["pod"]), {"samples": 0, "cpu_sum": 0.0, "cpu_max": 0.0, "memory_max": 0.0})
+                now = self.pods_.setdefault((r["cluster_id"], r["namespace"], bucket_of(at), r["pod"]), {"samples": 0, "cpu_sum": 0.0, "cpu_max": 0.0, "memory_max": 0.0,
+                                                                                                                       "network_samples": 0, "rx_sum": None, "tx_sum": None, "storage_max": None})
                 now["samples"] += 1; now["cpu_sum"] += r["cpu"]
                 now["cpu_max"], now["memory_max"] = max(now["cpu_max"], r["cpu"]), max(now["memory_max"], r["memory"])
                 now.update({k: r[k] for k in ("workload", *SIZES)})
+                if r.get("rx") is not None and r.get("tx") is not None:
+                    now["network_samples"] += 1; now["rx_sum"], now["tx_sum"] = (now["rx_sum"] or 0.0) + r["rx"], (now["tx_sum"] or 0.0) + r["tx"]
+                if r.get("storage") is not None: now["storage_max"] = max(now["storage_max"] or 0.0, r["storage"])
 
     def pod_usage(self, cluster_id, namespace, since, until=None, workload=None, pod=None):
         with self.lock:
@@ -59,7 +64,20 @@ class MemoryTelemetry:
                     if k[:2] == (cluster_id, namespace) and k[2] >= since and (until is None or k[2] <= until) and workload in (None, v["workload"]) and pod in (None, k[3])]
 
     def prune_pod_usage(self, before):
-        with self.lock: self.pods_ = {k: v for k, v in self.pods_.items() if k[2] >= before}
+        with self.lock:
+            self.pods_ = {k: v for k, v in self.pods_.items() if k[2] >= before}
+            self.resources_ = {k: v for k, v in self.resources_.items() if k[5] >= before}
+
+    def add_resource_usage(self, at, rows):
+        with self.lock:
+            for r in rows:
+                now = self.resources_.setdefault((*(r[k] for k in RESOURCE), bucket_of(at)), {"samples": 0, "value_sum": 0.0, "value_max": 0.0, "total": None})
+                now["samples"] += 1; now["value_sum"] += r["value"]; now["value_max"] = max(now["value_max"], r["value"]); now["total"] = r["total"]
+
+    def resource_usage(self, cluster_id, since, *, kind=None, namespace=None, name=None, metric=None):
+        with self.lock:
+            return [{**dict(zip(RESOURCE, k)), "bucket": k[5], **v} for k, v in sorted(self.resources_.items(), key=lambda i: (i[0][5], i[0][:5]))
+                    if k[0] == cluster_id and k[5] >= since and all(wanted in (None, k[i]) for i, wanted in enumerate((kind, namespace, name, metric), 1))]
 
     def add_sli(self, slo_id, bucket, good, total):
         with self.lock:
@@ -121,12 +139,15 @@ class PostgresTelemetry:
 
     def add_pod_usage(self, at, rows):
         if not rows: return
-        columns = ("cluster_id", "namespace", "bucket", "pod", "workload", "samples", "cpu_sum", "cpu_max", "memory_max", *SIZES)
-        values = [(r["cluster_id"], r["namespace"], bucket_of(at), r["pod"], r["workload"], 1, r["cpu"], r["cpu"], r["memory"], *(r[k] for k in SIZES))
+        columns = ("cluster_id", "namespace", "bucket", "pod", "workload", "samples", "cpu_sum", "cpu_max", "memory_max", "network_samples", "rx_sum", "tx_sum", "storage_max", *SIZES)
+        def network(r): return (1, r["rx"], r["tx"]) if r.get("rx") is not None and r.get("tx") is not None else (0, None, None)
+        values = [(r["cluster_id"], r["namespace"], bucket_of(at), r["pod"], r["workload"], 1, r["cpu"], r["cpu"], r["memory"], *network(r), r.get("storage"), *(r[k] for k in SIZES))
                   for r in sorted(rows, key=lambda r: (r["cluster_id"], r["namespace"], r["pod"]))]
         with self.conn() as c, c.cursor() as cursor:
             cursor.executemany(f"INSERT INTO pod_usage AS u ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))}) ON CONFLICT (cluster_id, namespace, bucket, pod) DO UPDATE SET "
                                "samples=u.samples+1, cpu_sum=u.cpu_sum+EXCLUDED.cpu_sum, cpu_max=GREATEST(u.cpu_max, EXCLUDED.cpu_max), memory_max=GREATEST(u.memory_max, EXCLUDED.memory_max), "
+                               "network_samples=u.network_samples+EXCLUDED.network_samples, rx_sum=CASE WHEN EXCLUDED.rx_sum IS NULL THEN u.rx_sum ELSE COALESCE(u.rx_sum, 0)+EXCLUDED.rx_sum END, "
+                               "tx_sum=CASE WHEN EXCLUDED.tx_sum IS NULL THEN u.tx_sum ELSE COALESCE(u.tx_sum, 0)+EXCLUDED.tx_sum END, storage_max=GREATEST(u.storage_max, EXCLUDED.storage_max), "
                                "workload=EXCLUDED.workload, " + ", ".join(f"{k}=EXCLUDED.{k}" for k in SIZES), values)
 
     def pod_usage(self, cluster_id, namespace, since, until=None, workload=None, pod=None):
@@ -137,7 +158,23 @@ class PostgresTelemetry:
             return c.execute(f"SELECT * FROM pod_usage WHERE {condition} ORDER BY bucket, pod", params).fetchall()
 
     def prune_pod_usage(self, before):
-        with self.conn() as c: c.execute("DELETE FROM pod_usage WHERE bucket<%s", (before,))
+        with self.conn() as c:
+            for table in ("pod_usage", "resource_usage"): c.execute(f"DELETE FROM {table} WHERE bucket<%s", (before,))
+
+    def add_resource_usage(self, at, rows):
+        if not rows: return
+        values = [(*(r[k] for k in RESOURCE), bucket_of(at), 1, r["value"], r["value"], r["total"]) for r in sorted(rows, key=lambda r: tuple(r[k] for k in RESOURCE))]
+        with self.conn() as c, c.cursor() as cursor:
+            cursor.executemany(f"INSERT INTO resource_usage AS u ({', '.join(RESOURCE)}, bucket, samples, value_sum, value_max, total) VALUES ({', '.join(['%s'] * 10)}) "
+                               f"ON CONFLICT ({', '.join(RESOURCE)}, bucket) DO UPDATE SET samples=u.samples+1, value_sum=u.value_sum+EXCLUDED.value_sum, "
+                               "value_max=GREATEST(u.value_max, EXCLUDED.value_max), total=EXCLUDED.total", values)
+
+    def resource_usage(self, cluster_id, since, *, kind=None, namespace=None, name=None, metric=None):
+        condition, params = "cluster_id=%s AND bucket>=%s", [cluster_id, since]
+        for clause, value in (("kind=%s", kind), ("namespace=%s", namespace), ("name=%s", name), ("metric=%s", metric)):
+            if value is not None: condition += " AND " + clause; params.append(value)
+        with self.conn() as c:
+            return c.execute(f"SELECT * FROM resource_usage WHERE {condition} ORDER BY bucket, kind, namespace, name, metric", params).fetchall()
 
     def add_sli(self, slo_id, bucket, good, total):
         with self.conn() as c:

@@ -21,7 +21,14 @@ def build(**overrides):
 def test_bundle_read_only_namespace_and_projected_credentials():
     bundle, _ = build()
     items = bundle['items']
-    assert not any(x['kind'] in {'ClusterRole', 'ClusterRoleBinding', 'Secret'} for x in items)
+    assert not any(x['kind'] == 'Secret' for x in items)
+    # Cluster-wide access is limited to listing nodes and reading their figures; nodes/proxy could run commands.
+    wide = {x['metadata']['name']: [(r['resources'], r['verbs']) for r in x['rules']] for x in items if x['kind'] == 'ClusterRole'}
+    assert wide == {'aiops-nodes': [(['nodes'], ['list'])] * 2, 'aiops-node-stats': [(['nodes/stats'], ['get'])]}
+    accounts = {x['metadata']['name']: x['subjects'][0]['name'] for x in items if x['kind'] == 'ClusterRoleBinding'}
+    assert accounts == {'aiops-nodes': 'aiops-reader', 'aiops-node-stats': 'aiops-node-stats'}
+    token = next(x for x in items if x['kind'] == 'Role' and x['metadata']['name'] == 'aiops-node-stats-token')
+    assert token['rules'] == [{'apiGroups': [''], 'resources': ['serviceaccounts/token'], 'resourceNames': ['aiops-node-stats'], 'verbs': ['create']}]
     role = next(x for x in items if x['kind'] == 'Role')
     assert role['metadata']['namespace'] == 'default'
     for rule in role['rules']:

@@ -52,7 +52,8 @@ def render(domain, target, node, node_ip, tag):
     rules = [{'apiGroups': [''], 'resources': ['pods', 'pods/log', 'events'], 'verbs': ['get', 'list']},
              {'apiGroups': ['apps'], 'resources': ['deployments', 'statefulsets', 'daemonsets', 'replicasets'], 'verbs': ['get', 'list']},
              # Optional reads: service map, autoscaler limits, usage and certificate expiry. Missing APIs are reported, not fatal.
-             {'apiGroups': [''], 'resources': ['services'], 'verbs': ['list']},
+             {'apiGroups': [''], 'resources': ['services', 'persistentvolumeclaims', 'resourcequotas'], 'verbs': ['list']},
+             {'apiGroups': ['batch'], 'resources': ['jobs', 'cronjobs'], 'verbs': ['list']},
              {'apiGroups': ['networking.k8s.io'], 'resources': ['ingresses'], 'verbs': ['list']},
              {'apiGroups': ['autoscaling'], 'resources': ['horizontalpodautoscalers'], 'verbs': ['list']},
              {'apiGroups': ['metrics.k8s.io'], 'resources': ['pods'], 'verbs': ['list']},
@@ -61,9 +62,22 @@ def render(domain, target, node, node_ip, tag):
               obj('RoleBinding', 'aiops-reader', namespace=target, api='rbac.authorization.k8s.io/v1',
                   subjects=[{'kind': 'ServiceAccount', 'name': 'aiops-reader', 'namespace': NS}],
                   roleRef={'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Role', 'name': 'aiops-reader'})]
+    # Nodes belong to no namespace: one role lists them, and an account that can do nothing else reads their figures.
+    rbac = 'rbac.authorization.k8s.io/v1'
+    items.append(obj('ServiceAccount', 'aiops-node-stats', automountServiceAccountToken=False))
+    for name, account, node_rules in (
+            ('aiops-nodes', 'aiops-reader', [{'apiGroups': [group], 'resources': ['nodes'], 'verbs': ['list']} for group in ('', 'metrics.k8s.io')]),
+            ('aiops-node-stats', 'aiops-node-stats', [{'apiGroups': [''], 'resources': ['nodes/stats'], 'verbs': ['get']}])):
+        items += [obj('ClusterRole', name, namespace=None, api=rbac, rules=node_rules),
+                  obj('ClusterRoleBinding', name, namespace=None, api=rbac, subjects=[{'kind': 'ServiceAccount', 'name': account, 'namespace': NS}],
+                      roleRef={'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'ClusterRole', 'name': name})]
+    items += [obj('Role', 'aiops-node-stats-token', api=rbac, rules=[
+                  {'apiGroups': [''], 'resources': ['serviceaccounts/token'], 'resourceNames': ['aiops-node-stats'], 'verbs': ['create']}]),
+              obj('RoleBinding', 'aiops-node-stats-token', api=rbac, subjects=[{'kind': 'ServiceAccount', 'name': 'aiops-reader', 'namespace': NS}],
+                  roleRef={'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Role', 'name': 'aiops-node-stats-token'})]
     registry = [{'id': 'vps-minikube', 'display_name': 'VPS minikube', 'environment': 'production',
                  'server': 'https://kubernetes.default.svc', 'namespaces': [target], 'subjects': [],
-                 'ca_file': '/run/aiops-reader/ca.crt', 'token_file': '/run/aiops-reader/token'}]
+                 'ca_file': '/run/aiops-reader/ca.crt', 'token_file': '/run/aiops-reader/token', 'stats_account': f'{NS}/aiops-node-stats'}]
     config = {'OPA_URL': 'http://aiops-opa:8181', 'REDIS_URL': 'redis://aiops-redis:6379/0',
               'OIDC_ISSUER': origin + '/auth/realms/aiops',
               'OIDC_JWKS_URL': 'http://aiops-keycloak:8080/auth/realms/aiops/protocol/openid-connect/certs',

@@ -37,7 +37,7 @@ def _isolate_app(monkeypatch):
 
 def _reset_pg() -> None:
     with psycopg.connect(TEST_DB_URL, autocommit=True) as c:
-        c.execute("DROP TABLE IF EXISTS schema_migrations, documents, pod_usage, cluster_changes, usage_samples, sli_samples, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, "
+        c.execute("DROP TABLE IF EXISTS schema_migrations, documents, pod_usage, resource_usage, cluster_changes, usage_samples, sli_samples, incident_analyses, incident_evidence, error_pattern_buckets, error_patterns, log_cursors, "
                   "local_users, collector_status, aws_cost_reads, notification_outbox, runbooks, executions, incidents, approval_votes, approvals, audit_log, llm_usage CASCADE")
     db.reset_initialized_cache()
     db.ensure_schema(TEST_DB_URL)

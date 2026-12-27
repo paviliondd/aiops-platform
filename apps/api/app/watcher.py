@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import digest, foresight, inventory, learning, logsources, oncall, slo
+from . import digest, foresight, inventory, learning, logsources, oncall, resources, slo
 from .analyzer import analyze_incidents
 from .clusters import EXTERNAL, ClusterError, KubeReader, namespaces_of
 from .config import settings
@@ -92,11 +92,22 @@ def scan_logs(service, scanner, registry, threshold, reader_factory=KubeReader, 
     return totals
 
 
-def scan_inventory(registry, documents, telemetry, failures, reader_factory=KubeReader, now=None):
-    """Snapshot workloads, record what changed, sample usage and count readiness for SLOs."""
+def scan_inventory(registry, documents, telemetry, failures, reader_factory=KubeReader, now=None, rates=None, service=None):
+    """Measure the cluster, snapshot workloads, record what changed, sample usage and count readiness for SLOs."""
     now = now or datetime.now(timezone.utc)
     totals = {"namespaces": 0, "workloads": 0, "changes": 0, "usage_rows": 0, "failed": 0}
     for cfg in registry.clusters.values():
+        usage = {}
+        try:
+            measured, usage = resources.collect(reader_factory(cfg), namespaces_of(cfg), rates if rates is not None else resources.Rates(), now)
+            documents.put(resources.KIND, cfg.id, measured); telemetry.add_resource_usage(now, resources.samples(measured))
+            # A dead node or a full disk cannot wait for the slower early-warning round.
+            if service is not None and foresight.load(documents).open_incidents: foresight.open_incidents({"items": resources.incidents(cfg.id, resources.judge(measured, now=now))}, service, now, resources.HOLD)
+            failures.ok(("resources", cfg.id), cfg.id, {"job": "resources"})
+        except Exception as error:
+            failures.failed(("resources", cfg.id), cfg.id, {"job": "resources", "code": getattr(error, "code", type(error).__name__)})
+        by_namespace = {}
+        for (ns, pod), found in usage.items(): by_namespace.setdefault(ns, {})[pod] = found
         for ns in namespaces_of(cfg):
             reader = reader_factory(cfg)
             try:
@@ -108,9 +119,9 @@ def scan_inventory(registry, documents, telemetry, failures, reader_factory=Kube
                 failures.failed(("inventory", cfg.id, ns), cfg.id, {"namespace": ns, "job": "inventory", "code": getattr(error, "code", type(error).__name__)})
                 continue
             try:
-                rows, pods = inventory.usage_rows(reader, ns)
+                rows, pods = inventory.usage_rows(reader, ns, by_namespace.get(ns))
                 telemetry.add_usage(now, rows); telemetry.add_pod_usage(now, pods); totals["usage_rows"] += len(rows)
-            except ClusterError: pass  # metrics-server is optional; the right-sizing page says when nothing was measured
+            except ClusterError: pass  # neither the nodes nor metrics-server answered; the pages say that nothing was measured
     fresh = [s for s in inventory.snapshots(documents, {c.id: set(namespaces_of(c)) for c in registry.clusters.values()}) if s["at"] == now.isoformat()]
     slo.record_readiness(slo.load(documents), fresh, telemetry, now)
     return totals
@@ -118,10 +129,10 @@ def scan_inventory(registry, documents, telemetry, failures, reader_factory=Kube
 
 def scan_warnings(service, registry, documents, telemetry, reader_factory=KubeReader, now=None):
     now = now or datetime.now(timezone.utc)
-    config, totals = foresight.ForesightSettings.model_validate(documents.get("settings", "foresight", {})), {"items": 0, "high": 0, "incidents": 0}
+    config, totals = foresight.load(documents), {"items": 0, "high": 0, "incidents": 0}
     for cfg in registry.clusters.values():
         found = inventory.snapshots(documents, {cfg.id: set(namespaces_of(cfg))})
-        result = foresight.scan(reader_factory(cfg), found, telemetry, config, now)
+        result = foresight.scan(reader_factory(cfg), found, telemetry, config, now, measured=documents.get(resources.KIND, cfg.id))
         documents.put(foresight.KIND, cfg.id, result)
         totals["items"] += len(result["items"]); totals["high"] += sum(i["level"] == "high" for i in result["items"])
         if config.open_incidents: totals["incidents"] += foresight.open_incidents(result, service, now)
@@ -185,7 +196,7 @@ def main():
     documents, telemetry, sources = get_documents(), get_telemetry(), logsources.load_sources(settings.log_sources)
     # Each job owns its failure log: they run in different threads.
     failures, scanner = FailureLog(audit), LogScanner(logs)
-    inventory_failures, source_failures = FailureLog(audit), FailureLog(audit)
+    inventory_failures, source_failures, rates = FailureLog(audit), FailureLog(audit), resources.Rates()
     last_prune = [0.0]
 
     def pods():
@@ -213,7 +224,7 @@ def main():
         return {**slo.run(documents, get_registry(), telemetry, service), "report_sent": sent}
 
     jobs = [every(stop, settings.watcher_poll_seconds, "collector", pods, audit, status),
-            every(stop, settings.inventory_seconds, "inventory", lambda: scan_inventory(get_registry(), documents, telemetry, inventory_failures), audit, status),
+            every(stop, settings.inventory_seconds, "inventory", lambda: scan_inventory(get_registry(), documents, telemetry, inventory_failures, rates=rates, service=service), audit, status),
             every(stop, 60, "reliability", reliability, audit, status),
             every(stop, settings.warning_scan_seconds, "early-warning", lambda: scan_warnings(service, get_registry(), documents, telemetry), audit, status)]
     if sources:

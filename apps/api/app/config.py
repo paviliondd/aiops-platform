@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     aws_cost_token_file: str = ""
     aws_cost_daily_limit: int = Field(default=1, ge=1, le=10)
     public_url: str = ""
+    panel_entry: str = ""  # secret first part of the address, when the panel guards the site
     runbooks_enabled: bool = False
     gitops_targets: str = "[]"
     gitops_token_env: str = Field(default="GITHUB_APP_TOKEN",pattern=r"^[A-Z][A-Z0-9_]{0,63}$")

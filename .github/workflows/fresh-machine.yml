@@ -63,7 +63,8 @@ jobs:
       - name: Install
         if: steps.can.outputs.run
         run: |
-          "$INSTALLER" install --yes --install-cluster $OPTIONS
+          set -o pipefail
+          "$INSTALLER" install --yes --install-cluster $OPTIONS | tee install.log | grep -v Password
           export KUBECONFIG=$HOME/.kube/config; echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
           "$INSTALLER" status
           kubectl -n aiops get deploy aiops-api aiops-web -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}'
@@ -74,6 +75,11 @@ jobs:
           curl -fsS -o /dev/null --retry 20 --retry-delay 3 --retry-all-errors http://127.0.0.1:8090/now
           password=$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data.LOCAL_ADMIN_PASSWORD}' | base64 -d)
           curl -fsS -o /dev/null -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$password\"}" http://127.0.0.1:8090/api/auth/login
+      - name: The printed address and account work, and nobody else gets in
+        if: steps.can.outputs.run
+        run: |
+          if [ "$IMAGES/$(./install.sh --version)" = published/0.6.0 ]; then echo "::notice::0.6.0 has no panel yet"; exit 0; fi
+          scripts/check_panel.sh install.log
       - name: A broken workload is found, explained and seen to recover
         if: steps.can.outputs.run
         run: scripts/demo-incident.sh --yes --lang en
@@ -85,6 +91,9 @@ jobs:
           for _ in $(seq 40); do kubectl get nodes 2>/dev/null | grep ' Ready ' && break; sleep 3; done
           "$INSTALLER" install --yes $OPTIONS
           test "$before" = "$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data}' | sha256sum)"
+          # The address in people's bookmarks stays the same too.
+          old=$(grep -om1 'https://[^ ]*' install.log | sed 's/\x1b.*//' || true)
+          [ -z "$old" ] || "$INSTALLER" info | grep -F "$old" > /dev/null
           "$INSTALLER" uninstall --yes --delete-data
       - if: failure()
         run: |

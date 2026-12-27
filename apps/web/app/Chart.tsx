@@ -7,18 +7,18 @@ type Line = { value: number; label: string };
 const clock = (ms: number, long: boolean) => new Date(ms).toLocaleString(locale(), long ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
 
 /** One measure over time. The pointer or the arrow keys read exact values; a pause in measuring is a gap, not a zero. */
-export function LineChart({ title, times, values, format, unit, from, until, step, limit, request, mark }: {
-  title: string; times: number[]; values: number[]; format: (n: number) => string; unit: number; from: number; until: number; step: number; limit?: number | null; request?: number | null; mark?: { at: number; label: string };
+export function LineChart({ title, times, values, format, unit, from, until, step, limit, limitText, request, mark }: {
+  title: string; times: number[]; values: number[]; format: (n: number) => string; unit: number; from: number; until: number; step: number; limit?: number | null; limitText?: string; request?: number | null; mark?: { at: number; label: string };
 }) {
   const [cursor, setCursor] = useState<number | null>(null);
   if (!times.length) return null;
   const peak = Math.max(...values), last = times.length - 1, shown = cursor === null ? last : Math.min(cursor, last);
   // A limit far above the line would flatten it; the caption still names the limit.
-  const lines: Line[] = [...(limit ? [{ value: limit, label: t("Limit") }] : []), ...(request && request !== limit ? [{ value: request, label: t("Request") }] : [])];
+  const lines: Line[] = [...(limit ? [{ value: limit, label: limitText ?? t("Limit") }] : []), ...(request && request !== limit ? [{ value: request, label: t("Request") }] : [])];
   const drawn = lines.filter(l => l.value <= peak * 4), top = axisTop(Math.max(peak * 1.05, ...drawn.map(l => l.value * 1.05)), unit);
   const x = (time: number) => (time - from) / (until - from || 1) * 100, y = (value: number) => 100 - value / top * 100, long = until - from > 86400000;
   const move = (by: number) => setCursor(Math.max(0, Math.min(last, shown + by)));
-  const used = limit ? `, ${t("{n}% of the limit", { n: Math.round(values[shown] / limit * 100) })}` : "";
+  const used = limit ? `, ${limitText ? `${Math.round(values[shown] / limit * 100)}%` : t("{n}% of the limit", { n: Math.round(values[shown] / limit * 100) })}` : "";
   return <figure className="ui-chart">
     <figcaption><b>{title}</b> <span><strong>{format(values[shown])}</strong> <small>{clock(times[shown], true)}{used}</small></span></figcaption>
     <div className="ui-chart-body">

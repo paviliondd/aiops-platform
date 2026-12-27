@@ -41,7 +41,7 @@ node() { docker run --rm -v "$WEB:/w" -v "$ROOT/apps/web:/src:ro" -w /w -e NEXT_
 prepare_web() {
   local want; want=$(sha256sum < apps/web/package-lock.json)
   [ "$(cat "$WEB/.lock" 2>/dev/null)" = "$want" ] || { node 'cp /src/package.json /src/package-lock.json . && npm ci --silent' && echo "$want" >"$WEB/.lock"; } || return 1
-  node 'rm -rf app lib tests; cp -r /src/app /src/lib /src/tests /src/tsconfig.json /src/next.config.mjs /src/next-env.d.ts .'
+  node 'rm -rf app lib tests; cp -r /src/app /src/lib /src/tests /src/panel.cjs /src/tsconfig.json /src/next.config.mjs /src/next-env.d.ts .'
 }
 run_api() { docker run --rm -v "$ROOT:/src:ro" "$IMAGE" sh -c "$copy && python -m pyflakes apps/api/app/*.py | grep -v 'imported but unused' && exit 1; exit 0" && parts api 4 "not postgres"; }
 run_pg() {
@@ -60,7 +60,7 @@ run_web() {
 }
 run_build() { node 'npx next build'; }
 run_docs() { docker run --rm -v "$ROOT:/d:ro" python:3.12-slim sh -c 'cp -r /d/docs /d/mkdocs.yml /d/scripts /d/docs-requirements.txt /tmp && cd /tmp && pip -q install --root-user-action=ignore -r docs-requirements.txt && python -m mkdocs build --strict -d /tmp/site'; }
-run_chart() { docker run --rm -v "$ROOT/deploy/helm:/c:ro" alpine/helm:3.16.4 lint --strict /c/aiops; }
+run_chart() { HELM="docker run --rm -v $ROOT:$ROOT:ro alpine/helm:3.16.4" scripts/dev/check_chart.sh; }
 
 for s in "${suites[@]}"; do case $s in api|pg|web|build|docs|chart) ;; *) echo "unknown suite: $s" >&2; exit 2;; esac; done
 if [[ " ${suites[*]} " =~ \ (api|pg)\  ]]; then IMAGE=$(image) || { echo "could not build the test image"; exit 1; }; fi

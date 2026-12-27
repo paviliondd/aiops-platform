@@ -43,17 +43,13 @@ Muốn xem trước mà không thay đổi gì:
 
 ## Sau khi cài
 
-1. Lấy tài khoản quản trị đầu tiên. Nên đổi mật khẩu sau khi đăng nhập.
+1. Mở địa chỉ in ở cuối phần cài, đăng nhập bằng tài khoản in kèm. Xem lại bất cứ lúc nào:
 
     ```bash
-    ./install.sh password
+    ./install.sh info
     ```
 
-2. Mở giao diện tại `http://127.0.0.1:8080`.
-
-    ```bash
-    ./install.sh open
-    ```
+2. Vào **Tài nguyên** để xem node, ổ đĩa, mạng, namespace, hạn mức và job. Số liệu đầu tiên có sau khoảng một phút.
 
 3. Kết nối AI. Không có AI thì bộ luật có sẵn vẫn chẩn đoán được các lỗi phổ biến. Xem [phân tích bằng AI](AI-ANALYSIS.md).
 
@@ -111,18 +107,42 @@ Registry riêng cần đăng nhập thì tạo Secret loại docker-registry tro
 
 ## Quyền AIOps nhận được
 
-- **Đọc:** pod, log, event, workload, node và các đối tượng liên quan. Không đọc Secret.
+- **Đọc:** pod, log, event, workload, node, ổ đĩa (PVC), hạn mức, job và các đối tượng liên quan. Không đọc Secret.
+- **Số liệu của node:** một tài khoản riêng `aiops-node-stats` chỉ có quyền `nodes/stats`, dùng token sống 10 phút để hỏi kubelet ở cổng 10250. Quyền này chỉ đọc số liệu, không chạy được lệnh. Tắt bằng `collector.readNodes: false` trong chart.
 - **Ghi:** không có. Khi bạn chạy `./install.sh fixes on`, một tài khoản riêng chỉ được sửa Deployment, StatefulSet và DaemonSet trong các namespace đang theo dõi, và chỉ sau khi yêu cầu được duyệt.
 - `--watch shop,api` giới hạn cả việc đọc lẫn ghi trong những namespace đó.
 - `--env production` bắt buộc hai người duyệt cho mỗi thay đổi.
 
-## Đưa giao diện ra ngoài
+## Địa chỉ, tài khoản và mật khẩu
 
-```bash
-./install.sh expose --host aiops.example.com --tls-secret aiops-tls
+Cài xong, script in ra như một hosting panel:
+
+```text
+Truy cập AIOps
+────────────────────────────────────────────────────────────────
+  Địa chỉ từ internet: https://203.0.113.7:31281/k7Rm2VxQp9TbWz4N
+  Tên đăng nhập: admin
+  Mật khẩu: (20 ký tự ngẫu nhiên)
+────────────────────────────────────────────────────────────────
 ```
 
-Luôn dùng HTTPS khi mở ra Internet. Với máy lẻ trong mạng riêng có thể dùng `--node-port 30080`.
+- **Phần đuôi ngẫu nhiên** là chìa khóa đầu tiên. Ai vào mà không có nó chỉ thấy lỗi 404, kể cả trang đăng nhập. Trình duyệt đã mở đúng địa chỉ thì nhớ trong 30 ngày.
+- **Cổng** được chọn ngẫu nhiên trong khoảng 30000–32767 và giữ nguyên khi nâng cấp. Tự chọn bằng `--node-port 30080`.
+- **Chứng chỉ HTTPS** do máy bạn tự tạo nên trình duyệt cảnh báo ở lần đầu. Đối chiếu dấu vân tay script in ra rồi chọn tiếp tục. Muốn hết cảnh báo thì dùng tên miền (bên dưới).
+- **Không mở được trang?** Cho phép cổng TCP đó trong tường lửa của nhà cung cấp cloud (security group) và của máy (`ufw allow CỔNG/tcp`).
+- **minikube, kind và k3d** giấu node bên trong máy, nên script tạo thêm dịch vụ systemd `aiops-panel` để giữ cổng mở. Gỡ AIOps thì dịch vụ này cũng được gỡ.
+- **EKS, GKE, AKS, DigitalOcean, OpenShift** không tự mở cổng ra ngoài. Dùng `--load-balancer` hoặc tên miền.
+- Để tìm IP công khai, script hỏi `checkip.amazonaws.com` hoặc `api.ipify.org`. Thêm `--panel-address IP` thì địa chỉ bạn đưa được dùng trước.
+
+| Việc | Lệnh |
+|---|---|
+| Xem lại địa chỉ, tài khoản, mật khẩu | `./install.sh info` |
+| Đặt mật khẩu ngẫu nhiên mới | `./install.sh password --reset` |
+| Đổi phần đuôi bí mật; mọi trình duyệt phải mở địa chỉ mới | `./install.sh expose --new-entry` |
+| Dùng tên miền với chứng chỉ của bạn | `./install.sh expose --host aiops.example.com --tls-secret aiops-tls` |
+| Không mở ra ngoài, chỉ xem trên máy đang chạy lệnh | `./install.sh install --local-only`, rồi `./install.sh open` |
+
+Cổng 3000 và 8080 chỉ có trong bản Docker Compose chạy thử, không phải địa chỉ của bản cài trên Kubernetes.
 
 ## Nâng cấp
 
@@ -131,6 +151,8 @@ Lấy mã nguồn mới rồi chạy lại lệnh cài. Mật khẩu, dữ liệ
 ```bash
 git pull && ./install.sh install --yes
 ```
+
+Nâng cấp từ 0.6.0 trở về trước: bản cài đang dùng tên miền giữ nguyên tên miền, nhưng mọi người phải mở địa chỉ mới có phần đuôi bí mật một lần (`./install.sh info`). Webhook của các hệ thống khác vẫn chạy với địa chỉ cũ.
 
 Chạy `./install.sh backup` trước khi nâng cấp bản lớn. Khi nâng cấp lỗi, `./install.sh doctor` chỉ ra pod nào đang hỏng và cách xử lý.
 
@@ -149,6 +171,7 @@ Lệnh này giữ cơ sở dữ liệu, bản sao lưu và mật khẩu để c�
 | Không kết nối được cụm | `kubectl config get-contexts`, chọn lại bằng `--context` |
 | Pod `ImagePullBackOff` | Cụm không tải được image: dùng `--registry … --push` hoặc `--pull-secret` |
 | `aiops-postgres-0` ở trạng thái `Pending` | Cụm không cấp được ổ đĩa: chọn `--storage-class`, hoặc `--ephemeral` để chạy thử |
+| Trang Tài nguyên thiếu ổ đĩa và mạng | Cụm chặn cổng 10250 của node, hoặc tài khoản cài không phải quản trị cụm. Trang nói rõ lý do |
 | Pod không tạo được | Admission policy của cụm chặn: xem `kubectl -n aiops get events` |
 | Quên mật khẩu quản trị | Xem [khôi phục truy cập](OPERATIONS-RUNBOOK.md#mat-quyen-quan-tri) |
 

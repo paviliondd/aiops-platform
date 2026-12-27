@@ -253,6 +253,25 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
         );
         CREATE INDEX pod_usage_bucket_idx ON pod_usage (bucket);
     """),
+    (7, "nodes, volumes, network and temporary storage over time", """
+        CREATE TABLE resource_usage (
+            cluster_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            namespace TEXT NOT NULL,
+            name TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            bucket TIMESTAMPTZ NOT NULL,
+            samples INTEGER NOT NULL,
+            value_sum DOUBLE PRECISION NOT NULL,
+            value_max DOUBLE PRECISION NOT NULL,
+            total DOUBLE PRECISION,
+            PRIMARY KEY (cluster_id, kind, namespace, name, metric, bucket)
+        );
+        CREATE INDEX resource_usage_bucket_idx ON resource_usage (bucket);
+        -- NULL: not measured, which is different from no traffic.
+        ALTER TABLE pod_usage ADD COLUMN network_samples INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN rx_sum DOUBLE PRECISION, ADD COLUMN tx_sum DOUBLE PRECISION, ADD COLUMN storage_max DOUBLE PRECISION;
+    """),
 )
 
 

@@ -25,7 +25,7 @@ with psycopg.connect(URL, autocommit=True) as c:
     c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     c.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-from app import db, experience, main  # noqa: E402
+from app import db, experience, main, resources  # noqa: E402
 from app.analyzer import recognise  # noqa: E402
 from app.audit import AuditService, InMemoryAuditStore  # noqa: E402
 from app.documents import PostgresDocuments  # noqa: E402
@@ -73,7 +73,45 @@ for step in range(48 * 12):
         if pod.endswith("k8p") and step < 10: continue  # this one stopped
         growth = max(0, 60 - step) * .9 if pod.endswith("x2x") else 0
         rows.append({"cluster_id": "prod", "namespace": "shop", "pod": pod, "workload": f"Deployment/{workload}", "cpu": cpu * (1 + .35 * math.sin(step / 9 + n) + .2 * random.random()),
-                     "memory": (memory + growth + 6 * math.sin(step / 7)) * MI, "cpu_request": .1, "cpu_limit": .5 if limit else None, "memory_request": 128 * MI, "memory_limit": limit and limit * MI})
+                     "memory": (memory + growth + 6 * math.sin(step / 7)) * MI, "cpu_request": .1, "cpu_limit": .5 if limit else None, "memory_request": 128 * MI, "memory_limit": limit and limit * MI,
+                     "rx": 40000 * cpu * (2 + math.sin(step / 5 + n)) * 5, "tx": 9000 * (2 + math.cos(step / 8 + n)), "storage": 12.5 * MI * (n + 1)})
     telemetry.add_pod_usage(now - timedelta(minutes=5 * step), rows)
+GI = 2**30
+SIZES = {"gp-node-a": (8, 32, 200, .46, .71, 86.5, True), "gp-node-b": (8, 32, 200, .31, .52, 44, True), "gpu-node-1": (16, 64, 500, .12, .28, 31, True), "ip-10-0-3-117.ap-southeast-1.compute.internal": (4, 16, 100, None, None, None, False)}
+
+
+def machine(name, cpu, memory, disk, c, m, d, ready):
+    def part(used, total, asked): return {"used": used and used * total, "total": total, "percent": used and round(used * 100, 1), "allocatable": total * .95, "requested": total * asked, "waiting": used and round(used * 9, 1)}
+    return {"name": name, "ready": ready, "since": (now - timedelta(minutes=3)).isoformat(), "pressures": [], "cordoned": name.endswith("b"), "roles": ["control-plane"] if name.endswith("-a") else [], "zone": "ap-southeast-1a", "machine": "m6i.2xlarge", "created_at": None,
+            "version": "v1.37.0", "os": "Ubuntu 24.04.1 LTS", "kernel": "6.8.0-1021-aws", "architecture": "amd64", "runtime": "containerd://2.3.4", "source": "kubelet" if ready else None, "cpu": part(c, cpu, .6), "memory": {**part(m, memory * GI, .7), "swap": 0},
+            "disk": {"used": d and d / 100 * disk * GI, "total": disk * GI if d else None, "percent": d, "inodes_percent": d and 17.3, "waiting": .4}, "image_disk": None, "network": {"rx": 2.4e6 if ready else None, "tx": 9.1e5 if ready else None},
+            "pids": {"used": 1467, "total": 78885, "percent": 1.9}, "pods": {"used": 41, "total": 110, "percent": 37.3}, "gpus": [{"name": "nvidia.com/gpu", "total": 2, "allocatable": 2, "used": 1}] if name.startswith("gpu") else []}
+
+
+def volume(name, namespace, size, percent, by, phase="Bound", kind="gp3"):
+    return {"namespace": namespace, "name": name, "phase": phase, "class": kind, "modes": ["ReadWriteOnce"], "size": size * GI, "used": percent and percent / 100 * size * GI, "total": size * GI if percent else None, "percent": percent, "inodes_percent": percent and 3.1, "created_at": (now - timedelta(days=9)).isoformat(), "used_by": by}
+
+
+def space(name, pods, cpu, memory, **extra):
+    return {"name": name, "pods": pods, "pending": 0, "failed": 0, "restarts": 0, "cpu": cpu, "memory": memory * GI, "cpu_requested": cpu * 2.2, "memory_requested": memory * 1.4 * GI, "rx": 81000.0, "tx": 32000.0, "storage": 220 * MI, "volumes": 2, "volume_size": 150 * GI, **extra}
+
+
+def job(name, kind="CronJob", failed=False, reason=None, schedule="30 2 * * *"):
+    return {"namespace": "payments", "kind": kind, "name": name, "schedule": schedule, "suspended": False, "active": 0, "last_run": (now - timedelta(hours=7)).isoformat(), "last_success": (now - timedelta(hours=31 if failed else 7)).isoformat(), "failed": failed, "reason": reason}
+
+
+measured = {"cluster_id": "prod", "at": now.isoformat(), "coverage": {"nodes": "available", "stats": "partial", "volumes": "available"}, "nodes": [machine(k, *v) for k, v in SIZES.items()],
+            "namespaces": [space("shop", 12, 1.4, 5.2, pending=1, restarts=37), space("payments", 5, .3, 1.8, failed=1)],
+            "volumes": [volume("orders-db-data-0", "shop", 100, 83.4, ["StatefulSet/orders-db"]), volume("ledger-data-0", "payments", 50, 22, ["StatefulSet/ledger"]), volume("old-export", "shop", 20, None, []), volume("reports", "payments", 20, None, ["Deployment/reports"], "Pending")],
+            "quotas": [{"namespace": "shop", "name": "team-shop", "resource": r, "used": u, "total": t, "percent": round(u / t * 100, 1)} for r, u, t in (("requests.cpu", 7.4, 8.0), ("requests.memory", 11 * GI, 24 * GI), ("pods", 12, 60))],
+            "jobs": [job("ledger-close", failed=True, reason="BackoffLimitExceeded"), job("nightly-backup")]}
+documents.put(resources.KIND, "prod", measured)
+for step in range(48 * 12):
+    if 40 <= step < 52: continue
+    rows = resources.samples(measured)
+    for r in rows:
+        if r["metric"] == "disk": r["value"] -= r["total"] * step / 288 * (.025 if r["name"] in ("gp-node-a", "orders-db-data-0") else .001)
+        else: r["value"] *= 1 + .25 * math.sin(step / 11 + len(r["name"])) + .08 * random.random()
+    telemetry.add_resource_usage(now - timedelta(minutes=5 * step), rows)
 print("incident", current["id"], flush=True)
 uvicorn.run(main.app, host="0.0.0.0", port=8000, log_level="warning")

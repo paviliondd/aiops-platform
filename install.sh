@@ -16,8 +16,8 @@ K3S_VERSION="v1.37.4+k3s1" ; K3S_SHA256="ed01f89fd977bf20ac1516bbebf8370bf3ddbaa
 RELEASE="aiops"
 NS="aiops"
 CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0 ; ADD_STORAGE=0 ; ADD_CLUSTER=0
-REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; PULL_SECRET="" ; PROM_URL=""
-YES=0 ; DRY=0 ; DELETE_DATA=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
+REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; LOAD_BALANCER=0 ; LOCAL_ONLY=0 ; PANEL_ADDRESS="" ; PULL_SECRET="" ; PROM_URL=""
+YES=0 ; DRY=0 ; DELETE_DATA=0 ; RESET=0 ; NEW_ENTRY=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
 AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; WATCH_CONFIGMAPS=0
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/aiops"
 TMP="$(mktemp -d)"
@@ -70,13 +70,14 @@ Lệnh
   detect         xem cụm và những gì sẽ được chọn; không thay đổi gì
   install        cài mới hoặc nâng cấp (giữ nguyên mật khẩu và dữ liệu)
   status         tình trạng hệ thống
-  open           mở giao diện qua cổng trên máy này
-  password       xem tài khoản quản trị ban đầu
+  info           xem địa chỉ truy cập, tài khoản và mật khẩu quản trị
+  password       như info; thêm --reset để tạo mật khẩu mới
+  open           mở giao diện tạm thời qua cổng trên máy này
   ai             kết nối nhà cung cấp AI
   notify         gửi cảnh báo tới Telegram, Slack, Teams, email, PagerDuty…
   webhook        lấy địa chỉ và token để Grafana, Sentry, CloudWatch… gửi cảnh báo vào
   fixes on|off   cho phép hoặc tắt việc thực thi thay đổi đã duyệt (mặc định: tắt)
-  expose         mở giao diện qua Ingress
+  expose         đổi cách truy cập: cổng, tên miền, Load Balancer; --new-entry để đổi địa chỉ bí mật
   doctor         tìm lỗi thường gặp và cách sửa
   backup         sao lưu database ngay
   uninstall      gỡ cài đặt (giữ dữ liệu, trừ khi thêm --delete-data)
@@ -92,7 +93,10 @@ Tùy chọn
   --install-storage      cụm chưa có lưu trữ: cài local-path, giữ dữ liệu trên ổ đĩa của một node
   --ephemeral            không lưu dữ liệu; mất hết khi pod khởi động lại
   --host TÊN [--tls-secret TÊN] [--ingress-class TÊN]   mở qua Ingress
-  --node-port SỐ         mở qua NodePort
+  --node-port SỐ         cổng HTTPS của giao diện, 30000–32767 (mặc định: chọn ngẫu nhiên)
+  --panel-address IP     IP hoặc tên miền mọi người sẽ dùng để truy cập (tự tìm nếu bỏ trống)
+  --load-balancer        mở qua Load Balancer của nhà cung cấp cloud (thường có phí)
+  --local-only           không mở cổng nào ra ngoài; dùng lệnh open khi cần
   --prometheus URL       địa chỉ Prometheus (tự tìm nếu bỏ trống)
   --registry KHO [--push] [--tag THẺ] [--pull-secret TÊN]   dùng image từ kho này; --push để build và đẩy lên
   --build | --no-build   luôn build từ mã nguồn, hoặc không bao giờ
@@ -113,13 +117,14 @@ Commands
   detect         show the cluster and what would be chosen; changes nothing
   install        install or upgrade (keeps passwords and data)
   status         health of the platform
-  open           open the interface through a port on this machine
-  password       show the first administrator account
+  info           show the address, administrator account and password
+  password       same as info; add --reset to create a new password
+  open           open the interface for now through a port on this machine
   ai             connect an AI provider
   notify         send alerts to Telegram, Slack, Teams, email, PagerDuty…
   webhook        show the address and token for Grafana, Sentry, CloudWatch… to push alerts in
   fixes on|off   allow or stop running approved changes (default: off)
-  expose         publish the interface through an Ingress
+  expose         change the way in: port, domain name, load balancer; --new-entry for a new secret address
   doctor         find common problems and how to fix them
   backup         back up the database now
   uninstall      remove (keeps data unless --delete-data is given)
@@ -135,7 +140,10 @@ Options
   --install-storage      cluster without storage: add local-path, which keeps data on one node's disk
   --ephemeral            store nothing; everything is lost when a pod restarts
   --host NAME [--tls-secret NAME] [--ingress-class NAME]   publish through an Ingress
-  --node-port NUMBER     publish through a NodePort
+  --node-port NUMBER     HTTPS port of the interface, 30000–32767 (default: chosen at random)
+  --panel-address IP     IP address or name people will use (found automatically when omitted)
+  --load-balancer        publish through the cloud provider's load balancer (usually costs money)
+  --local-only           open no port to the outside; use the open command when needed
   --prometheus URL       Prometheus address (found automatically when omitted)
   --registry REPO [--push] [--tag TAG] [--pull-secret NAME]   use images from this registry; --push builds and pushes
   --build | --no-build   always build from source, or never
@@ -420,6 +428,20 @@ prepare_images() {
 # ------------------------------------------------------------------ secrets
 random() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "$1" || true; }
 
+strong_password() { # 20 characters with every kind of character, without look-alikes such as 0 and O
+  local p
+  while :; do
+    p=$(LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9@#%+=_-' </dev/urandom 2>/dev/null | head -c 20 || true)
+    case "$p" in *[@#%+=_-]*) case "$p" in *[2-9]*) case "$p" in *[A-Z]*) case "$p" in -*) ;; *[a-z]*) printf '%s' "$p"; return ;; esac ;; esac ;; esac ;; esac
+  done
+}
+
+ensure_entry() { # the secret part of the address; kept across upgrades, replaced only on request
+  if [ "$NEW_ENTRY" = 0 ] && kn get secret aiops-panel >/dev/null 2>&1; then return; fi
+  kn delete secret aiops-panel --ignore-not-found >/dev/null
+  printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"aiops-panel","labels":{"app.kubernetes.io/part-of":"aiops"}},"type":"Opaque","stringData":{"PANEL_ENTRY":"%s"}}' "$(random 16)" | kn create -f - >/dev/null
+}
+
 ensure_secret() { # created once; an existing one is never touched, or the database would lock itself out
   k get namespace "$NS" >/dev/null 2>&1 || k create namespace "$NS" >/dev/null
   kn get secret aiops-secrets >/dev/null 2>&1 && return
@@ -427,7 +449,7 @@ ensure_secret() { # created once; an existing one is never touched, or the datab
   local db; db=$(random 40)
   kn create -f - >/dev/null <<S
 {"apiVersion":"v1","kind":"Secret","metadata":{"name":"aiops-secrets","labels":{"app.kubernetes.io/part-of":"aiops"}},"type":"Opaque","stringData":{
-"POSTGRES_PASSWORD":"$db","DATABASE_URL":"postgresql://aiops:$db@aiops-postgres:5432/aiops","LOCAL_AUTH_SECRET":"$(random 64)","LOCAL_ADMIN_PASSWORD":"$(random 20)"}}
+"POSTGRES_PASSWORD":"$db","DATABASE_URL":"postgresql://aiops:$db@aiops-postgres:5432/aiops","LOCAL_AUTH_SECRET":"$(random 64)","LOCAL_ADMIN_PASSWORD":"$(strong_password)"}}
 S
 }
 
@@ -436,6 +458,152 @@ set_integration() { # set_integration NAME VALUE ; the value travels on stdin on
   printf '{"stringData":{%s:%s}}' "$(json "$1")" "$(json "$2")" > "$TMP/patch"
   kn patch secret aiops-integrations --type merge --patch-file "$TMP/patch" >/dev/null
   rm -f "$TMP/patch"
+}
+
+# ------------------------------------------------------------------ the way in
+PANEL="" ; PANEL_IPS="" ; URLS=""
+private_ip() { case "$1" in 10.*|192.168.*|127.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) return 0 ;; esac; return 1; }
+is_ip() { case "$1" in ""|*[!0-9.]*) return 1 ;; *.*.*.*) return 0 ;; esac; return 1; }
+machine_ip() { # the address other machines in the same network use for this one
+  local ip=""
+  if have ip; then ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1); fi
+  if [ -z "$ip" ] && [ "$(uname -s)" = Darwin ]; then ip=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true); fi
+  [ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | cut -d' ' -f1 || true)
+  if is_ip "$ip"; then echo "$ip"; fi
+}
+internet_ip() { # a cloud server only knows its private address, so someone outside has to tell
+  local ip="" url
+  for url in https://checkip.amazonaws.com https://api.ipify.org; do ip=$(curl -4 -fsS -m 4 "$url" 2>/dev/null | tr -d ' \n' || true); if is_ip "$ip"; then echo "$ip"; return; fi; done
+}
+node_ips() { k get nodes -o jsonpath="{range .items[*]}{range .status.addresses[?(@.type==\"$1\")]}{.address}{\"\\n\"}{end}{end}" 2>/dev/null || true; }
+reach() { curl -kfsS -m 4 -o /dev/null "https://$1/healthz" 2>/dev/null; }
+free_node_port() { local used p; used=" $(k get svc -A -o jsonpath='{.items[*].spec.ports[*].nodePort}' 2>/dev/null) "; while :; do p=$((30000 + RANDOM % 2768)); case "$used" in *" $p "*) ;; *) echo "$p"; return ;; esac; done; }
+
+choose_access() { # how people will reach the interface: decided once, kept by upgrades
+  local old; old=$(kn get svc aiops-panel -o jsonpath='{.spec.type} {.spec.ports[0].nodePort}' 2>/dev/null || true)
+  if [ "$LOCAL_ONLY" = 1 ]; then PANEL=none
+  elif [ "$LOAD_BALANCER" = 1 ]; then PANEL=LoadBalancer
+  elif [ -n "$NODE_PORT" ]; then PANEL=NodePort
+  elif [ -n "$HOST" ]; then PANEL=none
+  elif [ -n "$old" ]; then PANEL=${old%% *}; [ "$PANEL" != NodePort ] || NODE_PORT=${old##* }
+  elif [ -n "$INSTALLED" ] && { kn get ingress aiops-web >/dev/null 2>&1 || { find_helm; h get values "$RELEASE" -o json 2>/dev/null | grep '"expose":"none"' >/dev/null; }; }; then PANEL="" ; return
+  else case "$DISTRO" in
+    eks|aws|gke|aks|doks|openshift) PANEL=none # worker nodes there are normally not reachable from outside
+      if tty; then say "Cụm này nằm trên cloud. Load Balancer cho một địa chỉ HTTPS dùng ngay, nhà cung cấp thường tính phí theo giờ." "This cluster runs in a cloud. A load balancer gives an HTTPS address right away; the provider usually charges per hour."
+        confirm "Tạo Load Balancer?" "Create a load balancer?" && PANEL=LoadBalancer; fi ;;
+    *) PANEL=NodePort ;; esac
+  fi
+  [ "$PANEL" = none ] && return
+  [ "$PANEL" != NodePort ] || [ -n "$NODE_PORT" ] || NODE_PORT=$(free_node_port)
+  local ip; LAN=$(machine_ip); WAN=""
+  if [ -n "$LAN" ] && ! private_ip "$LAN"; then WAN=$LAN; elif [ "$PANEL" = NodePort ]; then WAN=$(internet_ip); fi
+  PANEL_IPS=$(for ip in $PANEL_ADDRESS $WAN $LAN $(node_ips ExternalIP) $(node_ips InternalIP) 127.0.0.1 localhost; do echo "$ip"; done | grep -E '^[A-Za-z0-9.-]+$' | awk '!seen[$0]++' | head -20 | paste -sd, -)
+}
+panel_values() { # nothing when the way in stays as it is
+  [ -n "$PANEL" ] || return 0
+  printf ',"panel":{"expose":%s,"nodePort":%s,"addresses":%s%s}' "$(json "$PANEL")" "$([ "$PANEL" = NodePort ] && echo "$NODE_PORT" || echo null)" "$(json_list "$PANEL_IPS")" "$([ -n "$TLS_SECRET" ] && [ -z "$HOST" ] && printf ',"tlsSecret":%s' "$(json "$TLS_SECRET")")"
+  # Older versions opened the plain web port itself; the same number may be wanted again.
+  if [ "$PANEL" = NodePort ] && [ "$(kn get svc aiops-web -o jsonpath='{.spec.type}' 2>/dev/null)" = NodePort ]; then
+    [ "$DRY" = 1 ] || kn patch svc aiops-web --type merge -p '{"spec":{"type":"ClusterIP","ports":[{"name":"http","port":80,"nodePort":null}]}}' >/dev/null 2>&1 || true
+    printf ',"service":{"type":"ClusterIP","nodePort":null}'
+  fi
+}
+
+door() { # the secret part of the address, empty when the installed release has no panel
+  if kn get deploy aiops-web -o jsonpath='{.spec.template.spec.containers[*].name}' 2>/dev/null | grep -w panel >/dev/null; then
+    kn get secret aiops-panel -o jsonpath='{.data.PANEL_ENTRY}' 2>/dev/null | { base64 -d 2>/dev/null || base64 -D; } || true; fi
+}
+
+BRIDGE=/etc/systemd/system/aiops-panel.service
+bridge() { # minikube, kind and k3d hide their nodes inside this machine: keep one port open for them, also after a reboot
+  local port=$1 config=${KUBECONFIG:-$HOME/.kube/config} command
+  [ -d /run/systemd/system ] && [ -f "$config" ] || return 1
+  [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null || tty || return 1
+  case "$CONTEXT$config" in *[\"\\\ %\$]*) return 1 ;; esac
+  command="$(command -v "${KUBECTL%% *}")"; [ "$KUBECTL" = "${KUBECTL%% *}" ] || command="$command ${KUBECTL#* }"
+  cat > "$TMP/unit" <<U
+[Unit]
+Description=AIOps panel of namespace $NS on port $port
+After=network-online.target docker.service
+StartLimitIntervalSec=0
+
+[Service]
+User=$(id -un)
+Environment=KUBECONFIG=$config HOME=$HOME
+ExecStart=$command ${CONTEXT:+--context $CONTEXT }-n $NS port-forward --address 0.0.0.0 svc/aiops-panel $port:443
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+U
+  if ! cmp -s "$TMP/unit" "$BRIDGE"; then as_root install -m 644 "$TMP/unit" "$BRIDGE" && as_root systemctl daemon-reload || return 1; fi
+  as_root systemctl enable aiops-panel >/dev/null 2>&1; as_root systemctl restart aiops-panel || return 1
+  local n; for n in 1 2 3 4 5 6 7 8 9 10; do reach "127.0.0.1:$port" && return; sleep 1; done; return 1
+}
+
+find_urls() { # fills URLS with "kind address" lines, the best one first. find_urls bridge : may also open a port on this machine
+  local type port ip entry lan wan lines=""; URLS=""; entry=$(door)
+  type=$(kn get svc aiops-panel -o jsonpath='{.spec.type} {.spec.ports[0].nodePort}' 2>/dev/null || true); port=${type##* }; type=${type%% *}
+  add_url() { case "$lines" in *" $2"$'\n'*) ;; *) lines="$lines$1 $2"$'\n' ;; esac; }
+  local host scheme; host=$(kn get ingress aiops-web -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || true)
+  if [ -n "$host" ]; then scheme=http; if kn get ingress aiops-web -o jsonpath='{.spec.tls[0].secretName}' 2>/dev/null | grep . >/dev/null; then scheme=https; fi; add_url domain "$scheme://$host/$entry"; fi
+  case "$type" in
+    LoadBalancer) local n
+      # shellcheck disable=SC2034
+      for n in $(seq 36); do ip=$(kn get svc aiops-panel -o jsonpath='{.status.loadBalancer.ingress[0].ip}{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true); if [ -n "$ip" ] || [ "${1:-}" != bridge ]; then break; fi; sleep 5; done
+      if [ -n "$ip" ]; then add_url internet "https://${PANEL_ADDRESS:-$ip}/$entry"; fi ;;
+    NodePort)
+      local hidden=network; case "$DISTRO" in minikube|kind|k3d) hidden=here ;; esac
+      lan=${LAN:-$(machine_ip)}; wan=${WAN:-}
+      if [ -n "$lan" ] && ! reach "$lan:$port" && [ "${1:-}" = bridge ]; then case "$DISTRO" in minikube|kind|k3d) bridge "$port" || true ;; esac; fi
+      if [ -n "$lan" ] && reach "$lan:$port"; then
+        if [ -n "$PANEL_ADDRESS" ]; then add_url internet "https://$PANEL_ADDRESS:$port/$entry"; fi
+        if ! private_ip "$lan"; then wan=$lan; elif [ -z "$wan" ]; then wan=$(internet_ip); fi
+        if [ -n "$wan" ] && { [ "$wan" = "$lan" ] || reach "$wan:$port"; }; then add_url internet "https://$wan:$port/$entry"; wan=""; fi
+        if private_ip "$lan"; then add_url network "https://$lan:$port/$entry"; fi
+        # Not seen working from here: a cloud firewall may still be closed.
+        if [ -n "$wan" ]; then add_url unsure "https://$wan:$port/$entry"; fi
+      else for ip in $PANEL_ADDRESS $(node_ips ExternalIP) $(node_ips InternalIP); do if reach "$ip:$port"; then add_url "$hidden" "https://$ip:$port/$entry"; break; fi; done
+        if [ -z "$lines" ] && reach "127.0.0.1:$port"; then add_url here "https://localhost:$port/$entry"; fi
+      fi ;;
+  esac
+  URLS=$lines
+}
+
+show_access() { # what a hosting panel prints at the end: address, account, password
+  local user pass kind url line="────────────────────────────────────────────────────────────────"
+  pass=$(kn get secret aiops-secrets -o jsonpath='{.data.LOCAL_ADMIN_PASSWORD}' 2>/dev/null | { base64 -d 2>/dev/null || base64 -D; }) || true
+  [ -n "$pass" ] || die "Không đọc được Secret aiops-secrets trong namespace $NS." "Cannot read the aiops-secrets Secret in namespace $NS."
+  user=$(kn get configmap aiops-config -o jsonpath='{.data.LOCAL_ADMIN_USERNAME}' 2>/dev/null || true)
+  title "Truy cập AIOps" "AIOps access"; printf '%s\n' "$line"
+  if [ -n "$URLS" ]; then
+    printf '%s' "$URLS" | while read -r kind url; do case "$kind" in
+      domain) row "Địa chỉ" "Address" "$B$url$N" ;; internet) row "Địa chỉ từ internet" "Address from the internet" "$B$url$N" ;; network) row "Địa chỉ trong mạng nội bộ" "Address in your network" "$B$url$N" ;;
+      here) row "Địa chỉ trên máy này" "Address on this machine" "$B$url$N" ;; unsure) row "Địa chỉ từ internet (cần mở cổng ở tường lửa)" "Address from the internet (the firewall must allow the port)" "$B$url$N" ;; esac; done
+  else row "Địa chỉ" "Address" "$(m 'chưa mở ra ngoài; chạy ./install.sh open' 'not published; run ./install.sh open')"; fi
+  row "Tên đăng nhập" "Username" "$B${user:-admin}$N"; row "Mật khẩu" "Password" "$B$pass$N"; printf '%s\n' "$line"
+  say "  Giữ kín cả địa chỉ lẫn mật khẩu. Nếu đã đổi mật khẩu trong giao diện thì mật khẩu trên không còn dùng được." "  Keep both the address and the password private. If you changed the password in the interface, the one above no longer works."
+  case "$URLS" in *https://*) if [ "$(kn get secret aiops-panel-tls -o name 2>/dev/null)" ] && ! printf '%s' "$URLS" | grep '^domain' >/dev/null; then
+    say "  Trình duyệt sẽ cảnh báo vì chứng chỉ do máy này tự tạo: chọn Nâng cao, rồi Tiếp tục. Dấu vân tay SHA-256 để đối chiếu:" "  The browser warns because this machine made the certificate itself: choose Advanced, then Continue. SHA-256 fingerprint to compare:"
+    printf '  %s%s%s\n' "$D" "$(kn exec deploy/aiops-web -c panel -- node panel.cjs fingerprint 2>/dev/null || echo '?')" "$N"; fi ;; esac
+  case "$URLS" in here*) say "  Địa chỉ này chỉ mở được trên chính máy này. Để máy khác vào được, chạy bằng root: ./install.sh expose" "  This address opens only on this machine. To let others in, run as root: ./install.sh expose"; return ;; esac
+  url=$(kn get svc aiops-panel -o jsonpath='{.spec.ports[0].nodePort}' 2>/dev/null || true)
+  if [ -n "$url" ]; then say "  Không mở được trang? Cho phép TCP cổng $url trong tường lửa của nhà cung cấp cloud (security group)$(have ufw && echo ", hoặc: ufw allow $url/tcp")." "  The page does not open? Allow TCP port $url in your cloud provider's firewall (security group)$(have ufw && echo ", or: ufw allow $url/tcp")."; fi
+  say "  Xem lại: ./install.sh info     Đổi mật khẩu: ./install.sh password --reset" "  See this again: ./install.sh info     New password: ./install.sh password --reset"
+}
+
+settle_access() { # after deploying: open what is needed, then tell AIOps its own address for the links in alerts
+  local best current; find_urls bridge
+  best=$(printf '%s' "$URLS" | head -1 | cut -d' ' -f2- | sed 's#^\(https*://[^/]*\).*#\1#')
+  current=$(kn get configmap aiops-config -o jsonpath='{.data.PUBLIC_URL}' 2>/dev/null || true)
+  if [ -z "$best" ] || [ "$best" = "$current" ]; then return; fi
+  printf '{"publicUrl":%s}' "$(json "$best")" > "$TMP/address.json"; apply_chart "$TMP/address.json"
+}
+guess_url() { # right in most cases, and then the second deployment is not needed
+  local ip=${PANEL_ADDRESS:-}; [ "$PANEL" = NodePort ] || return 0
+  if [ -z "$ip" ] && [ "$WAN" = "$LAN" ]; then ip=$WAN; fi
+  printf ',"publicUrl":%s' "$(json "https://${ip:-${LAN:-localhost}}:$NODE_PORT")"
 }
 
 # ------------------------------------------------------------------ helm
@@ -529,7 +697,7 @@ add_storage() {
 # ------------------------------------------------------------------ commands
 cmd_install() {
   choose_context ask; detect; show_cluster; preflight
-  local fresh=1 watch; [ -n "$INSTALLED" ] && fresh=0
+  local fresh=1 watch collector; [ -n "$INSTALLED" ] && fresh=0
   if [ "$fresh" = 1 ]; then
     if [ -z "$ENVIRONMENT" ]; then ENVIRONMENT=production; [ "$LOCAL" = 1 ] && ENVIRONMENT=dev; title "Lựa chọn" "Choices"
       ask ENVIRONMENT "Môi trường: dev, staging hoặc production (production cần 2 người duyệt)" "Environment: dev, staging or production (production needs 2 approvers)" "$ENVIRONMENT"; fi
@@ -538,6 +706,7 @@ cmd_install() {
   fi
   case "$ENVIRONMENT" in ""|dev|staging|production) ;; *) die "Môi trường phải là dev, staging hoặc production." "Environment must be dev, staging or production." ;; esac
   if [ "$fresh" = 1 ]; then choose_storage; else ADD_STORAGE=0; fi
+  choose_access
   if [ "$fresh" = 1 ]; then
     title "Sẽ cài" "About to install"
     row "Namespace" "Namespace" "$NS"; row "Theo dõi" "Watching" "${NAMESPACES:-$(m 'tất cả namespace' 'every namespace')}"
@@ -545,12 +714,17 @@ cmd_install() {
     if [ "$EPHEMERAL" = 1 ]; then row "Lưu trữ" "Storage" "$(m 'không lưu, mất hết khi pod khởi động lại' 'none, everything is lost when a pod restarts')"
     elif [ "$ADD_STORAGE" = 1 ]; then row "Lưu trữ" "Storage" "$(m 'cài thêm local-path vào namespace local-path-storage' 'adds local-path in namespace local-path-storage')"
     else row "Lưu trữ" "Storage" "${STORAGE_CLASS:-$DEFAULT_SC}"; fi
+    case "$PANEL" in
+      NodePort) row "Truy cập" "Access" "$(m "HTTPS, cổng $NODE_PORT mở ra mạng, địa chỉ bí mật và mật khẩu ngẫu nhiên (--local-only để không mở)" "HTTPS, port $NODE_PORT open to the network, with a secret address and a random password (--local-only to keep it closed)")" ;;
+      LoadBalancer) row "Truy cập" "Access" "$(m 'HTTPS qua Load Balancer, địa chỉ bí mật và mật khẩu ngẫu nhiên' 'HTTPS through a load balancer, with a secret address and a random password')" ;;
+      *) row "Truy cập" "Access" "${HOST:-$(m 'chỉ trên máy này, bằng ./install.sh open' 'only on this machine, with ./install.sh open')}" ;;
+    esac
   fi
   [ "$DRY" = 1 ] || confirm "Tiếp tục?" "Continue?" || exit 0
   [ -z "$LOG_SOURCES" ] || [ -r "$LOG_SOURCES" ] || die "Không đọc được tệp $LOG_SOURCES." "Cannot read the file $LOG_SOURCES."
   find_source
   if [ "$DRY" = 1 ]; then IMG_API=aiops-api:dry; IMG_WEB=aiops-web:dry; k get namespace "$NS" >/dev/null 2>&1 || { ok "Đủ điều kiện để cài. Chưa thay đổi gì." "Ready to install. Nothing was changed."; return; }
-  else prepare_images; [ "$ADD_STORAGE" = 0 ] || add_storage; ensure_secret; fi
+  else prepare_images; [ "$ADD_STORAGE" = 0 ] || add_storage; ensure_secret; if [ "$fresh" = 1 ] || [ "$PANEL" = NodePort ] || [ "$PANEL" = LoadBalancer ]; then ensure_entry; fi; fi
 
   CLUSTER_ID=$(printf '%s' "${CLUSTER_ID:-$CLUSTER_NAME}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-*//;s/-*$//' | cut -c1-40)
   { printf '{"images":{"api":%s,"web":%s,"pullSecret":%s}' "$(json "$IMG_API")" "$(json "$IMG_WEB")" "$(json "$PULL_SECRET")"
@@ -565,16 +739,19 @@ cmd_install() {
       [ -n "$part" ] && printf ',"cluster":{%s}' "${part#,}"
     fi
     [ -n "$PROM_URL" ] && printf ',"prometheus":{"url":%s}' "$(json "$PROM_URL")"
-    [ -n "$NODE_PORT" ] && printf ',"service":{"type":"NodePort","nodePort":%s}' "$NODE_PORT"
-    [ -n "$HOST" ] && ingress_values
+    panel_values
+    if [ -n "$HOST" ]; then ingress_values; else guess_url; fi
     [ -n "$LOG_SOURCES" ] && { printf ',"logSources":'; cat "$LOG_SOURCES"; }
-    [ "$WATCH_CONFIGMAPS" = 1 ] && printf ',"collector":{"watchConfigMaps":true}'
+    collector=""; [ "$WATCH_CONFIGMAPS" = 1 ] && collector=',"watchConfigMaps":true'
+    # Someone who administers only a few namespaces cannot grant access to nodes; everything else still works.
+    if ! k auth can-i create clusterroles.rbac.authorization.k8s.io >/dev/null 2>&1; then collector="$collector,\"readNodes\":false"; fi
+    [ -n "$collector" ] && printf ',"collector":{%s}' "${collector#,}"
     printf '}'; } > "$TMP/values.json"
   apply_chart "$TMP/values.json"
   [ "$DRY" = 1 ] && return
   ok "AIOps đã chạy trên $DISTRO_NAME." "AIOps is running on $DISTRO_NAME."
-  if [ "$fresh" = 1 ]; then cmd_password; title "Bước tiếp theo" "Next steps"
-    row "./install.sh open" "./install.sh open" "$(m 'mở giao diện' 'open the interface')"
+  settle_access; show_access
+  if [ "$fresh" = 1 ]; then title "Bước tiếp theo" "Next steps"
     row "./install.sh ai" "./install.sh ai" "$(m 'bật phân tích bằng AI' 'turn on AI analysis')"
     row "./install.sh notify" "./install.sh notify" "$(m 'nhận cảnh báo' 'receive alerts')"; fi
 }
@@ -585,32 +762,43 @@ ingress_values() {
 }
 
 cmd_expose() {
-  installed
-  if [ -n "$NODE_PORT" ]; then
-    printf '{"service":{"type":"NodePort","nodePort":%s}}' "$NODE_PORT" > "$TMP/values.json"; apply_chart "$TMP/values.json"
-    ok "Đã mở cổng $NODE_PORT trên các node. Kết nối này không mã hóa, chỉ dùng trong mạng riêng." "Port $NODE_PORT is open on the nodes. This connection is not encrypted; use it only on a private network."; return
+  installed; ENTRY_BEFORE=$(door)
+  if [ -z "$NODE_PORT$HOST" ] && [ "$LOAD_BALANCER$LOCAL_ONLY$NEW_ENTRY" = 000 ]; then
+    title "Cách truy cập" "The way in"; local c
+    say "  1) Cổng HTTPS trên máy chủ, địa chỉ bí mật" "  1) An HTTPS port on the server, with a secret address"; say "  2) Tên miền qua Ingress" "  2) A domain name through an Ingress"; say "  3) Load Balancer của cloud" "  3) A cloud load balancer"; say "  4) Đóng, chỉ mở khi cần" "  4) Closed, opened only when needed"
+    ask c "Chọn" "Choose" 1; case "$c" in 1) NODE_PORT=$(kn get svc aiops-panel -o jsonpath='{.spec.ports[0].nodePort}' 2>/dev/null || true); [ -n "$NODE_PORT" ] || NODE_PORT=$(free_node_port) ;; 2) ask HOST "Tên miền" "Host name" ""; [ -n "$HOST" ] || die "Cần --host." "--host is required." ;; 3) LOAD_BALANCER=1 ;; 4) LOCAL_ONLY=1 ;; *) die "Lựa chọn không hợp lệ." "That choice is not valid." ;; esac
   fi
-  [ -n "$HOST" ] || ask HOST "Tên miền" "Host name" ""
-  [ -n "$HOST" ] || die "Cần --host." "--host is required."
-  [ -n "$INGRESSES$INGRESS_CLASS" ] || die "Cụm chưa có Ingress controller. Hãy cài một loại trước, hoặc dùng: ./install.sh expose --node-port 30080" "The cluster has no Ingress controller. Install one first, or use: ./install.sh expose --node-port 30080"
-  [ -n "$TLS_SECRET" ] || warn "Chưa có --tls-secret nên mật khẩu sẽ đi qua HTTP không mã hóa." "Without --tls-secret, passwords travel over unencrypted HTTP."
-  [ -n "$TLS_SECRET" ] || confirm "Vẫn tiếp tục?" "Continue anyway?" || exit 0
-  { printf '{'; ingress_values | sed 's/^,//'; printf '}'; } > "$TMP/values.json"
-  apply_chart "$TMP/values.json"; ok "Đã mở tại $([ -n "$TLS_SECRET" ] && echo https || echo http)://$HOST" "Published at $([ -n "$TLS_SECRET" ] && echo https || echo http)://$HOST"
+  if [ -n "$HOST" ]; then
+    [ -n "$INGRESSES$INGRESS_CLASS" ] || die "Cụm chưa có Ingress controller. Hãy cài một loại trước, hoặc dùng: ./install.sh expose --node-port 30443" "The cluster has no Ingress controller. Install one first, or use: ./install.sh expose --node-port 30443"
+    [ -n "$TLS_SECRET" ] || warn "Chưa có --tls-secret nên mật khẩu sẽ đi qua HTTP không mã hóa." "Without --tls-secret, passwords travel over unencrypted HTTP."
+    [ -n "$TLS_SECRET" ] || confirm "Vẫn tiếp tục?" "Continue anyway?" || exit 0
+  fi
+  choose_access
+  [ "$DRY" = 1 ] || ensure_entry
+  { printf '{'; { panel_values; if [ -n "$HOST" ]; then ingress_values; else guess_url; fi; } | sed '1s/^,//'; printf '}'; } > "$TMP/values.json"
+  apply_chart "$TMP/values.json"; [ "$DRY" = 1 ] && return
+  if [ "$ENTRY_BEFORE" != "$(door)" ]; then restart; fi
+  if [ "$PANEL" = none ] && [ -f "$BRIDGE" ]; then remove_bridge; fi
+  settle_access; show_access
 }
+remove_bridge() { if grep "namespace $NS on" "$BRIDGE" >/dev/null 2>&1; then as_root systemctl disable --now aiops-panel >/dev/null 2>&1 || true; as_root rm -f "$BRIDGE"; as_root systemctl daemon-reload || true; fi; }
 
+cmd_info() { installed; find_urls; show_access; }
 cmd_password() {
-  local user pass; pass=$(kn get secret aiops-secrets -o jsonpath='{.data.LOCAL_ADMIN_PASSWORD}' 2>/dev/null | { base64 -d 2>/dev/null || base64 -D; }) || true
-  [ -n "$pass" ] || die "Không đọc được Secret aiops-secrets trong namespace $NS." "Cannot read the aiops-secrets Secret in namespace $NS."
-  user=$(kn get configmap aiops-config -o jsonpath='{.data.LOCAL_ADMIN_USERNAME}' 2>/dev/null || true)
-  title "Tài khoản quản trị" "Administrator account"; row "Tên đăng nhập" "Username" "${user:-admin}"; row "Mật khẩu ban đầu" "First password" "$pass"
-  say "  ${D}Nếu bạn đã đổi mật khẩu trong giao diện thì mật khẩu này không còn dùng được.${N}" "  ${D}If you changed it in the interface, this one no longer works.${N}"
+  if [ "$RESET" = 0 ]; then cmd_info; return; fi
+  installed; local user pass; user=$(kn get configmap aiops-config -o jsonpath='{.data.LOCAL_ADMIN_USERNAME}'); pass=$(strong_password)
+  confirm "Tạo mật khẩu mới cho $user? Các phiên đang đăng nhập của tài khoản này sẽ bị đăng xuất." "Create a new password for $user? Its open sessions are signed out." || exit 0
+  # On stdin, so that it shows up in no process list.
+  printf '%s' "$pass" | kn exec -i deploy/aiops-api -- python -m app.local_auth reset "$user" --stdin >/dev/null 2>"$TMP/err" || { tail -2 "$TMP/err" >&2; die "Không đặt lại được mật khẩu. Hãy nâng cấp trước: ./install.sh install" "The password could not be reset. Upgrade first: ./install.sh install"; }
+  printf '{"stringData":{"LOCAL_ADMIN_PASSWORD":%s}}' "$(json "$pass")" > "$TMP/patch"; kn patch secret aiops-secrets --type merge --patch-file "$TMP/patch" >/dev/null; rm -f "$TMP/patch"
+  ok "Đã tạo mật khẩu mới." "The new password is ready."; find_urls; show_access
 }
 
 cmd_open() {
-  installed; local url="http://localhost:$PORT"
+  installed; local url; url="http://localhost:$PORT/$(door)"
   title "Mở $url" "Open $url"
   [ -n "${SSH_CONNECTION:-}" ] && say "  Bạn đang ở máy từ xa. Trên máy của bạn, chạy: ssh -L $PORT:localhost:$PORT <máy chủ này>" "  You are on a remote machine. On your own computer run: ssh -L $PORT:localhost:$PORT <this server>"
+  say "  Muốn mở lâu dài cho người khác: ./install.sh expose" "  To publish it for others: ./install.sh expose"
   say "  Nhấn Ctrl+C để đóng." "  Press Ctrl+C to close."
   if [ -z "${SSH_CONNECTION:-}" ]; then (sleep 2; if have xdg-open; then xdg-open "$url"; elif have open; then open "$url"; fi) >/dev/null 2>&1 & fi
   kn port-forward --address "$ADDRESS" svc/aiops-web "$PORT:80"
@@ -712,9 +900,10 @@ cmd_webhook() { # let other systems push alerts in
   for name in grafana sentry cloudwatch fluentbit webhook; do row "$name" "$name" "$base/api/integrations/webhook/$name"; done
   row "Alertmanager" "Alertmanager" "$base/api/integrations/alertmanager/webhook"
   row "Token" "Token" "$token"
+  case "$base" in https://*) if kn get secret aiops-panel-tls >/dev/null 2>&1; then say "Chứng chỉ do AIOps tự tạo, nên bên gửi phải bật bỏ qua kiểm tra chứng chỉ (Grafana: Skip TLS Verify). Hệ thống trong cùng cụm dùng http://aiops-web.$NS.svc thay cho phần đầu địa chỉ." "AIOps made its certificate itself, so the sender must skip certificate checks (Grafana: Skip TLS Verify). Systems in the same cluster can use http://aiops-web.$NS.svc as the first part of the address."; fi ;; esac
   say "Gửi token trong header Authorization: Bearer. Giữ kín như mật khẩu." "Send the token in the Authorization: Bearer header. Keep it like a password."
 }
-public_url() { find_helm; h get values "$RELEASE" -a -o json 2>/dev/null | sed -n 's/.*"publicUrl":"\(https*:[^"]*\)".*/\1/p' | grep . || echo "http://aiops-web.$NS.svc:3000"; }
+public_url() { find_helm; h get values "$RELEASE" -a -o json 2>/dev/null | sed -n 's/.*"publicUrl":"\(https*:[^"]*\)".*/\1/p' | grep . || echo "http://aiops-web.$NS.svc"; }
 
 cmd_fixes() {
   installed
@@ -750,8 +939,8 @@ cmd_uninstall() {
   if [ "$DELETE_DATA" = 1 ]; then warn "Sẽ xóa hẳn AIOps cùng toàn bộ sự cố, log, nhật ký kiểm toán, bản sao lưu và mật khẩu trong namespace $NS." "This permanently deletes AIOps with every incident, log, audit record, backup and password in namespace $NS."
     if [ "$YES" = 0 ]; then local typed; ask typed "Gõ tên namespace để xác nhận" "Type the namespace name to confirm" ""; [ "$typed" = "$NS" ] || die "Đã hủy." "Cancelled."; fi
   else confirm "Gỡ AIOps khỏi namespace $NS (giữ dữ liệu và mật khẩu)?" "Remove AIOps from namespace $NS (data and passwords stay)?" || exit 0; fi
-  h uninstall "$RELEASE" --wait >/dev/null
-  if [ "$DELETE_DATA" = 1 ]; then kn delete pvc -l app.kubernetes.io/part-of=aiops --ignore-not-found >/dev/null; kn delete secret aiops-secrets aiops-integrations --ignore-not-found >/dev/null; ok "Đã xóa. Namespace $NS vẫn còn, bạn có thể tự xóa." "Deleted. Namespace $NS itself is still there; remove it yourself if you like."
+  h uninstall "$RELEASE" --wait >/dev/null; if [ -f "$BRIDGE" ]; then remove_bridge; fi
+  if [ "$DELETE_DATA" = 1 ]; then kn delete pvc -l app.kubernetes.io/part-of=aiops --ignore-not-found >/dev/null; kn delete secret aiops-secrets aiops-integrations aiops-panel --ignore-not-found >/dev/null; ok "Đã xóa. Namespace $NS vẫn còn, bạn có thể tự xóa." "Deleted. Namespace $NS itself is still there; remove it yourself if you like."
   else ok "Đã gỡ. Chạy install để dùng lại với dữ liệu cũ." "Removed. Run install to use it again with the same data."; fi
 }
 
@@ -761,13 +950,13 @@ menu() {
   while [ "$again" = 1 ]; do
     detect; show_cluster; title "Bạn muốn làm gì?" "What would you like to do?"
     if [ -z "$INSTALLED" ]; then say "  1) Cài AIOps vào cụm này" "  1) Install AIOps into this cluster"; else say "  1) Nâng cấp" "  1) Upgrade"; fi
-    say "  2) Mở giao diện          3) Xem tình trạng" "  2) Open the interface    3) Status"
+    say "  2) Địa chỉ và mật khẩu   3) Xem tình trạng" "  2) Address and password  3) Status"
     say "  4) Kết nối AI            5) Nhận cảnh báo" "  4) Connect AI            5) Alerts"
-    say "  6) Xem mật khẩu admin    7) Bật/tắt thực thi thay đổi" "  6) Admin password        7) Turn running changes on/off"
+    say "  6) Đặt lại mật khẩu      7) Bật/tắt thực thi thay đổi" "  6) Reset the password    7) Turn running changes on/off"
     say "  8) Tìm lỗi               9) Sao lưu ngay" "  8) Find problems         9) Back up now"
-    say "  u) Gỡ cài đặt            q) Thoát" "  u) Uninstall             q) Quit"
+    say "  0) Đổi cách truy cập     u) Gỡ cài đặt     q) Thoát" "  0) Change the way in     u) Uninstall      q) Quit"
     ask c "Chọn" "Choose" q
-    case "$c" in 1) c=install ;; 2) c=open ;; 3) c=status ;; 4) c=ai ;; 5) c=notify ;; 6) c=password ;; 7) if kn get deploy aiops-executor >/dev/null 2>&1; then c="fixes off"; else c="fixes on"; fi ;; 8) c=doctor ;; 9) c=backup ;; u) c=uninstall ;; q|"") return ;; *) continue ;; esac
+    case "$c" in 1) c=install ;; 2) c=info ;; 3) c=status ;; 4) c=ai ;; 5) c=notify ;; 6) c="password --reset" ;; 0) c=expose ;; 7) if kn get deploy aiops-executor >/dev/null 2>&1; then c="fixes off"; else c="fixes on"; fi ;; 8) c=doctor ;; 9) c=backup ;; u) c=uninstall ;; q|"") return ;; *) continue ;; esac
     # Each choice runs on its own, so an error returns here instead of ending the menu.
     # shellcheck disable=SC2086
     AIOPS_LANG=$L "$BASH" "${BASH_SOURCE[0]}" $c --context "$CONTEXT" --namespace "$NS" || true
@@ -780,11 +969,12 @@ COMMAND=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 cần một giá trị." "$1 needs a value."; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--log-sources|--lang) need "$@" ;;
+    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--panel-address|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--log-sources|--lang) need "$@" ;;
   esac
   case "$1" in
     --context) CONTEXT=$2; shift ;; -n|--namespace) NS=$2; shift ;; --watch) NAMESPACES=$2; shift ;; --env) ENVIRONMENT=$2; shift ;; --name) CLUSTER_NAME=$2; shift ;; --id) CLUSTER_ID=$2; shift ;;
     --storage-class) STORAGE_CLASS=$2; shift ;; --ephemeral) EPHEMERAL=1 ;; --install-storage) ADD_STORAGE=1 ;; --install-cluster) ADD_CLUSTER=1 ;; --host) HOST=$2; shift ;; --tls-secret) TLS_SECRET=$2; shift ;; --ingress-class) INGRESS_CLASS=$2; shift ;; --node-port) NODE_PORT=$2; shift ;;
+    --panel-address) PANEL_ADDRESS=$2; shift ;; --load-balancer) LOAD_BALANCER=1 ;; --local-only) LOCAL_ONLY=1 ;; --new-entry) NEW_ENTRY=1 ;; --reset) RESET=1 ;;
     --prometheus) PROM_URL=$2; shift ;; --registry) REGISTRY=${2%/}; shift ;; --push) PUSH=1 ;; --tag) TAG=$2; shift ;; --pull-secret) PULL_SECRET=$2; shift ;; --build) BUILD=yes ;; --no-build) BUILD=no ;;
     --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
     --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;;
@@ -798,6 +988,8 @@ done
 case "$L" in vi|en) ;; *) die "Ngôn ngữ phải là vi hoặc en." "Language must be vi or en." ;; esac
 case "$NS" in *[!a-z0-9-]*|-*|*-|"") die "Tên namespace không hợp lệ." "The namespace name is not valid." ;; esac
 case "$NODE_PORT$PORT" in *[!0-9]*) die "Cổng phải là số." "The port must be a number." ;; esac
+if [ -n "$NODE_PORT" ] && { [ "$NODE_PORT" -lt 30000 ] || [ "$NODE_PORT" -gt 32767 ]; }; then die "--node-port phải từ 30000 đến 32767." "--node-port must be between 30000 and 32767."; fi
+case "$PANEL_ADDRESS" in *[!A-Za-z0-9.-]*) die "--panel-address chỉ gồm IP hoặc tên miền, không có http:// hay cổng." "--panel-address takes only an IP address or a name, without http:// or a port." ;; esac
 
 if [ "$COMMAND" = help ]; then usage; exit 0; fi
 have curl || die "Cần lệnh curl. Trên Debian, Ubuntu: apt install curl" "The curl command is needed. On Debian, Ubuntu: apt install curl"
@@ -806,6 +998,6 @@ case "${COMMAND:-menu}" in
   menu) if tty; then need_cluster ask; menu; else usage; fi ;;
   install|upgrade) need_cluster "$([ "$DRY" = 1 ] || echo ask)"; cmd_install ;;
   detect) need_cluster; choose_context; detect; show_cluster ;;
-  status|open|password|ai|notify|webhook|fixes|expose|doctor|backup|uninstall) need_cluster; choose_context; detect; "cmd_$COMMAND" ;;
+  status|info|open|password|ai|notify|webhook|fixes|expose|doctor|backup|uninstall) need_cluster; choose_context; detect; "cmd_$COMMAND" ;;
   *) die "Không có lệnh $COMMAND. Xem: ./install.sh help" "Unknown command $COMMAND. See: ./install.sh help" ;;
 esac

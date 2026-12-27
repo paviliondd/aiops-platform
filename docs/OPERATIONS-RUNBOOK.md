@@ -94,10 +94,10 @@ Xem mật khẩu quản trị ban đầu:
 ./install.sh password
 ```
 
-Nếu mật khẩu đã đổi và không còn quản trị viên nào vào được, đặt lại trong pod API. Mật khẩu mới chỉ hiện một lần và phải đổi khi đăng nhập:
+Nếu mật khẩu đã đổi và không còn quản trị viên nào vào được, tạo mật khẩu ngẫu nhiên mới cho tài khoản quản trị. Các phiên đăng nhập cũ hết hiệu lực:
 
 ```bash
-kubectl -n aiops exec deploy/aiops-api -- python -m app.local_auth reset admin
+./install.sh password --reset
 ```
 
 Bản cài dùng Keycloak hoặc OIDC khác thì đặt lại mật khẩu ở hệ thống đó.

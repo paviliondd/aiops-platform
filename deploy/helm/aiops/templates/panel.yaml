@@ -1,0 +1,41 @@
+{{- if has .Values.panel.expose (list "NodePort" "LoadBalancer") }}
+apiVersion: v1
+kind: Service
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-panel") | nindent 2 }}
+spec:
+  type: {{ .Values.panel.expose }}
+  selector: {app.kubernetes.io/name: aiops-web}
+  ports:
+    - name: https
+      port: 443
+      targetPort: 8443
+      {{- with .Values.panel.nodePort }}
+      nodePort: {{ int . }}
+      {{- end }}
+{{- if not .Values.panel.tlsSecret }}
+---
+{{- /* Made once and kept, so a browser asks to trust it only once. Made again for new addresses, and well before it ends. */}}
+{{- $old := lookup "v1" "Secret" .Release.Namespace "aiops-panel-tls" | default dict }}
+{{- $notes := dig "metadata" "annotations" dict $old }}
+{{- $names := .Values.panel.addresses | sortAlpha | join "," }}
+{{- $data := $old.data }}
+{{- $made := dig "aiops/made-at" (now | unixEpoch) $notes }}
+{{- if or (not $data) (ne $names (dig "aiops/addresses" "" $notes)) (gt (sub (now | unixEpoch | int64) ($made | int64)) 34560000) }}
+{{- $ips := list }}{{ $dns := list "aiops-panel" }}
+{{- range .Values.panel.addresses }}{{ if regexMatch "^[0-9.]+$|:" . }}{{ $ips = append $ips . }}{{ else }}{{ $dns = append $dns . }}{{ end }}{{ end }}
+{{- /* Longer than 825 days, and Safari and Chrome on macOS refuse it without a way to continue. */}}
+{{- $cert := genSelfSignedCert "aiops-panel" $ips $dns 800 }}
+{{- $data = dict "tls.crt" ($cert.Cert | b64enc) "tls.key" ($cert.Key | b64enc) }}
+{{- $made = now | unixEpoch }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/tls
+metadata:
+  {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-panel-tls") | nindent 2 }}
+  annotations: {aiops/addresses: {{ $names | quote }}, aiops/made-at: {{ $made | quote }}}
+data:
+  tls.crt: {{ index $data "tls.crt" }}
+  tls.key: {{ index $data "tls.key" }}
+{{- end }}
+{{- end }}

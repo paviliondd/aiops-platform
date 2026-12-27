@@ -207,7 +207,7 @@ class LocalAuth:
             raise LocalAuthError("user_exists", 409)
         return row
 
-    def update(self, username, *, role=None, disabled=None, password=None):
+    def update(self, username, *, role=None, disabled=None, password=None, must_change=True):
         if role is not None:
             self._names(username, role)
         if password is not None:
@@ -218,7 +218,7 @@ class LocalAuth:
             out = {"token_version": row["token_version"] + 1}
             if role is not None: out["role"] = role
             if disabled is not None: out["disabled"] = disabled
-            if password is not None: out.update(password_hash=hashed, must_change=True, failed_attempts=0, locked_until=None)
+            if password is not None: out.update(password_hash=hashed, must_change=must_change, failed_attempts=0, locked_until=None)
             keeps_admin = out.get("role", row["role"]) == "admin" and not out.get("disabled", row["disabled"])
             if not keeps_admin and not any(r["role"] == "admin" and not r["disabled"] for r in others):
                 raise LocalAuthError("last_admin", 409)
@@ -229,6 +229,7 @@ class LocalAuth:
 def main() -> None:
     """Recovery for someone who can already exec into the API pod: python -m app.local_auth reset NAME"""
     import argparse
+    import sys
 
     from .audit import AuditService, PostgresAuditStore
     from .config import settings
@@ -236,15 +237,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.local_auth")
     parser.add_argument("command", choices=["reset"])
     parser.add_argument("username")
+    parser.add_argument("--stdin", action="store_true", help="read the new password from standard input; it stays valid until changed")
     args = parser.parse_args()
     auth = LocalAuth(PostgresUserStore(settings.database_url), settings.local_auth_secret)
-    password = secrets.token_urlsafe(18)
+    password = sys.stdin.read().strip() if args.stdin else secrets.token_urlsafe(18)
     try:
-        auth.update(args.username, password=password, disabled=False)
+        auth.update(args.username, password=password, disabled=False, must_change=not args.stdin)
     except LocalAuthError as error:
         parser.exit(1, f"{error.code}\n")
     AuditService(PostgresAuditStore(settings.database_url)).record("local-recovery", "auth.password_reset", args.username, {"via": "pod_exec"})
-    print(f"Temporary password for {args.username} (shown once, change it at sign in): {password}")
+    if not args.stdin: print(f"Temporary password for {args.username} (shown once, change it at sign in): {password}")
 
 
 if __name__ == "__main__":

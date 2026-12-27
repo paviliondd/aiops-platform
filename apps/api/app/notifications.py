@@ -76,7 +76,8 @@ def diagnosis_title(row):
 def incident_link(row):
     origin = urlsplit(settings.public_url)
     if origin.scheme == 'https' and origin.hostname and re.fullmatch(r'[a-zA-Z0-9-]{1,64}', str(row.get('id'))):
-        return f'https://{origin.netloc}/incidents?incident={row["id"]}'
+        door = '/' + settings.panel_entry if re.fullmatch(r'[A-Za-z0-9]{8,64}', settings.panel_entry) else ''
+        return f'https://{origin.netloc}{door}/incidents?incident={row["id"]}'
     return ''
 
 

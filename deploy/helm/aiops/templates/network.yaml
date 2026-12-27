@@ -8,7 +8,7 @@ spec:
   policyTypes: [Ingress]
 {{- $backend := list "aiops-api" "aiops-collector" "aiops-executor" }}
 {{- range $rule := list
-  (dict "to" "aiops-web" "port" 3000 "from" (list))
+  (dict "to" "aiops-web" "port" 8080 "from" (list))
   (dict "to" "aiops-api" "port" 8000 "from" (list "aiops-web"))
   (dict "to" "aiops-executor" "port" 8000 "from" (list "aiops-web"))
   (dict "to" "aiops-opa" "port" 8181 "from" $backend)
@@ -21,7 +21,7 @@ spec:
   podSelector: {matchLabels: {app.kubernetes.io/name: {{ $rule.to }}}}
   policyTypes: [Ingress]
   ingress:
-    - ports: [{port: {{ $rule.port }}}]
+    - ports: [{port: {{ $rule.port }}}{{ if eq $rule.to "aiops-web" }}, {port: 8443}{{ end }}]
       {{- if $rule.from }}
       from:
         - podSelector:

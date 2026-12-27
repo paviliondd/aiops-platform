@@ -497,3 +497,15 @@ details[open] > .ui-summary::before, .ui-slo[open] > summary::before { transform
   .ui-pods .ui-numbers tr { display: table-row; }
   .ui-pods .ui-numbers td { padding: 6px 8px 6px 0; border-bottom: 1px solid #27313b; }
 }
+
+/* Cluster resources */
+.ui-pods.ui-wide table { min-width: 760px; }
+.ui-flow { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.now-metric strong.ui-rate { font-size: 20px; margin: 10px 0 0; }
+.ui-chips button small { color: #9fb0bf; }
+.ui-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px 24px; margin: 8px 0 16px; font-size: 14px; }
+.ui-details dt { color: #9fb0bf; font-size: 13px; }
+.ui-details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .ui-pods.ui-wide table { min-width: 0; }
+}

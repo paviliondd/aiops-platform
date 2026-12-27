@@ -1,7 +1,8 @@
 {{- $wild := eq (include "aiops.wildcard" .) "true" }}
 {{- $read := list (dict "apiGroups" (list "") "resources" (list "pods" "pods/log" "events") "verbs" (list "get" "list"))
   (dict "apiGroups" (list "apps") "resources" (list "deployments" "statefulsets" "daemonsets" "replicasets") "verbs" (list "get" "list"))
-  (dict "apiGroups" (list "") "resources" (list "services") "verbs" (list "list"))
+  (dict "apiGroups" (list "") "resources" (list "services" "persistentvolumeclaims" "resourcequotas") "verbs" (list "list"))
+  (dict "apiGroups" (list "batch") "resources" (list "jobs" "cronjobs") "verbs" (list "list"))
   (dict "apiGroups" (list "networking.k8s.io") "resources" (list "ingresses") "verbs" (list "list"))
   (dict "apiGroups" (list "autoscaling") "resources" (list "horizontalpodautoscalers") "verbs" (list "list"))
   (dict "apiGroups" (list "metrics.k8s.io") "resources" (list "pods") "verbs" (list "list"))
@@ -64,4 +65,46 @@ subjects:
 ---
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if .Values.collector.readNodes }}
+{{- /* Nodes belong to no namespace. The first role lists them; the second belongs to an account of its own whose short-lived
+       token is sent to the nodes. nodes/stats only reads figures, unlike nodes/proxy, which can run commands. */}}
+{{- range $role := list
+  (dict "name" "aiops-nodes" "account" "aiops-reader" "rules" (list
+    (dict "apiGroups" (list "") "resources" (list "nodes") "verbs" (list "list"))
+    (dict "apiGroups" (list "metrics.k8s.io") "resources" (list "nodes") "verbs" (list "list"))))
+  (dict "name" "aiops-node-stats" "account" "aiops-node-stats" "rules" (list
+    (dict "apiGroups" (list "") "resources" (list "nodes/stats") "verbs" (list "get")))) }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $.Release.Namespace }}-{{ $role.name }}
+  labels: {{- include "aiops.labels" $ | nindent 4 }}
+rules: {{- toYaml $role.rules | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $.Release.Namespace }}-{{ $role.name }}
+  labels: {{- include "aiops.labels" $ | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $.Release.Namespace }}-{{ $role.name }}}
+subjects: [{kind: ServiceAccount, name: {{ $role.account }}, namespace: {{ $.Release.Namespace }}}]
+---
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-node-stats") | nindent 2 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-node-stats-token") | nindent 2 }}
+rules: [{apiGroups: [""], resources: [serviceaccounts/token], resourceNames: [aiops-node-stats], verbs: [create]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-node-stats-token") | nindent 2 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: aiops-node-stats-token}
+subjects: [{kind: ServiceAccount, name: aiops-reader, namespace: {{ .Release.Namespace }}}]
+---
 {{- end }}
