@@ -105,3 +105,19 @@ def test_unusable_addresses_and_ports_are_refused(machine, args):
     machine.stub("kubectl")
     code, _, calls = machine(*args)
     assert code == 1 and "create" not in calls and "apply" not in calls
+
+
+@pytest.mark.parametrize("given, expected", [({"RELEASED": "0"}, "install.sh install"), ({"RELEASED": "1", "BUILDS": "0"}, "install.sh install --build"), ({"RELEASED": "1", "BUILDS": "1"}, "git pull")])
+def test_a_release_without_a_panel_says_so_and_what_to_do(given, expected):
+    stubs = 'warn() { echo "$2"; }; say() { echo "$2"; }; published() { return $RELEASED; }; loadable() { return $BUILDS; }; builder() { :; }; REPO=r; VERSION=0.7.0\n'
+    out = shell(stubs + functions("no_panel") + "\nno_panel 0.6.0", **{"BUILDS": "1", **given})
+    assert "(0.6.0)" in out and expected in out.split("\n")[1]
+
+
+@pytest.mark.parametrize("given", [{"IMG_API": "docker.io/library/aiops-api:new"}, {"IMG_API": ""}])
+def test_the_second_deployment_of_an_upgrade_keeps_the_new_chart(given, tmp_path):
+    """The first one upgrades; the second only stores the address. The version found at the start is outdated by then."""
+    (tmp_path / "address.json").write_text('{"publicUrl":"https://203.0.113.7:31000"}')
+    stubs = f'REPO=o/r; SOURCE=/src; TMP={tmp_path}; INSTALLED=ns/ghcr.io/o/r/aiops-api:0.6.0; git() {{ :; }}; tar() {{ mkdir -p $TMP/chart/deploy/helm/aiops; touch $TMP/chart/deploy/helm/aiops/Chart.yaml; }}; curl() {{ :; }}\n'
+    out = shell(stubs + functions("choose_chart") + f'\nchoose_chart {tmp_path}/address.json; echo "$CHART"', **given)
+    assert out == ("/src" if given["IMG_API"] else f"{tmp_path}/chart") + "/deploy/helm/aiops"

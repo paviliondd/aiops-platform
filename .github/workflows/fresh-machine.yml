@@ -104,6 +104,31 @@ jobs:
           cat open.log || true; "$INSTALLER" doctor || true; sudo journalctl -u k3s -n 40 --no-pager || true
           kubectl get nodes,pods -A -o wide || true; kubectl -n aiops describe pods | tail -60 || true
 
+  upgrade:
+    # What people do most: git pull and install again, over the release they already run.
+    if: ${{ !inputs.published }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the newest release with its own installer
+        run: |
+          mkdir "$RUNNER_TEMP/old" && git archive "$(git tag --sort=-v:refname | head -1)" | tar -x -C "$RUNNER_TEMP/old"
+          "$RUNNER_TEMP/old/install.sh" install --yes --install-cluster --no-build > old.log || { grep -v Password old.log; exit 1; }
+          echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+      - name: Upgrade to this commit
+        run: |
+          before=$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data}' | sha256sum)
+          set -o pipefail
+          ./install.sh install --yes --build | tee install.log | grep -v Password
+          test "$before" = "$(kubectl -n aiops get secret aiops-secrets -o jsonpath='{.data}' | sha256sum)"
+          scripts/check_panel.sh install.log
+      - if: failure()
+        run: ./install.sh doctor || true; kubectl -n aiops get pods,svc || true
+
   compose:
     if: ${{ !inputs.published }}
     strategy:

@@ -509,8 +509,16 @@ panel_values() { # nothing when the way in stays as it is
   fi
 }
 
+has_panel() { kn get deploy aiops-web -o jsonpath='{.spec.template.spec.containers[*].name}' 2>/dev/null | grep -w panel >/dev/null; }
+no_panel() { # no_panel VERSION : this script is newer than what runs in the cluster
+  warn "Bản đang chạy ($1) chưa có địa chỉ truy cập từ ngoài; tính năng này có từ bản 0.7.0." "The running version ($1) cannot be reached from outside yet; that starts with version 0.7.0."
+  if published "$REPO/aiops-web" "$VERSION" && [ "$1" != "$VERSION" ]; then say "  Nâng cấp ngay, dữ liệu và mật khẩu được giữ: ./install.sh install" "  Upgrade now, data and password are kept: ./install.sh install"
+  elif loadable "$(builder)"; then say "  Máy này có thể tự build bản mới, dữ liệu và mật khẩu được giữ: ./install.sh install --build" "  This machine can build the new version itself, data and password are kept: ./install.sh install --build"
+  else say "  Khi có bản 0.7.0: git pull && ./install.sh install" "  Once 0.7.0 is released: git pull && ./install.sh install"; fi
+  say "  Trong lúc chờ, xem tạm trên máy này: ./install.sh open" "  Until then, open it on this machine only: ./install.sh open"
+}
 door() { # the secret part of the address, empty when the installed release has no panel
-  if kn get deploy aiops-web -o jsonpath='{.spec.template.spec.containers[*].name}' 2>/dev/null | grep -w panel >/dev/null; then
+  if has_panel; then
     kn get secret aiops-panel -o jsonpath='{.data.PANEL_ENTRY}' 2>/dev/null | { base64 -d 2>/dev/null || base64 -D; } || true; fi
 }
 
@@ -583,6 +591,7 @@ show_access() { # what a hosting panel prints at the end: address, account, pass
       here) row "Địa chỉ trên máy này" "Address on this machine" "$B$url$N" ;; unsure) row "Địa chỉ từ internet (cần mở cổng ở tường lửa)" "Address from the internet (the firewall must allow the port)" "$B$url$N" ;; esac; done
   else row "Địa chỉ" "Address" "$(m 'chưa mở ra ngoài; chạy ./install.sh open' 'not published; run ./install.sh open')"; fi
   row "Tên đăng nhập" "Username" "$B${user:-admin}$N"; row "Mật khẩu" "Password" "$B$pass$N"; printf '%s\n' "$line"
+  if [ -z "$URLS" ] && ! has_panel; then no_panel "$(v=${IMG_API:-$INSTALLED}; echo "${v##*:}")"; return; fi
   say "  Giữ kín cả địa chỉ lẫn mật khẩu. Nếu đã đổi mật khẩu trong giao diện thì mật khẩu trên không còn dùng được." "  Keep both the address and the password private. If you changed the password in the interface, the one above no longer works."
   case "$URLS" in *https://*) if [ "$(kn get secret aiops-panel-tls -o name 2>/dev/null)" ] && ! printf '%s' "$URLS" | grep '^domain' >/dev/null; then
     say "  Trình duyệt sẽ cảnh báo vì chứng chỉ do máy này tự tạo: chọn Nâng cao, rồi Tiếp tục. Dấu vân tay SHA-256 để đối chiếu:" "  The browser warns because this machine made the certificate itself: choose Advanced, then Continue. SHA-256 fingerprint to compare:"
@@ -610,7 +619,7 @@ guess_url() { # right in most cases, and then the second deployment is not neede
 CHART=""
 choose_chart() { # choose_chart values.json : released images run with the chart of the same release, not with a newer one
   local image tag; CHART="$SOURCE/deploy/helm/aiops"
-  image=$(sed -n 's/.*"images":{"api":"\([^"]*\)".*/\1/p' "$1"); image=${image:-${INSTALLED#*/}}
+  image=$(sed -n 's/.*"images":{"api":"\([^"]*\)".*/\1/p' "$1"); image=${image:-${IMG_API:-${INSTALLED#*/}}} # this run may just have upgraded it
   case "$image" in "ghcr.io/$REPO/aiops-api:"*) tag=${image##*:} ;; *) return 0 ;; esac
   # A release checkout already has the right chart.
   if [ "$(git -C "$SOURCE" describe --tags --exact-match 2>/dev/null)" = "v$tag" ]; then return 0; fi
