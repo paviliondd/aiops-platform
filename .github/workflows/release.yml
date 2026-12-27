@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Build the images of this existing tag again, such as v0.5.0
+        required: true
 
 permissions:
   contents: read
@@ -17,7 +22,7 @@ concurrency:
 
 jobs:
   version:
-    if: github.ref_type == 'branch'
+    if: github.event_name == 'push' && github.ref_type == 'branch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -34,14 +39,14 @@ jobs:
   images:
     needs: version
     # A tag created with the workflow token starts no other workflow, so both paths end in this job.
-    if: ${{ !cancelled() && (github.ref_type == 'tag' || needs.version.outputs.created == 'true') }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || needs.version.outputs.created == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     env:
-      TAG: ${{ github.ref_type == 'tag' && github.ref_name || needs.version.outputs.tag }}
+      TAG: ${{ inputs.tag || github.ref_type == 'tag' && github.ref_name || needs.version.outputs.tag }}
     strategy:
       matrix:
         include:
@@ -50,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.TAG }}
+          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
       - name: The tag matches the version in the installer and the chart
         run: |
@@ -65,5 +70,7 @@ jobs:
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker run --rm --privileged tonistiigi/binfmt --install arm64
           docker buildx create --use
+          # The web build output is plain JavaScript, so build it once on this machine instead of emulating arm64.
+          if [ "${{ matrix.name }}" = web ]; then sed -i '1s/^FROM /FROM --platform=$BUILDPLATFORM /' "${{ matrix.dockerfile }}"; head -1 "${{ matrix.dockerfile }}"; fi
           docker buildx build --platform linux/amd64,linux/arm64 --provenance=true --sbom=true --push \
             -t "$repo/aiops-${{ matrix.name }}:${TAG#v}" -f "${{ matrix.dockerfile }}" "${{ matrix.context }}"

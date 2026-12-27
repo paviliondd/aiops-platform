@@ -66,7 +66,7 @@ Muốn xem trước mà không thay đổi gì:
 |---|---|
 | Loại cụm | minikube, kind, k3d, k3s, RKE2, MicroK8s, Docker Desktop, Rancher Desktop, kubeadm, EKS, GKE, AKS, DigitalOcean, OpenShift |
 | Image | Cụm trên máy bạn: build từ mã nguồn rồi nạp vào cụm. Cụm ở xa: dùng image đã phát hành, hoặc registry của bạn qua `--registry` |
-| Lưu trữ | StorageClass mặc định; không có thì script dừng và hướng dẫn |
+| Lưu trữ | StorageClass mặc định. Cụm chưa có thì script hỏi: cài local-path, chạy thử không lưu, hoặc dừng |
 | Ingress | Liệt kê IngressClass để dùng với `expose` |
 | Prometheus | Tìm Service quen thuộc trong cụm, hoặc nhận qua `--prometheus` |
 | OpenShift | Bỏ UID cố định để theo SCC của cụm |
@@ -74,9 +74,21 @@ Muốn xem trước mà không thay đổi gì:
 
 Đã cài thử thật trên kind. Các loại cụm khác được nhận dạng bằng quy tắc và kiểm thử, chưa cài thử thật.
 
+### Cụm chưa có lưu trữ
+
+Cụm dựng bằng kubeadm không có sẵn StorageClass. Script hỏi rồi cài [local-path](https://github.com/rancher/local-path-provisioner) nếu bạn đồng ý. Khi chạy không cần hỏi:
+
+```bash
+./install.sh install --yes --install-storage
+```
+
+- Dữ liệu nằm trong `/opt/local-path-provisioner` của **một node**. Node đó tắt thì AIOps tạm dừng, ổ đĩa hỏng thì mất dữ liệu. Hãy chép bản sao lưu ra ngoài.
+- local-path được cài vào namespace `local-path-storage` và không trở thành StorageClass mặc định. Gỡ AIOps không gỡ local-path.
+- Cụm production quan trọng nên dùng CSI driver có nhân bản, ví dụ Longhorn, rồi chọn bằng `--storage-class TÊN`.
+
 ### Cụm ở xa cần image
 
-Image phát hành nằm ở `ghcr.io/paviliondd/aiops-platform`, có sau khi chủ dự án đẩy tag phiên bản đầu tiên. Trước đó, hoặc khi cụm không ra được Internet, hãy dùng registry của bạn:
+Image phát hành nằm ở `ghcr.io/paviliondd/aiops-platform`, được build tự động khi có tag phiên bản mới. Script kiểm tra cả hai image trước khi cài. Khi bản mới chưa build xong, hoặc cụm không ra được Internet, hãy dùng registry của bạn:
 
 ```bash
 ./install.sh install --registry registry.example.com/aiops --push

@@ -19,7 +19,7 @@ SOURCE_PATHS = (
     "packages/actions-schema/aiops_actions", "packages/actions-schema/actions.schema.json",
     "packages/scrubber/aiops_scrubber", "packages/policies",
     "deploy/community-demo.env", "deploy/compose.community-demo.yml", "deploy/compose.community-images.yml",
-    "deploy/keycloak/realm-aiops.json", "deploy/helm/aiops-community", "deploy/helm/aiops",
+    "deploy/keycloak/realm-aiops.json", "deploy/helm/aiops-community", "deploy/helm/aiops", "deploy/addons",
     "install.sh", "scripts/demo-incident.sh",
     "scripts/community_docs.py", "scripts/render_cluster_onboarding.py",
     "scripts/verify_community_readonly.py", "scripts/run_community_browser_lab.py",

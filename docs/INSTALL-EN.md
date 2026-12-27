@@ -27,6 +27,12 @@ Without a command the script opens a menu. The same actions are available direct
 | `./install.sh backup` | Backs up the database now |
 | `./install.sh uninstall` | Removes AIOps and keeps the data. `--delete-data` removes that too |
 
+A new kubeadm cluster has no storage. The script then offers to install [local-path](https://github.com/rancher/local-path-provisioner), which keeps the data on one node's disk: if that disk fails, the data is lost, so copy backups elsewhere. Without questions:
+
+```bash
+./install.sh install --yes --install-storage
+```
+
 For a remote cluster without access to the published images, use your own registry:
 
 ```bash

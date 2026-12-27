@@ -40,6 +40,10 @@ Từ đó không cần tạo tag bằng tay.
 
 PR phát hành do GitHub Actions mở nên CI không tự chạy trên nó. Nếu nhánh `main` bắt buộc CI, hãy đóng rồi mở lại PR đó để CI chạy.
 
+## Khi image của một phiên bản bị thiếu
+
+Nếu bước tạo image lỗi hoặc quá giờ, không cần tạo tag mới. Vào **Actions → Release → Run workflow**, nhập tag, ví dụ `v0.5.0`. Image được build lại từ đúng tag đó. Lần đầu tiên, kiểm tra cả hai package `aiops-api` và `aiops-web` đã để **Public** để cụm tải được mà không cần đăng nhập.
+
 ## Những chỗ ghi phiên bản
 
 `install.sh`, `apps/api/app/version.py`, `deploy/helm/aiops/Chart.yaml`, `apps/web/package.json`, `apps/web/package-lock.json`. release-please sửa tất cả; test `test_versions.py` báo lỗi nếu có chỗ lệch. Phiên bản đang chạy hiện ở cuối menu và ở `GET /api/version`.

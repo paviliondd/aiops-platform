@@ -13,7 +13,7 @@ REF="${AIOPS_REF:-main}"
 HELM_VERSION="v3.19.0"
 RELEASE="aiops"
 NS="aiops"
-CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0
+CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0 ; ADD_STORAGE=0
 REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; PULL_SECRET="" ; PROM_URL=""
 YES=0 ; DRY=0 ; DELETE_DATA=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
 AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; WATCH_CONFIGMAPS=0
@@ -86,6 +86,7 @@ Tùy chọn
   --env dev|staging|production   production cần hai người duyệt mỗi thay đổi
   --name "TÊN"           tên cụm hiển thị
   --storage-class TÊN    StorageClass cho database
+  --install-storage      cụm chưa có lưu trữ: cài local-path, giữ dữ liệu trên ổ đĩa của một node
   --ephemeral            không lưu dữ liệu; mất hết khi pod khởi động lại
   --host TÊN [--tls-secret TÊN] [--ingress-class TÊN]   mở qua Ingress
   --node-port SỐ         mở qua NodePort
@@ -127,6 +128,7 @@ Options
   --env dev|staging|production   production needs two approvers for each change
   --name "NAME"          cluster name to display
   --storage-class NAME   StorageClass for the database
+  --install-storage      cluster without storage: add local-path, which keeps data on one node's disk
   --ephemeral            store nothing; everything is lost when a pod restarts
   --host NAME [--tls-secret NAME] [--ingress-class NAME]   publish through an Ingress
   --node-port NUMBER     publish through a NodePort
@@ -296,6 +298,11 @@ load_image() { # put a local image into the cluster's nodes
 }
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
+published() { # published REPOSITORY TAG: can anyone pull this image from ghcr.io
+  local token; token=$(curl -fsS "https://ghcr.io/token?scope=repository:$1:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+  curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$1/manifests/$2" 2>/dev/null
+}
+
 prepare_images() {
   local b arch tag image part platforms
   if [ -n "$REGISTRY" ] && [ "$PUSH" = 0 ]; then
@@ -327,9 +334,9 @@ prepare_images() {
   fi
   [ "$BUILD" = yes ] && die "Cụm này ở xa, không nạp image trực tiếp được. Dùng --registry KHO --push." "This cluster is remote, so images cannot be loaded directly. Use --registry REPO --push."
   REGISTRY="ghcr.io/$REPO"; TAG="${TAG:-$VERSION}"
-  if ! curl -fsS -o /dev/null -H "Authorization: Bearer $(curl -fsS "https://ghcr.io/token?scope=repository:$REPO/aiops-api:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$REPO/aiops-api/manifests/$TAG" 2>/dev/null; then
-    die "Chưa có image phát hành $REGISTRY/aiops-api:$TAG. Hãy build và đẩy lên kho của bạn: ./install.sh install --registry KHO --push" "There is no published image $REGISTRY/aiops-api:$TAG. Build and push to your own registry: ./install.sh install --registry REPO --push"
-  fi
+  for part in api web; do
+    published "$REPO/aiops-$part" "$TAG" || die "Image $REGISTRY/aiops-$part:$TAG chưa có hoặc chưa công khai. Bản mới cần chờ GitHub build xong; hoặc tự build: ./install.sh install --registry KHO --push" "The image $REGISTRY/aiops-$part:$TAG does not exist or is not public. A new release needs its build on GitHub to finish; or build your own: ./install.sh install --registry REPO --push"
+  done
   IMG_API="$REGISTRY/aiops-api:$TAG"; IMG_WEB="$REGISTRY/aiops-web:$TAG"
 }
 
@@ -401,6 +408,36 @@ explain_pods() {
   done
 }
 
+# ------------------------------------------------------------------ storage
+ADDON_SC="local-path"
+choose_storage() { # a fresh install needs somewhere to keep the database
+  if [ "$EPHEMERAL" = 1 ] || [ -n "$STORAGE_CLASS$DEFAULT_SC" ]; then ADD_STORAGE=0; return; fi
+  if [ -n "$ALL_SC" ]; then
+    ADD_STORAGE=0
+    tty || die "Không có StorageClass mặc định. Chọn một loại bằng --storage-class: $ALL_SC" "There is no default StorageClass. Choose one with --storage-class: $ALL_SC"
+    ask STORAGE_CLASS "StorageClass để lưu dữ liệu ($ALL_SC)" "StorageClass to keep the data ($ALL_SC)" "${ALL_SC%% *}"
+    case " $ALL_SC " in *" $STORAGE_CLASS "*) return ;; *) die "Cụm không có StorageClass $STORAGE_CLASS." "The cluster has no StorageClass $STORAGE_CLASS." ;; esac
+  fi
+  if [ "$ADD_STORAGE" = 0 ]; then
+    tty || die "Cụm chưa có nơi lưu dữ liệu. Thêm --install-storage để cài local-path (lưu trên ổ đĩa của một node), hoặc --ephemeral để chạy thử." "The cluster has nowhere to keep data. Add --install-storage to install local-path (data on one node's disk), or --ephemeral to try it out."
+    title "Cụm chưa có nơi lưu dữ liệu" "The cluster has nowhere to keep data"
+    say "  1) Cài local-path: dữ liệu nằm trên ổ đĩa của một node, node đó hỏng thì mất" "  1) Install local-path: data stays on one node's disk and is lost if that node fails"
+    say "  2) Chạy thử, không lưu gì" "  2) Try it out and keep nothing"
+    say "  q) Dừng để tự cài CSI driver" "  q) Stop and install a CSI driver yourself"
+    local c; ask c "Chọn" "Choose" 1
+    case "$c" in 1) ADD_STORAGE=1 ;; 2) EPHEMERAL=1; return ;; q) exit 0 ;; *) die "Lựa chọn không hợp lệ." "That choice is not valid." ;; esac
+  fi
+  STORAGE_CLASS="$ADDON_SC"
+}
+
+add_storage() {
+  say "Đang cài local-path để lưu dữ liệu…" "Installing local-path to keep the data…"
+  k apply -f "$SOURCE/deploy/addons/local-path-storage.yaml" >/dev/null || die "Không cài được local-path. Tài khoản đang dùng cần quyền quản trị cụm." "local-path could not be installed. Your account needs cluster administrator rights."
+  k -n local-path-storage rollout status deploy/local-path-provisioner --timeout=180s >/dev/null 2>&1 || {
+    k -n local-path-storage get pods >&2 || true
+    die "local-path chưa chạy được. Xem: kubectl -n local-path-storage describe pods" "local-path did not start. See: kubectl -n local-path-storage describe pods"; }
+}
+
 # ------------------------------------------------------------------ commands
 cmd_install() {
   choose_context ask; detect; show_cluster; preflight
@@ -412,20 +449,20 @@ cmd_install() {
     if [ -z "$NAMESPACES" ]; then ask watch "Theo dõi namespace nào (* là tất cả)" "Namespaces to watch (* means all)" "*"; [ "$watch" = "*" ] || NAMESPACES="$watch"; fi
   fi
   case "$ENVIRONMENT" in ""|dev|staging|production) ;; *) die "Môi trường phải là dev, staging hoặc production." "Environment must be dev, staging or production." ;; esac
-  if [ "$EPHEMERAL" = 0 ] && [ -z "$STORAGE_CLASS$DEFAULT_SC" ] && [ "$fresh" = 1 ]; then
-    [ -n "$ALL_SC" ] && die "Không có StorageClass mặc định. Chọn một loại bằng --storage-class: $ALL_SC" "There is no default StorageClass. Choose one with --storage-class: $ALL_SC"
-    die "Cụm không có StorageClass nên không lưu được dữ liệu. Cài một CSI driver, hoặc dùng --ephemeral để thử." "The cluster has no StorageClass, so data cannot be kept. Install a CSI driver, or use --ephemeral to try it out."
-  fi
+  if [ "$fresh" = 1 ]; then choose_storage; else ADD_STORAGE=0; fi
   if [ "$fresh" = 1 ]; then
     title "Sẽ cài" "About to install"
     row "Namespace" "Namespace" "$NS"; row "Theo dõi" "Watching" "${NAMESPACES:-$(m 'tất cả namespace' 'every namespace')}"
     row "Môi trường" "Environment" "$ENVIRONMENT"; row "Quyền trên cụm" "Cluster access" "$(m 'chỉ đọc, không đọc Secret' 'read only, no access to Secrets')"
+    if [ "$EPHEMERAL" = 1 ]; then row "Lưu trữ" "Storage" "$(m 'không lưu, mất hết khi pod khởi động lại' 'none, everything is lost when a pod restarts')"
+    elif [ "$ADD_STORAGE" = 1 ]; then row "Lưu trữ" "Storage" "$(m 'cài thêm local-path vào namespace local-path-storage' 'adds local-path in namespace local-path-storage')"
+    else row "Lưu trữ" "Storage" "${STORAGE_CLASS:-$DEFAULT_SC}"; fi
   fi
   [ "$DRY" = 1 ] || confirm "Tiếp tục?" "Continue?" || exit 0
   [ -z "$LOG_SOURCES" ] || [ -r "$LOG_SOURCES" ] || die "Không đọc được tệp $LOG_SOURCES." "Cannot read the file $LOG_SOURCES."
   find_source
   if [ "$DRY" = 1 ]; then IMG_API=aiops-api:dry; IMG_WEB=aiops-web:dry; k get namespace "$NS" >/dev/null 2>&1 || { ok "Đủ điều kiện để cài. Chưa thay đổi gì." "Ready to install. Nothing was changed."; return; }
-  else prepare_images; ensure_secret; fi
+  else prepare_images; [ "$ADD_STORAGE" = 0 ] || add_storage; ensure_secret; fi
 
   CLUSTER_ID=$(printf '%s' "${CLUSTER_ID:-$CLUSTER_NAME}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-*//;s/-*$//' | cut -c1-40)
   { printf '{"images":{"api":%s,"web":%s,"pullSecret":%s}' "$(json "$IMG_API")" "$(json "$IMG_WEB")" "$(json "$PULL_SECRET")"
@@ -519,7 +556,7 @@ cmd_ai() {
   local key_name="" key="" extra=""
   case "$AI_PROVIDER" in
     anthropic) key_name=ANTHROPIC_API_KEY; [ -n "$AI_MODEL" ] || ask AI_MODEL "Model" "Model" claude-sonnet-5-6
-      if [ -z "$AI_PRICE_IN" ]; then case "$AI_MODEL" in claude-sonnet-5-6) AI_PRICE_IN=2 AI_PRICE_OUT=10 ;; claude-opus-5-6) AI_PRICE_IN=4 AI_PRICE_OUT=20 ;; claude-fable-5-2) AI_PRICE_IN=8 AI_PRICE_OUT=40 ;; esac; fi ;;
+      if [ -z "$AI_PRICE_IN" ]; then case "$AI_MODEL" in claude-sonnet-5-6) AI_PRICE_IN=2 AI_PRICE_OUT=10 ;; claude-opus-5-6) AI_PRICE_IN=4 AI_PRICE_OUT=20 ;; claude-fable-5-2) AI_PRICE_IN=8 AI_PRICE_OUT=40 ;; claude-haiku-5-5) AI_PRICE_IN=0.1 AI_PRICE_OUT=0.5 ;; esac; fi ;;
     openai|groq) key_name=$([ "$AI_PROVIDER" = groq ] && echo GROQ_API_KEY || echo OPENAI_API_KEY); [ -n "$AI_MODEL" ] || ask AI_MODEL "Tên model" "Model name" "" ;;
     openai_compatible) [ -n "$AI_URL" ] || ask AI_URL "Địa chỉ, ví dụ http://ollama.ai.svc:11434/v1" "Address, such as http://ollama.ai.svc:11434/v1" ""; [ -n "$AI_MODEL" ] || ask AI_MODEL "Tên model" "Model name" ""
       [ -n "$AI_URL" ] || die "Cần địa chỉ máy chủ (--url)." "The server address is needed (--url)."; extra=",\"base_url\":$(json "$AI_URL")"; [ -n "$AI_KEY_ENV" ] && key_name=OPENAI_COMPATIBLE_API_KEY; AI_PRICE_IN=${AI_PRICE_IN:-0}; AI_PRICE_OUT=${AI_PRICE_OUT:-0} ;;
@@ -659,7 +696,7 @@ while [ $# -gt 0 ]; do
   esac
   case "$1" in
     --context) CONTEXT=$2; shift ;; -n|--namespace) NS=$2; shift ;; --watch) NAMESPACES=$2; shift ;; --env) ENVIRONMENT=$2; shift ;; --name) CLUSTER_NAME=$2; shift ;; --id) CLUSTER_ID=$2; shift ;;
-    --storage-class) STORAGE_CLASS=$2; shift ;; --ephemeral) EPHEMERAL=1 ;; --host) HOST=$2; shift ;; --tls-secret) TLS_SECRET=$2; shift ;; --ingress-class) INGRESS_CLASS=$2; shift ;; --node-port) NODE_PORT=$2; shift ;;
+    --storage-class) STORAGE_CLASS=$2; shift ;; --ephemeral) EPHEMERAL=1 ;; --install-storage) ADD_STORAGE=1 ;; --host) HOST=$2; shift ;; --tls-secret) TLS_SECRET=$2; shift ;; --ingress-class) INGRESS_CLASS=$2; shift ;; --node-port) NODE_PORT=$2; shift ;;
     --prometheus) PROM_URL=$2; shift ;; --registry) REGISTRY=${2%/}; shift ;; --push) PUSH=1 ;; --tag) TAG=$2; shift ;; --pull-secret) PULL_SECRET=$2; shift ;; --build) BUILD=yes ;; --no-build) BUILD=no ;;
     --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
     --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;;

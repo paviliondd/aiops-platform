@@ -107,7 +107,9 @@ jobs:
         with:
           persist-credentials: false
       - run: kind create cluster --wait 120s
-      - run: ./install.sh install --yes --lang en
+      - name: The cluster has no storage, like a new kubeadm cluster
+        run: kubectl delete namespace local-path-storage && kubectl delete storageclass --all
+      - run: ./install.sh install --yes --install-storage --lang en
       - run: ./install.sh status --lang en
       - name: A broken workload is found, explained and seen to recover
         run: scripts/demo-incident.sh --yes --lang en

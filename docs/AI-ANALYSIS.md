@@ -52,6 +52,22 @@ ANTHROPIC_API_KEY=... ./install.sh ai --provider anthropic --key-env ANTHROPIC_A
 
 Mức trần mặc định là **5 USD mỗi ngày**. Khi chạm trần, hệ thống ngừng gọi AI và tiếp tục dùng bộ luật. Lỗi giống hệt lần trước không bị phân tích lại. Xem chi tiêu ở mục **Nhà cung cấp AI**. Đơn giá là số bạn khai báo, nên hãy cập nhật khi nhà cung cấp đổi giá.
 
+### Chọn model theo chi phí
+
+Ước tính cho một sự cố khoảng 15.000 token đầu vào và 2.000 token đầu ra, theo bảng giá Anthropic tháng 12/2026:
+
+| Model | Giá vào / ra cho 1 triệu token | Một sự cố | 1.000 sự cố |
+|---|---|---|---|
+| `claude-haiku-5-5` | 0,10 / 0,50 USD | 0,0025 USD | 2,5 USD |
+| `claude-sonnet-5-6` | 2 / 10 USD | 0,05 USD | 50 USD |
+| `claude-opus-5-6` | 4 / 20 USD | 0,10 USD | 100 USD |
+
+Bắt đầu bằng `claude-haiku-5-5`, chạy bài đo bên dưới, rồi chỉ đổi lên Sonnet nếu kết quả chưa đạt:
+
+```bash
+./install.sh ai --provider anthropic --model claude-haiku-5-5
+```
+
 ## Đo chất lượng
 
 Trang **Báo cáo** có bài đo **Chất lượng chẩn đoán** trên các ca sự cố đã biết trước đáp án. Kết quả cho biết bộ luật và AI nhận đúng nguyên nhân bao nhiêu phần trăm. Các ca này do nhóm phát triển tự viết theo dạng lỗi thật, nên điểm số **không** phải tỷ lệ đúng trên hệ thống của bạn.
