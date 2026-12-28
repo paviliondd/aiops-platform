@@ -2,6 +2,21 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.8.0](https://github.com/paviliondd/aiops-platform/compare/v0.7.0...v0.8.0) (2026-12-28)
+
+
+### Features
+
+* follow every incident through four stages and undo failed changes automatically ([e9cd87f](https://github.com/paviliondd/aiops-platform/commit/e9cd87fa4c58499131e92ba23c6e1defdf48a952))
+* **web:** rebuild the older pages, explain every error code and open pages with data ([a9e469e](https://github.com/paviliondd/aiops-platform/commit/a9e469e64553ce3e1530552ecc6f2d419fc6e54a))
+
+
+### Fixes
+
+* say why the AI provider refuses, and do not charge refused calls to the budget ([4dec277](https://github.com/paviliondd/aiops-platform/commit/4dec2770f77327d3ffea419cb96e436cb892ef4f))
+* **web:** open pages on a namespace where something runs ([d39fd4f](https://github.com/paviliondd/aiops-platform/commit/d39fd4f01e3e6e39ba2bd55ea3a22bb07413cfde))
+* **web:** use the shared heading on Create infrastructure ([f42f93c](https://github.com/paviliondd/aiops-platform/commit/f42f93c8b37fc3f328605b274911d86aa888162e))
+
 ## [0.7.0](https://github.com/paviliondd/aiops-platform/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 
