@@ -24,7 +24,7 @@ from .changes import recent_changes
 from .config import settings
 from .knowledge import diagnose
 from .lifecycle import COLLECTOR, can_claim, merge_detection, resolve, should_auto_resolve, should_escalate
-from .llm import LLMError
+from .llm import REFUSALS, LLMError
 from .workloads import workload_key, workload_of
 
 # Fault signals read from pod status and events.
@@ -613,7 +613,7 @@ class IncidentService:
         except Exception as error:
             # Do not log model text or validation errors containing untrusted values.
             code = getattr(error, "code", None) if isinstance(error, (LLMError, ClusterError)) else "invalid_model_output"
-            unavailable = code in ("not_configured", "budget_exceeded")
+            unavailable = code in ("not_configured", "budget_exceeded", *REFUSALS)
             self.store.finish_rca(key, None, "not_started" if unavailable else "failed", code)
             self.store.add_analysis(key, {**record, "status": "failed", "error": code, "duration_ms": round((time.monotonic()-started)*1000)})
             self.audit.record(actor, "incident.rca_failed", key, {"code": code})

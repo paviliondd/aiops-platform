@@ -354,3 +354,36 @@ def test_ambiguous_failed_call_reserves_cost(usage_store):
     assert usage_store.spent_since(NOW.replace(hour=0))>0
     with pytest.raises(LLMError) as err: run(gw)
     assert err.value.code=='budget_exceeded'
+
+
+@pytest.mark.parametrize("status,body,code", [
+    (429, {"error": {"code": "insufficient_quota", "message": "secret-prompt-text"}}, "provider_no_credit"),
+    (429, {"error": {"code": "credit_balance_exhausted", "type": "x"}}, "provider_no_credit"),
+    (400, {"error": {"type": "invalid_request_error", "message": "Your credit balance is too low to access the API"}}, "provider_no_credit"),
+    (401, {"error": {"code": "invalid_api_key"}}, "provider_key_rejected"),
+    (404, {"error": {"code": "model_not_found"}}, "provider_model_missing"),
+    (429, {"error": {"code": "rate_limit_exceeded"}}, "all_providers_failed"),
+    (400, {"error": "odd"}, "all_providers_failed"),
+])
+def test_a_refused_request_says_why(status, body, code):
+    gw, _ = make_gw([cfg("openai", "m-o", "O_KEY")], Net(openai=(status, body)))
+    with pytest.raises(LLMError) as e:
+        run(gw)
+    assert e.value.code == code and "secret-prompt-text" not in json.dumps(e.value.extra)
+
+
+def test_refusal_costs_nothing_pauses_and_clears_after_an_answer(usage_store):
+    now = datetime.now(timezone.utc)
+    net = Net(openai=(429, {"error": {"code": "insufficient_quota"}}))
+    gw, _ = make_gw([cfg("openai", "m-o", "O_KEY", 100.0, 100.0)], net, usage_store)
+    assert gw.available() and gw.refusal() is None
+    with pytest.raises(LLMError):
+        gw.complete(actor="a", prompt="x", now=now - timedelta(minutes=20))
+    assert usage_store.spent_since(now - timedelta(days=2)) == 0
+    assert gw.available() and gw.status()["refusal"] == "provider_no_credit"  # tried again after the pause, still shown
+    with pytest.raises(LLMError):
+        gw.complete(actor="a", prompt="x", now=now - timedelta(minutes=1))
+    assert not gw.available()
+    net.replies["api.openai.com"] = (200, OPENAI_OK)
+    gw.complete(actor="a", prompt="x", now=now)
+    assert gw.available() and gw.refusal() is None

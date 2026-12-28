@@ -18,7 +18,7 @@ import os
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Protocol
 from urllib.parse import urlsplit
 
@@ -38,9 +38,16 @@ class LLMError(Exception):
 
 
 class ProviderError(Exception):
-    def __init__(self, message: str, *, retryable: bool = True) -> None:
+    def __init__(self, message: str, *, retryable: bool = True, billed: bool = True) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.billed = billed  # False when the provider turned the request away before doing any work
+
+
+# The account needs a person: asking again will not help until someone acts.
+REFUSALS = ("provider_no_credit", "provider_key_rejected", "provider_model_missing")
+NO_CREDIT = {"insufficient_quota", "credit_balance_exhausted", "billing_hard_limit_reached", "billing_not_active", "billing_error"}
+REFUSAL_PAUSE = timedelta(minutes=15)
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +136,21 @@ def _check_status(resp: httpx.Response) -> None:
     if resp.status_code < 400:
         return
     # Khong dua than phan hoi vao thong bao loi (co the lap lai noi dung prompt)
-    retryable = resp.status_code in (408, 409, 425, 429) or resp.status_code >= 500
+    try:
+        error = resp.json()["error"]
+        named, told = {str(error.get("code")), str(error.get("type"))}, str(error.get("message"))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        named, told = set(), ""
+    # Only these fixed words leave this function, never text from the answer.
+    if resp.status_code < 500 and (resp.status_code == 402 or named & NO_CREDIT or "credit balance is too low" in told):
+        raise ProviderError("provider_no_credit", retryable=False, billed=False)
+    if resp.status_code in (401, 403):
+        raise ProviderError("provider_key_rejected", retryable=False, billed=False)
+    if resp.status_code == 404:
+        raise ProviderError("provider_model_missing", retryable=False, billed=False)
+    if resp.status_code == 429:
+        raise ProviderError("HTTP 429", billed=False)
+    retryable = resp.status_code in (408, 409, 425) or resp.status_code >= 500
     raise ProviderError(f"HTTP {resp.status_code}", retryable=retryable)
 
 
@@ -342,7 +363,14 @@ class LLMGateway:
     def available(self) -> bool:
         """At least one provider could be called now. Does not contact it."""
         return any(self._usable(p) for p in self.providers) and \
-            self.usage.spent_since(_start_of_utc_day(datetime.now(timezone.utc))) < self.budget_usd
+            self.usage.spent_since(_start_of_utc_day(datetime.now(timezone.utc))) < self.budget_usd and \
+            self.refusal(REFUSAL_PAUSE) is None
+
+    def refusal(self, within: timedelta = timedelta(days=1)) -> str | None:
+        """Why the last request was turned away, when only a person can fix it. A later answer clears it."""
+        last = next(iter(self.usage.recent(1)), None) if self.providers else None
+        fresh = last is not None and last.error in REFUSALS and last.at > datetime.now(timezone.utc) - within
+        return last.error if fresh else None
 
     @classmethod
     def from_settings(cls, settings: Any, usage: UsageStore) -> "LLMGateway":
@@ -363,6 +391,7 @@ class LLMGateway:
         return {
             "configured": bool(self.providers),
             "config_error": self.config_error,
+            "refusal": self.refusal(),
             "providers": [
                 {"provider": p.provider, "model": p.model, "has_key": self._usable(p),
                  "input_usd_per_mtok": p.input_usd_per_mtok, "output_usd_per_mtok": p.output_usd_per_mtok}
@@ -428,8 +457,9 @@ class LLMGateway:
             try:
                 comp = self._impl(p).complete(p.model, clean_system, clean_prompt, max_tokens, key, **({"effort": p.effort} if p.effort else {}))
             except ProviderError as e:
-                self.usage.add(UsageRecord(now, actor, purpose, p.provider, p.model, "error", cost_usd=worst_case, error=str(e)[:200]))
-                spent += worst_case
+                reserved = worst_case if e.billed else 0.0
+                self.usage.add(UsageRecord(now, actor, purpose, p.provider, p.model, "error", cost_usd=reserved, error=str(e)[:200]))
+                spent += reserved
                 attempts.append({"provider": p.provider, "model": p.model, "error": str(e)[:200]})
                 continue
 
@@ -449,4 +479,7 @@ class LLMGateway:
         if budget_skips == len(self.providers):
             raise LLMError("budget_exceeded", f"Vuot ngan sach ngay ({self.budget_usd} USD)", 429,
                            {"spent_today_usd": round(spent, 6)})
+        reasons = {a["error"] for a in attempts} - {"budget", "missing_api_key"}
+        if len(reasons) == 1 and reasons <= set(REFUSALS):
+            raise LLMError(reasons.pop(), "The AI provider turned the request away", 502, {"attempts": attempts})
         raise LLMError("all_providers_failed", "Moi nha cung cap deu that bai", 502, {"attempts": attempts})

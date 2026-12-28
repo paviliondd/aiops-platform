@@ -7,7 +7,7 @@ import Gate from "../Gate";
 import { Empty, ErrorNote, useLoad, useRun } from "../shared";
 
 type Status = {
-  configured: boolean; config_error: string | null; cost_tracking: boolean;
+  configured: boolean; config_error: string | null; refusal?: string | null; cost_tracking: boolean;
   providers: { provider: string; model: string; has_key: boolean; input_usd_per_mtok: number; output_usd_per_mtok: number }[];
   daily_budget_usd: number; spent_today_usd: number; remaining_usd: number;
 };
@@ -27,6 +27,7 @@ function Ai({ me }: { me: Me }) {
     {status && <section className="ops-panel">
       <h2>{status.configured ? t("AI is on") : t("AI is off")}</h2>
       {status.config_error && <ErrorNote text={status.config_error} />}
+      {status.refusal && <ErrorNote text={t(`error:${status.refusal}`)} />}
       {!status.configured ? <p className="ops-copy">{t("Built-in rules still diagnose incidents. To add AI, run this on the machine that installed AIOps:")} <code>./install.sh ai</code></p>
         : <ul className="ui-findings">{status.providers.map((p, i) => <li key={i}><span className={p.has_key ? "coverage-ok" : "coverage-missing"}>{p.has_key ? t("Key present") : t("Key missing")}</span>
           <div><b>{p.model}</b><p>{i === 0 ? t("{name}, asked first", { name: p.provider }) : t("{name}, asked when the ones above fail", { name: p.provider })}</p></div></li>)}</ul>}
@@ -46,7 +47,7 @@ function Ai({ me }: { me: Me }) {
     </section>}
     {usage && <section className="ops-panel"><h2>{t("Recent usage")}</h2>
       {!usage.items.length ? <Empty title={t("No requests yet.")} /> : <div className="ui-scroll"><table className="ops-table"><thead><tr>{["Time", "User", "Model", "Status", "Input / output tokens", "USD"].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
-        <tbody>{usage.items.map((u, i) => <tr key={i}><td>{when(u.at)}</td><td>{u.actor}</td><td>{u.model}</td><td><span className={u.status === "ok" ? "coverage-ok" : "coverage-missing"}>{u.status === "ok" ? t("Answered") : t("Failed")}</span>{u.error && <small> {u.error}</small>}</td><td>{u.input_tokens} / {u.output_tokens}</td><td>{u.cost_usd}</td></tr>)}</tbody></table></div>}
+        <tbody>{usage.items.map((u, i) => <tr key={i}><td>{when(u.at)}</td><td>{u.actor}</td><td>{u.model}</td><td><span className={u.status === "ok" ? "coverage-ok" : "coverage-missing"}>{u.status === "ok" ? t("Answered") : t("Failed")}</span>{u.error && <small> {u.error.startsWith("provider_") ? t(`reason:${u.error}`) : u.error}</small>}</td><td>{u.input_tokens} / {u.output_tokens}</td><td>{u.cost_usd}</td></tr>)}</tbody></table></div>}
     </section>}
   </>;
 }

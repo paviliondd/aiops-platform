@@ -295,7 +295,7 @@ def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_
         "approvals_pending": sum(1 for r in approvals.list(limit=200) if r.status == "pending") if user.role in ("approver", "admin") else None,
         "error_logs": {"patterns_24h": pattern_total, "items": [pattern_view(p) | {"analysis": None} for p in patterns]},
         "workers": {name: worker_state(beats, name) for name in ("collector", "log-scanner", "auto-analyst")},
-        "llm_configured": bool(gateway.providers), "llm_available": gateway.available(),
+        "llm_configured": bool(gateway.providers), "llm_available": gateway.available(), "llm_refusal": gateway.refusal(),
     }
 
 

@@ -15,7 +15,7 @@ from .incident_history import _time, event
 from .incidents import LOG_SPIKE, IncidentService, RCAGraphAgent
 from .knowledge import diagnose
 from .lifecycle import SEVERITY_RANK
-from .llm import LLMError
+from .llm import REFUSALS, LLMError
 
 ACTOR = "auto-analyst"
 SETTLE = timedelta(seconds=30)  # wait for the first events and logs before spending tokens
@@ -53,7 +53,7 @@ def analyze_incidents(store, audit, gateway, *, language="vi", max_attempts=3, l
             IncidentService(store, audit).analyze(row["id"], gateway, ACTOR, language=language, documents=documents)
             done.append(row["id"])
         except ClusterError as error:
-            if error.code in ("llm_budget_exceeded", "llm_not_configured"):
+            if error.code in ("llm_budget_exceeded", "llm_not_configured", *(f"llm_{r}" for r in REFUSALS)):
                 break
     return done
 
