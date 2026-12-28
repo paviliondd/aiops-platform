@@ -121,3 +121,9 @@ def search_memory(rows,allowed,query):
     total=len(items);page=items[query.offset:query.offset+query.limit]
     return {'items':page,'total':total,'limit':query.limit,'offset':query.offset,
             'next_offset':query.offset+query.limit if query.offset+query.limit<total else None}
+
+
+def conclusion(row) -> dict | None:
+    """The AI conclusion that may be repeated elsewhere. One without any verified evidence stays on the incident page only."""
+    plan = row.get("plan")
+    return plan if plan and not plan.get("rejected") else None

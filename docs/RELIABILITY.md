@@ -1,6 +1,6 @@
 # SLO, cảnh báo sớm và tối ưu tài nguyên
 
-Ba trang trong nhóm **Phòng ngừa**. Cả ba chỉ đọc dữ liệu; riêng việc đổi CPU và bộ nhớ phải qua phê duyệt.
+Ba trang: **SLO** và **Cảnh báo sớm** ở nhóm Phát hiện, **Tối ưu tài nguyên** ở nhóm Cải thiện. Cả ba chỉ đọc dữ liệu; riêng việc đổi CPU và bộ nhớ phải qua phê duyệt.
 
 ## SLO và hạn mức lỗi
 

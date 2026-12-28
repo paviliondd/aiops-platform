@@ -1,202 +1,160 @@
 "use client";
 
-import { t } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, errorText } from "../../lib/auth";
-import { atLeast, Me } from "../../lib/useMe";
-import { badge, btn, btnDanger, btnPrimary, card, fmtTime, h2, input, mono, muted } from "../../lib/ui";
+import { duration, t, when } from "../../lib/i18n";
+import { describe, reasonsText, type Action, type Sample, type Snapshot } from "../../lib/story";
+import { atLeast, type Me } from "../../lib/useMe";
 import Gate from "../Gate";
+import { Difference } from "../incidents/IncidentChange";
+import { Ago, Empty, ErrorNote, usePolling } from "../shared";
+import { Watch } from "../Track";
 
 type Approval = {
   id: string; status: string; environment: string; requested_by: string; required_approvals: number;
   approvals: string[]; created_at: string | null; expires_at: string | null; executed_at: string | null;
   decided_by: string | null; decided_reason: string | null; action_hash: string; hash_ok: boolean;
-  binding?: {route?:string;cluster_id: string; target: unknown; preview: unknown; snapshot: unknown};
-  actions: unknown[]; argv_preview: string[][]; executed_argv?: string[][]; note?: string;
+  binding?: { route?: string; cluster_id: string; incident_id?: string; snapshot?: Snapshot; rollback?: { action: Action; window_minutes: number } };
+  actions: Action[]; argv_preview: string[][];
 };
+type Execution = { state: string; watch?: Sample[]; recovery?: { verdict: string; basis?: string; reasons?: string[] }; rollback?: { state: string } };
 
-const EXAMPLE = JSON.stringify(
-  [{ type: "rollout_restart", kind: "Deployment", namespace: "shop", name: "web" }],
-  null,
-  2,
-);
-const HELP = `Supported actions:
-- rollout_restart: {type, kind, namespace, name}
-- scale: {type, kind, namespace, name, replicas (0..100)}
-- rollout_undo: {type, kind, namespace, name, to_revision?}
-- patch_resource: {type, kind, namespace, name, patch:{spec:{template:{spec:{containers:[{name, resources:{limits:{memory:"512Mi"}}}]}}}}}
-OPA denies access to Secrets, Namespaces, PersistentVolumes, and system namespaces such as kube-system. Shell commands are unsupported.`;
+const KINDS = ["rollout_undo", "rollout_restart", "scale", "patch_resource"];
+const EXAMPLE = JSON.stringify([{ type: "rollout_restart", kind: "Deployment", namespace: "shop", name: "web" }], null, 2);
+const HELP = `rollout_restart: {type, kind, namespace, name}
+scale: {type, kind, namespace, name, replicas (0..100)}
+rollout_undo: {type, kind, namespace, name, to_revision?}
+patch_resource: {type, kind, namespace, name, patch:{spec:{template:{spec:{containers:[{name, resources:{limits:{memory:"512Mi"}}}]}}}}}`;
+const UUID = /^[0-9a-f-]{36}$/;
 
-const STATUS_COLOR: Record<string, "green" | "red" | "yellow" | "blue" | "gray"> = {
-  pending: "yellow", approved: "green", executed: "blue", rejected: "red", expired: "gray", cancelled: "gray",
-};
-
-function RollbackAttachment({forwardId}:{forwardId:string}) {
-  const [id,setId]=useState("");const [hash,setHash]=useState("");const [message,setMessage]=useState("");
-  return <details><summary>{t("Attach rollback approval to the watchdog")}</summary><p style={muted}>{t("After execution succeeds, preview the exact inverse change and have another user approve it. Attach the approval during the three-minute watchdog window.")}</p><label>{t("Inverse approval ID")}<input style={input} value={id} onChange={e=>setId(e.target.value)}/></label><label>{t("Inverse action hash")}<input style={input} value={hash} onChange={e=>setHash(e.target.value)}/></label><button style={btn} disabled={!id||! /^[a-f0-9]{64}$/.test(hash)} onClick={async()=>{const r=await apiFetch(`/api/executions/${forwardId}/rollback-approval`,"POST",{rollback_approval_id:id,expected_hash:hash});setMessage(r.status===202?t("Approval sent to the workflow. Check the execution result for the watchdog decision."):errorText(r.status,r.body));}}>{t("Attach rollback approval")}</button><p role="status">{message}</p></details>;
+function title(a: Approval): string {
+  const known = a.actions.filter(x => KINDS.includes(x?.type));
+  return known.length ? known.map(describe).join("; ") : t(`route:${a.binding?.route ?? "other"}`);
 }
 
-function ApprovalsView({ me }: { me: Me }) {
-  const [items, setItems] = useState<Approval[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const [env, setEnv] = useState("staging");
-  const [json, setJson] = useState(EXAMPLE);
-  const [createOk, setCreateOk] = useState(false);
-  const [createMsg, setCreateMsg] = useState<string | null>(null);
-  const [msgs, setMsgs] = useState<Record<string, { ok: boolean; text: string }>>({});
-  const [reason, setReason] = useState("");
-  const [execArgv, setExecArgv] = useState<Record<string, string[][]>>({});
-  const initialFocus = useRef("");
+/** Time left to decide. It counts on its own, because the request really ends then. */
+function TimeLeft({ until }: { until: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(timer); }, []);
+  const left = (Date.parse(until) - now) / 1000;
+  return <span className={left < 120 ? "ui-warn" : undefined}>{left > 0 ? t("{time} left", { time: duration(left) }) : t("status:expired")}</span>;
+}
 
+/** What happened after the change ran, minute by minute. */
+function Outcome({ id }: { id: string }) {
+  const [row, setRow] = useState<Execution | null>(null);
+  usePolling(() => { if (!row?.recovery) apiFetch(`/api/executions/${id}`).then(r => { if (r.status === 200) setRow(r.body as Execution); }).catch(() => undefined); }, 20, id);
+  if (!row || row.state === "not_claimed") return null;
+  const verdict = row.rollback?.state === "succeeded" ? "rolled_back" : row.recovery?.verdict;
+  return <div className="outcome">
+    {(row.watch?.length ?? 0) > 0 && <Watch samples={row.watch!} over={!!row.recovery} />}
+    <p>{verdict ? t(`verdict:${verdict}`) : t(`change-state:${row.state === "succeeded" ? "watching" : row.state}`)}{" "}
+      <span className="quiet">{row.rollback && row.rollback.state !== "succeeded" ? t(`undo:${row.rollback.state}`) : reasonsText(row.recovery?.reasons ?? [])}</span></p>
+  </div>;
+}
+
+function Request({ a, me, onDone }: { a: Approval; me: Me; onDone: () => void }) {
+  const [busy, setBusy] = useState(false), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), [rejecting, setRejecting] = useState(false), [reason, setReason] = useState("");
+  const route = a.binding?.route, planOnly = route === "iac_apply", approver = atLeast(me.role, "approver"), mine = a.requested_by === me.username;
+  const open = a.status === "pending" || a.status === "approved";
+
+  async function act(what: "approve" | "reject" | "execute") {
+    const endpoint = what !== "execute" || !a.binding ? `/api/approvals/${a.id}/${what}`
+      : route === "runbook_save" ? `/api/runbooks/executions/${a.id}` : route === "gitops_pr" ? `/api/gitops/executions/${a.id}` : `/api/executions/${a.id}`;
+    setBusy(true); setNote(null);
+    try {
+      const r = await apiFetch(endpoint, "POST", what === "reject" ? { reason } : what === "execute" ? { expected_hash: a.action_hash } : {});
+      if (r.status === 200 || r.status === 202) {
+        setRejecting(false);
+        setNote({ ok: true, text: what === "execute" ? t("The change was sent. The result appears here.") : `${t(`action:${what}`)}: ${t("succeeded")}` });
+      } else setNote({ ok: false, text: errorText(r.status, r.body) });
+    } catch { setNote({ ok: false, text: t("Could not reach the API") }); }
+    setBusy(false); onDone();
+  }
+
+  return <article id={a.id} className={`request${open ? " open" : ""}`}>
+    <header><h3>{title(a)}</h3><span className={`ui-status ui-status-${a.status}`}>{planOnly && a.status === "executed" ? t("Validated") : t(`status:${a.status}`)}</span></header>
+    <p className="quiet">{t("{name} asked", { name: a.requested_by })} <Ago at={a.created_at} />. {a.binding?.cluster_id && `${t("Cluster")} ${a.binding.cluster_id}, `}{t(`status:${a.environment}`)}.{" "}
+      {t("{n} of {all} approvals", { n: a.approvals.length, all: a.required_approvals })}{a.approvals.length > 0 && ` (${a.approvals.join(", ")})`}. {open && a.expires_at && <TimeLeft until={a.expires_at} />}</p>
+    {!a.hash_ok && <p className="ui-error" role="alert">{t("The stored content no longer matches its fingerprint. Do not approve it.")}</p>}
+    {a.actions.filter(x => KINDS.includes(x?.type)).map((x, i) => <Difference key={i} action={x} before={a.binding?.snapshot} />)}
+    {open && a.binding?.rollback && <p className="promise">{a.binding.rollback.action.type === "rollout_undo" ? t("If the workload is not healthy within {n} minutes, revision {revision} is put back automatically. You approve this step too.", { n: a.binding.rollback.window_minutes, revision: a.binding.rollback.action.to_revision ?? "" })
+      : t("If the workload is not healthy within {n} minutes, the old values are put back automatically. You approve this step too.", { n: a.binding.rollback.window_minutes })}</p>}
+    {a.binding?.incident_id && <p><a href={`/incidents?incident=${a.binding.incident_id}`}>{t("Open the incident")}</a></p>}
+    {a.decided_reason && <p>{t("Reason:")} {a.decided_reason} ({a.decided_by})</p>}
+    {a.status === "executed" && a.binding && (!route || route === "hotfix") && <Outcome id={a.id} />}
+    {a.status === "executed" && a.binding && !!route && route !== "hotfix" && <p className="quiet">{planOnly ? t("Cloud apply is unavailable.") : t("Used once at {time}.", { time: when(a.executed_at) })}</p>}
+    {open && <div className="ui-actions">
+      {approver && a.status === "pending" && !a.approvals.includes(me.username) && !mine && <button className="ops-button" disabled={busy} onClick={() => act("approve")}>{t("Approve")}</button>}
+      {approver && !planOnly && a.status === "approved" && (route !== "runbook_save" || me.role === "admin") && <button className="ops-button" disabled={busy} onClick={() => act("execute")}>
+        {route === "runbook_save" ? t("Apply approved runbook change") : route === "gitops_pr" ? t("Open approved GitOps PR") : a.binding ? t("Execute the approved change") : t("Validate legacy request")}</button>}
+      {(approver || mine) && <button className="ui-button" disabled={busy} aria-expanded={rejecting} onClick={() => setRejecting(r => !r)}>{mine ? t("Cancel the request") : t("Reject")}</button>}
+      {mine && a.status === "pending" && <span className="quiet">{t("Another user must approve your request.")}</span>}
+    </div>}
+    {rejecting && open && <form className="ui-form" onSubmit={e => { e.preventDefault(); void act("reject"); }}>
+      <label>{t("Reason for rejecting the request")}<input value={reason} maxLength={500} onChange={e => setReason(e.target.value)} /></label>
+      <button className="ui-button" disabled={busy}>{mine ? t("Cancel the request") : t("Reject")}</button></form>}
+    {note && <p className={note.ok ? "outcome" : "ui-error"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
+    <details><summary>{t("Technical details")}</summary>
+      {a.argv_preview.length > 0 && <pre className="ops-code">{a.argv_preview.map(v => v.join(" ")).join("\n")}</pre>}
+      <p className="quiet">{t("Fingerprint")} <code>{a.action_hash}</code></p>
+      <pre className="ops-code">{JSON.stringify(a.binding ?? a.actions, null, 2)}</pre></details>
+  </article>;
+}
+
+function Create({ onDone }: { onDone: () => void }) {
+  const [env, setEnv] = useState("staging"), [json, setJson] = useState(EXAMPLE), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    let actions: unknown;
+    try { actions = JSON.parse(json); } catch { return setNote({ ok: false, text: t("Invalid JSON") }); }
+    const r = await apiFetch("/api/approvals", "POST", { environment: env, actions });
+    setNote({ ok: r.status === 201, text: r.status === 201 ? t("Request created. Awaiting approval.") : errorText(r.status, r.body) });
+    if (r.status === 201) onDone();
+  }
+  return <details className="ops-panel"><summary>{t("Write a request by hand")}</summary>
+    <form className="ui-form ui-form-wide" onSubmit={create}>
+      <p className="quiet">{t("Usually you start from an incident, which fills this in. A request written here is only checked, not run.")}</p>
+      <label>{t("Environment:")}<select value={env} onChange={e => setEnv(e.target.value)}>{["dev", "staging", "production"].map(v => <option key={v} value={v}>{t(`status:${v}`)}</option>)}</select></label>
+      <label>{t("Actions as JSON")}<textarea className="ui-code" rows={7} value={json} onChange={e => setJson(e.target.value)} /></label>
+      <details><summary>{t("Supported action examples")}</summary><pre className="ops-code">{HELP}</pre></details>
+      <button className="ui-button">{t("Submit request")}</button>
+      {note && <p className={note.ok ? undefined : "ui-error"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
+    </form></details>;
+}
+
+function Approvals({ me }: { me: Me }) {
+  const [items, setItems] = useState<Approval[] | null>(null), [error, setError] = useState(""), focused = useRef("");
   const load = useCallback(async () => {
-    const r = await apiFetch("/api/approvals");
-    if (r.status === 200) {
-      const recent = (r.body as { items: Approval[] }).items;
-      const focusedId = window.location.hash.slice(1);
-      if (/^[0-9a-f-]{36}$/.test(focusedId) && !recent.some((item) => item.id === focusedId)) {
-        const focused = await apiFetch(`/api/approvals/${focusedId}`);
-        setItems(focused.status === 200 ? [focused.body as Approval, ...recent] : recent);
-        setErr(focused.status === 200 ? null : errorText(focused.status, focused.body));
-      } else {
-        setItems(recent);
-        setErr(null);
-      }
-    } else setErr(errorText(r.status, r.body));
+    try {
+      const r = await apiFetch("/api/approvals");
+      if (r.status !== 200) return setError(errorText(r.status, r.body));
+      const recent = (r.body as { items: Approval[] }).items, wanted = window.location.hash.slice(1);
+      if (!UUID.test(wanted) || recent.some(i => i.id === wanted)) { setItems(recent); setError(""); return; }
+      const one = await apiFetch(`/api/approvals/${wanted}`);
+      setItems(one.status === 200 ? [one.body as Approval, ...recent] : recent);
+      setError(one.status === 200 ? "" : errorText(one.status, one.body));
+    } catch { setError(t("Could not reach the API")); }
   }, []);
-
-  useEffect(() => {
-    load().catch(() => setErr(t("Could not reach the API")));
-    const timer = setInterval(() => load().catch(() => {}), 8000);
-    return () => clearInterval(timer);
-  }, [load]);
-
+  usePolling(() => { void load(); }, 8, "approvals");
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id && id !== initialFocus.current && items.some((item) => item.id === id)) {
-      initialFocus.current = id;
-      document.getElementById(id)?.scrollIntoView({ block: "start" });
-    }
+    if (id && id !== focused.current && items?.some(i => i.id === id)) { focused.current = id; document.getElementById(id)?.scrollIntoView({ block: "start" }); }
   }, [items]);
-
-  async function create() {
-    let actions: unknown;
-    try {
-      actions = JSON.parse(json);
-    } catch {
-      return setCreateMsg(t("Invalid JSON"));
-    }
-    const r = await apiFetch("/api/approvals", "POST", { environment: env, actions });
-    setCreateOk(r.status === 201);
-    setCreateMsg(r.status === 201 ? t("Request created. Awaiting approval.") : errorText(r.status, r.body));
-    if (r.status === 201) load();
-  }
-
-  async function act(a: Approval, what: "approve" | "reject" | "execute") {
-    const body = what === "reject" ? { reason } : what === "execute" ? { expected_hash: a.action_hash } : undefined;
-    const endpoint = what === "execute" && a.binding ? (a.binding.route==="runbook_save"?`/api/runbooks/executions/${a.id}`:a.binding.route==="gitops_pr"?`/api/gitops/executions/${a.id}`:`/api/executions/${a.id}`) : `/api/approvals/${a.id}/${what}`;
-    const r = await apiFetch(endpoint, "POST", body ?? {});
-    setMsgs((m) => ({ ...m, [a.id]: r.status === 200 || r.status === 202 ? { ok: true, text: `${t(`action:${what}`)}: ${r.status === 202 ? t("queued. Check execution for the final result.") : t("succeeded")}` } : { ok: false, text: errorText(r.status, r.body) } }));
-    if (what === "execute" && r.status === 200 && a.binding) {setMsgs(m=>({...m,[a.id]:{ok:true,text:JSON.stringify(r.body)}}));}
-    else if (what === "execute" && r.status === 200) {
-      const argv = (r.body as Approval).executed_argv ?? [];
-      setExecArgv((m) => ({ ...m, [a.id]: argv }));
-    }
-    load();
-  }
-
-  const canApprove = atLeast(me.role, "approver");
-  const canCreate = atLeast(me.role, "operator");
-
-  return (
-    <>
-      <section style={card}>
-        <h2 style={h2}>{t("Recent requests")}</h2>
-        {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
-        {items.length === 0 && !err && <p style={muted}>{t("No requests yet.")}</p>}
-        {canApprove && items.some((a) => a.status === "pending" || a.status === "approved") && (
-          <input style={{ ...input, marginBottom: 10 }} placeholder={t("Reason for rejecting the request")} value={reason}
-                 onChange={(e) => setReason(e.target.value)} />
-        )}
-        {items.map((a) => {
-          const iacLedger = a.binding?.route === "iac_apply";
-          const open = a.status === "pending" || a.status === "approved";
-          const iVoted = a.approvals.includes(me.username);
-          return (
-            <div id={a.id} key={a.id} style={{ padding: 14, marginBottom: 12, borderRadius: 10, border: "1px solid #232c4d", background: "#0e1428" }}>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <span style={badge(STATUS_COLOR[a.status] ?? "gray")}>{iacLedger && a.status === "executed" ? t("Validated") : t(`status:${a.status}`)}</span>
-                <span style={badge(a.environment === "production" ? "red" : "gray")}>{a.environment}</span>
-                <span style={muted}>{t("by")}{" "}<b>{a.requested_by}</b></span>
-                <span style={muted}>{t("approvals")}{" "}{a.approvals.length}/{a.required_approvals}{a.approvals.length ? ` (${a.approvals.join(", ")})` : ""}</span>
-                {!a.hash_ok && <span style={badge("red")}>{t("CONTENT HASH MISMATCH")}</span>}
-              </div>
-              <p style={{ ...mono, ...muted, margin: "8px 0 4px" }}>{t("hash")}{" "}{a.action_hash.slice(0, 16)}{t("… · expires")}{" "}{fmtTime(a.expires_at)}</p>
-              <pre style={{ ...mono, margin: "6px 0", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                {a.argv_preview.map((v) => v.join(" ")).join("\n") || JSON.stringify(a.actions)}
-              </pre>
-              {a.binding && <details open={a.status === "pending"}><summary>{iacLedger ? t("IaC plan metadata") : t("Preview and technical details · {cluster}", { cluster: a.binding.cluster_id })}</summary><pre style={{...mono,whiteSpace:"pre-wrap",maxHeight:400,overflow:"auto"}}>{JSON.stringify(a.binding,null,2)}</pre></details>}
-              {a.binding && !iacLedger && <button style={btn} onClick={async()=>{const r=await apiFetch(`/api/executions/${a.id}`);setMsgs(m=>({...m,[a.id]:{ok:r.status===200,text:r.status===200?JSON.stringify(r.body):errorText(r.status,r.body)}}));}}>{t("View execution result")}</button>}
-              {canApprove && a.status==="executed" && a.binding && !a.binding.route && <RollbackAttachment forwardId={a.id}/> }
-              {a.decided_reason && <p style={muted}>{t("Reason:")}{" "}{a.decided_reason} ({a.decided_by})</p>}
-              {a.status === "executed" && (
-                <p style={{ color: "#7ee2a0", margin: "6px 0" }}>
-                  {t("Single-use approval consumed at")}{" "}{fmtTime(a.executed_at)}. {iacLedger ? t("Cloud apply is unavailable.") : a.binding ? t("Check the execution result for the outcome.") : t("Legacy requests validate arguments only.")}
-                </p>
-              )}
-              {execArgv[a.id] && (
-                <pre style={{ ...mono, margin: "6px 0", whiteSpace: "pre-wrap" }}>
-                  {"Validated arguments:\n" + execArgv[a.id].map((v) => v.join(" ")).join("\n")}
-                </pre>
-              )}
-              <div style={{ marginTop: 8 }}>
-                {canApprove && a.status === "pending" && !iVoted && a.requested_by !== me.username && (
-                  <button style={btnPrimary} onClick={() => act(a, "approve")}>{t("Approve")}</button>
-                )}
-                {canApprove && !iacLedger && a.status === "approved" && (a.binding?.route!=="runbook_save" || me.role==="admin") && (
-                  <button style={btnPrimary} onClick={() => act(a, "execute")}>{a.binding?.route==="runbook_save"?t("Apply approved runbook change"):a.binding?.route==="gitops_pr"?t("Open approved GitOps PR"):a.binding ? t("Execute the approved change") : t("Validate legacy request")}</button>
-                )}
-                {open && (canApprove || (canCreate && a.requested_by === me.username)) &&
-                  <button style={btnDanger} onClick={() => act(a, "reject")}>{t("Reject or cancel")}</button>}
-                {a.requested_by === me.username && a.status === "pending" && (
-                  <span style={muted}>{t("Another user must approve your request.")}</span>
-                )}
-              </div>
-              {msgs[a.id] && <p style={{ margin: "6px 0 0", overflowWrap: "anywhere", color: msgs[a.id].ok ? "#7ee2a0" : "#ff8a8a" }}>{msgs[a.id].text}</p>}
-            </div>
-          );
-        })}
-        <button style={btn} onClick={() => load()}>{t("Refresh")}</button>
-      </section>
-
-      {canCreate && <details style={card}>
-        <summary style={{ cursor: "pointer" }}>{t("Create an action request")}</summary>
-        <p style={{ ...muted, marginTop: 0 }}>
-          {t("A different user must approve your request. Production requires two reviewers. Requests expire in 10 minutes.")}
-        </p>
-        <label style={muted}>{t("Environment:")}{" "}</label>
-        <select style={{ ...input, width: "auto", marginBottom: 10 }} value={env} onChange={(e) => setEnv(e.target.value)}>
-          <option>{t("dev")}</option><option>{t("staging")}</option><option>{t("production")}</option>
-        </select>
-        <textarea style={{ ...input, ...mono, minHeight: 130 }} value={json} onChange={(e) => setJson(e.target.value)} />
-        <details style={{ marginTop: 8 }}>
-          <summary style={{ cursor: "pointer", ...muted }}>{t("Supported action examples")}</summary>
-          <pre style={{ ...mono, whiteSpace: "pre-wrap" }}>{HELP}</pre>
-        </details>
-        <button style={{ ...btnPrimary, marginTop: 10 }} onClick={create}>{t("Submit request")}</button>
-        {createMsg && <p style={{ color: createOk ? "#7ee2a0" : "#ff8a8a" }}>{createMsg}</p>}
-      </details>}
-    </>
-  );
+  if (!items) return error ? <ErrorNote text={error} /> : <p role="status">{t("Loading…")}</p>;
+  const waiting = items.filter(a => a.status === "pending" || a.status === "approved"), past = items.filter(a => !waiting.includes(a));
+  return <>
+    <ErrorNote text={error} />
+    <section aria-label={t("Waiting for a decision")}><h2>{t("Waiting for a decision")}</h2>
+      {waiting.map(a => <Request key={a.id} a={a} me={me} onDone={load} />)}
+      {!waiting.length && <Empty title={t("Nothing is waiting for approval.")}>{t("When someone requests a change from an incident, it appears here for ten minutes.")}</Empty>}</section>
+    {past.length > 0 && <section aria-label={t("Decided")}><h2>{t("Decided")}</h2>{past.map(a => <Request key={a.id} a={a} me={me} onDone={load} />)}</section>}
+    {atLeast(me.role, "operator") && <Create onDone={load} />}
+  </>;
 }
 
 export default function Page() {
-  return (
-    <main className="ops-workspace">
-      <h1 style={{ marginBottom: 4 }}>{t("Action approvals")}</h1>
-      <p style={{ ...muted, marginTop: 0 }}>
-        {t("Every change to a cluster needs approval from someone other than the requester. A request is valid for 10 minutes and runs once.")}
-      </p>
-      <Gate min="viewer">{(me) => <ApprovalsView me={me} />}</Gate>
-    </main>
-  );
+  return <main className="ops-workspace"><header className="ops-heading"><div><h1>{t("Approvals")}</h1>
+    <p>{t("Every change to a cluster needs approval from someone other than the requester. A request is valid for 10 minutes and runs once.")}</p></div></header>
+    <Gate min="viewer">{me => <Approvals me={me} />}</Gate></main>;
 }

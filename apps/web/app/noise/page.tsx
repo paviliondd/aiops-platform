@@ -8,7 +8,7 @@ import { Ago, Empty, ErrorNote, ScopeFilter, Severity, useClusters, useLoad, use
 
 type Item = { id: string; cluster_id: string; namespace: string; workload: string; severity: string; signals: string[]; incident_id: string; total: number; sent: number; held: number; last_at: string; decision: "hold" | "send" | null; decided_by: string | null };
 type Silence = { id: string; cluster_id: string; namespace: string; workload: string; reason: string; created_by: string; from: string; until: string; active: boolean };
-type Data = { settings: { enabled: boolean; max_per_day: number }; silences: Silence[]; items: Item[] };
+type Data = { settings: { group: boolean; enabled: boolean; max_per_day: number }; silences: Silence[]; items: Item[] };
 const PERIODS = [[60, "1 hour"], [240, "4 hours"], [1440, "1 day"], [10080, "7 days"]] as const;
 
 function NewSilence({ onSaved }: { onSaved: () => void }) {
@@ -36,6 +36,9 @@ function Noise({ me }: { me: Me }) {
         {operator && <button className="ui-button" disabled={!!busy} onClick={() => run(s.id, async () => { await postJson(`/api/silences/${s.id}/end`, {}); await reload(); })}>{t("End now")}</button>}</div>)}
       {!data.silences.length && <p className="ops-subtle">{t("Nothing is muted.")}</p>}
       {operator && <details><summary>{t("Mute alerts for a while")}</summary><NewSilence onSaved={reload} /></details>}</section>
+    <section className="ops-panel"><h2>{t("One message per problem")}</h2>
+      <p>{t("When a service fails because another one is down, only the first cause sends a message. If it is still failing five minutes after the cause is fixed, it sends its own.")}</p>
+      {atLeast(me.role, "admin") && <label className="ui-check"><input type="checkbox" checked={data.settings.group} disabled={!!busy} onChange={e => settings({ ...data.settings, group: e.target.checked })} />{t("One message per problem")}</label>}</section>
     <section className="ops-panel"><h2>{t("Repeated warnings")}</h2>
       <p>{data.settings.enabled ? t("After {n} messages in 24 hours, the same warning is held back. Critical alerts always go out.", { n: data.settings.max_per_day }) : t("Off: every repeat is sent. Repeats are counted below so you can judge them first.")}</p>
       {atLeast(me.role, "admin") && <div className="ui-actions"><button className="ui-button" disabled={!!busy} onClick={() => settings({ ...data.settings, enabled: !data.settings.enabled })}>{data.settings.enabled ? t("Turn off") : t("Turn on")}</button>

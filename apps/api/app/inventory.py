@@ -45,6 +45,28 @@ def blocked(status) -> str | None:
     return scrub_text(str(refused.get("message") or refused.get("reason") or "unknown"))[:300] if refused else None
 
 
+HOSTS = re.compile(r"(?://(?![^/\s]*@)|@)([a-z0-9][a-z0-9.-]*)|(?<![\w.-])([a-z][a-z0-9.-]*):\d{2,5}\b")
+HOST_SETTING = re.compile(r"HOST|URL|URI|ADDR|SERVER|ENDPOINT|BROKER|UPSTREAM", re.IGNORECASE)
+
+
+def called_hosts(template) -> list[str]:
+    """Host names that a workload is configured to call. Only the names are returned; the values they stand in may hold passwords."""
+    found = set()
+    for c in template.get("spec", {}).get("containers", []):
+        for name, value in [*((e.get("name", ""), e["value"]) for e in c.get("env") or [] if isinstance(e.get("value"), str)),
+                            *(("", str(a)) for a in [*(c.get("command") or []), *(c.get("args") or [])])]:
+            found |= {a or b for a, b in HOSTS.findall(value[:4000])}
+            if HOST_SETTING.search(name) and re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", value): found.add(value)
+    return sorted(found)[:200]
+
+
+def service_called(host, namespace, services) -> str | None:
+    """'orders-db' or 'orders-db.shop.svc.cluster.local' as namespace/service. Other hosts are not services of this cluster."""
+    parts = host.rstrip(".").split(".")
+    if len(parts) == 1 or parts[1:] == [namespace]: return f"{namespace}/{parts[0]}" if parts[0] in services else None
+    return f"{parts[1]}/{parts[0]}" if len(parts) >= 3 and parts[2] == "svc" else None
+
+
 def workload_row(kind, obj) -> dict:
     meta, spec, status = obj.get("metadata", {}), obj.get("spec", {}), obj.get("status", {})
     template = spec.get("template", {})
@@ -56,7 +78,7 @@ def workload_row(kind, obj) -> dict:
             "resources": {c["name"]: {k: dict((c.get("resources") or {}).get(k) or {}) for k in ("requests", "limits")} for c in containers},
             "template_hash": content_hash(template), "revision": (meta.get("annotations") or {}).get(REVISION),
             "changed_by": changed_by(meta), "gitops": gitops_owner(obj), "chart": str((meta.get("labels") or {}).get("helm.sh/chart", ""))[:100] or None,
-            "blocked": blocked(status), "labels": template.get("metadata", {}).get("labels") or {},
+            "blocked": blocked(status), "labels": template.get("metadata", {}).get("labels") or {}, "hosts": called_hosts(template),
             "api_versions": sorted({e["apiVersion"] for e in meta.get("managedFields") or [] if e.get("apiVersion")})}
 
 
@@ -94,7 +116,7 @@ def snapshot(reader, namespace, now=None, configmaps=False) -> dict:
     for s in optional("services", lambda: reader.optional(namespace, "services")):
         selector = s.get("spec", {}).get("selector") or {}
         services.append({"name": s["metadata"]["name"], "type": s.get("spec", {}).get("type", "ClusterIP"),
-                         "ports": [p.get("port") for p in s.get("spec", {}).get("ports") or []][:20],
+                         "ip": s.get("spec", {}).get("clusterIP"), "ports": [p.get("port") for p in s.get("spec", {}).get("ports") or []][:20],
                          # Labels may be added to a running pod, for example to mark the leader, so the pods count too.
                          "matches": not selector or any(selector.items() <= labels.items() for labels in [*pod_labels, *(w["labels"] for w in workloads)]),
                          "targets": [w["kind"] + "/" + w["name"] for w in workloads if selector and selector.items() <= w["labels"].items()]})
@@ -113,7 +135,10 @@ def snapshot(reader, namespace, now=None, configmaps=False) -> dict:
     if configmaps:
         versions = optional("configmaps", lambda: reader.configmap_versions(namespace))
         if coverage["configmaps"] == "available": result["configmaps"] = versions
-    for w in workloads: w.pop("labels")
+    names = {s["name"] for s in services}
+    for w in workloads:
+        w.pop("labels")
+        w["calls"] = sorted({found for host in w.pop("hosts", []) if (found := service_called(host, namespace, names))})
     return {**result, "workloads": workloads}
 
 

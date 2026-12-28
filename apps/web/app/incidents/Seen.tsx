@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { postJson } from "../../lib/auth";
-import { getLang, t, when } from "../../lib/i18n";
+import { getLang, pick, t, when } from "../../lib/i18n";
 import { CATEGORIES, type Match, type Reason, type Similar } from "../../lib/lessons";
 import { atLeast, type Me } from "../../lib/useMe";
+import { describe, type Draft } from "../../lib/story";
 import type { Usage } from "../../lib/usage";
 import { UsageCharts } from "../Chart";
 import { ErrorNote, useLoad, useRun } from "../shared";
@@ -29,10 +30,10 @@ function SeenRow({ match, incidentId, operator, onVoted }: { match: Match; incid
   </li>;
 }
 
-function ConfirmForm({ incident, seen, me, onSaved }: { incident: Incident; seen: Similar; me: Me; onSaved: () => void }) {
+function ConfirmForm({ incident, seen, draft, me, onSaved }: { incident: Incident; seen: Similar; draft?: Draft | null; me: Me; onSaved: () => void }) {
   const own = seen.lesson, plan = incident.plan, finding = incident.diagnosis?.findings?.[0];
-  const [cause, setCause] = useState(own?.root_cause ?? ""), [fix, setFix] = useState(own?.fix ?? incident.resolution ?? "");
-  const [category, setCategory] = useState(own?.category ?? plan?.category ?? finding?.category ?? "unknown");
+  const [cause, setCause] = useState(own?.root_cause ?? pick(draft?.root_cause)), [fix, setFix] = useState(own?.fix ?? incident.resolution ?? (draft?.action ? describe(draft.action) : ""));
+  const [category, setCategory] = useState(own?.category ?? draft?.category ?? plan?.category ?? finding?.category ?? "unknown");
   const [verdict, setVerdict] = useState(""), [shared, setShared] = useState(own?.shared ?? false), { busy, error, run } = useRun();
   return <form className="ui-form" onSubmit={e => { e.preventDefault(); void run("save", async () => {
     await postJson(`/api/incidents/${incident.id}/lesson`, { root_cause: cause, fix, category, ai_verdict: verdict || null, shared, language: getLang() });
@@ -53,7 +54,7 @@ function ConfirmForm({ incident, seen, me, onSaved }: { incident: Incident; seen
 }
 
 /** What people learned from earlier incidents like this one. Works without an AI provider. */
-export function SeenBefore({ incident, me }: { incident: Incident; me: Me }) {
+export function SeenBefore({ incident, me, draft }: { incident: Incident; me: Me; draft?: Draft | null }) {
   const { data, error, reload } = useLoad<Similar>(`/api/incidents/${incident.id}/similar`, 120), [open, setOpen] = useState(false);
   const operator = atLeast(me.role, "operator"), resolved = incident.status === "resolved";
   useEffect(() => { void reload(); }, [reload, incident.status, incident.evidence_hash]);
@@ -64,10 +65,10 @@ export function SeenBefore({ incident, me }: { incident: Incident; me: Me }) {
       {data.ai_skipped && <p className="ops-callout">{t("A person already explained this problem, so the automatic AI analysis was skipped to save cost. You can still ask for one.")}</p>}
       <ul className="ui-lessons">{data.items.map(m => <SeenRow key={m.lesson.id} match={m} incidentId={incident.id} operator={operator} onVoted={reload} />)}</ul></>}
     {data.lesson && !open && <><h3>{t("Confirmed cause")}</h3><p className="ops-copy">{data.lesson.root_cause}</p><p className="ops-copy"><b>{t("What fixed it")}:</b> {data.lesson.fix}</p></>}
-    {operator && !open && <div className={!data.lesson && resolved ? "ops-callout" : ""}>
-      {!data.lesson && <p>{resolved ? t("Write down the cause while you remember it. The next similar incident will show it.") : t("Know the cause? Save it as a lesson for the next similar incident.")}</p>}
-      <button className={!data.lesson && resolved ? "ops-button" : "ui-button"} aria-expanded={false} onClick={() => setOpen(true)}>{data.lesson ? t("Correct the lesson") : t("Confirm the cause")}</button></div>}
-    {open && <><h3>{t("Confirm the cause")}</h3><ConfirmForm incident={incident} seen={data} me={me} onSaved={() => { setOpen(false); void reload(); }} />
+    {operator && !open && <div className={!data.lesson && (resolved || draft) ? "ops-callout" : ""}>
+      {!data.lesson && <p>{draft ? t("A lesson is drafted from this incident. Check it, correct it and save it.") : resolved ? t("Write down the cause while you remember it. The next similar incident will show it.") : t("Know the cause? Save it as a lesson for the next similar incident.")}</p>}
+      <button className={!data.lesson && (resolved || draft) ? "ops-button" : "ui-button"} aria-expanded={false} onClick={() => setOpen(true)}>{data.lesson ? t("Correct the lesson") : draft ? t("Review the draft") : t("Confirm the cause")}</button></div>}
+    {open && <><h3>{t("Confirm the cause")}</h3><ConfirmForm incident={incident} seen={data} draft={draft} me={me} onSaved={() => { setOpen(false); void reload(); }} />
       <button className="ui-button" onClick={() => setOpen(false)}>{t("Cancel")}</button></>}
   </div>;
 }

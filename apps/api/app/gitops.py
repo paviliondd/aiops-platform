@@ -19,6 +19,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.tokens import AliasToken, AnchorToken, DirectiveToken, ScalarToken, TagToken
 from .clusters import ClusterError,KubeReader
 from .execution import target_identity
+from .incident_history import conclusion
 from .ownership import check_incident_target
 from .explorer import containers
 
@@ -280,7 +281,7 @@ class GitOpsService:
                  'source':source,'proposed_hash':content_hash(proposed),'preview':{'validation':('YAML' if is_yaml else 'JSON')+' syntax and typed patch only; no Kubernetes dry-run',
                  'before_hash':content_hash(document),'after_hash':content_hash(proposed),'containers_before':c_before,'containers_after':c_after,
                  'replicas_before':r_before,'replicas_after':r_after},
-                 'rca':scrub_text(json.dumps(incident.get('plan') or {'root_cause':'RCA not available'},ensure_ascii=False))[:4000]}
+                 'rca':scrub_text(json.dumps(conclusion(incident) or {'root_cause':'RCA not available'},ensure_ascii=False))[:4000]}
         if is_yaml:
             binding['proposed_file_sha256']=sha256(manifest_bytes(target,proposed)).hexdigest()
         return self.approvals.create(requested_by=user.username,role=user.role,environment=cfg.environment,actions=[action],binding=binding)

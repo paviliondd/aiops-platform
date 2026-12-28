@@ -37,6 +37,7 @@ from .routes_memory import router as memory_router
 from .routes_local_auth import router as local_auth_router
 from .intake import router as intake_router
 from .routes_services import router as services_router
+from .routes_story import router as story_router
 from .routes_reliability import router as reliability_router
 from .routes_response import router as response_router
 from .routes_chat import router as chat_router
@@ -104,6 +105,7 @@ app.include_router(iac_router)
 app.include_router(iac_cloud_router)
 app.include_router(ops_router)
 app.include_router(logs_router)
+app.include_router(story_router)
 app.include_router(local_auth_router)
 for extra in (intake_router, services_router, reliability_router, response_router, chat_router, memory_router):
     app.include_router(extra)

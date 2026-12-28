@@ -29,12 +29,13 @@ def get_execution_service():
     if settings.execution_backend=='inline':
         from .direct_execution import DirectKube
         options['sandbox_factory']=DirectKube
-    return ExecutionService(ApprovalService(_approval_store(),audit,_policy_client().evaluate),get_registry(),PostgresExecutionStore(settings.database_url),audit,**options)
+    return ExecutionService(ApprovalService(_approval_store(),audit,_policy_client().evaluate),get_registry(),PostgresExecutionStore(settings.database_url),audit,incidents=get_incident_store(),**options)
 
 class ProposalBody(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     action: dict[str,Any]
     incident_id: str | None = Field(default=None, max_length=100)
+    auto_rollback: bool = False  # approve the exact inverse together with the change; it runs when the workload stays unhealthy
 
 class DispatchBody(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
@@ -50,7 +51,7 @@ def propose(cluster_id: str,body: ProposalBody,user: User=Depends(require_role('
             if row["cluster_id"] != cluster_id or row["namespace"] != body.action.get("namespace"):
                 raise ClusterError("incident_proposal_scope_mismatch", 409)
             evidence = row["evidence"]
-        a=service.propose(cluster_id,body.action,user,incident_id=body.incident_id,incident_evidence=evidence)
+        a=service.propose(cluster_id,body.action,user,incident_id=body.incident_id,incident_evidence=evidence,auto_rollback=body.auto_rollback)
         return {**view(a),'binding':a.doc()['binding']}
     except ClusterError as e: raise HTTPException(e.status,detail={'code':e.code})
     except ApprovalError as e: raise HTTPException(e.http_status,detail={'code':e.code})

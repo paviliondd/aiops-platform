@@ -99,7 +99,7 @@ function AuditView() {
             <span style={badge(verify.ok ? "green" : "red")}>{verify.ok ? t("CHAIN VALID") : t("CHAIN INVALID")}</span>{" "}
             <span style={muted}>{t("verified")}{" "}{verify.checked}{" "}{t("entries")}</span>
             {!verify.ok && (
-              <p style={{ color: "#ff8a8a" }}>
+              <p style={{ color: "var(--bad)" }}>
                 {t("First invalid entry #")}{verify.bad_seq}: {verify.reason}
               </p>
             )}
@@ -118,7 +118,7 @@ function AuditView() {
           <button style={btn} disabled={loading}>{t("Apply filters")}</button>
           <button type="button" style={btn} disabled={loading} onClick={() => void download()}>{t("Download JSON · up to 200 entries")}</button>
         </form>
-        {err && <p role="alert" style={{ color: "#ff8a8a" }}>{err}</p>}
+        {err && <p role="alert" style={{ color: "var(--bad)" }}>{err}</p>}
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>

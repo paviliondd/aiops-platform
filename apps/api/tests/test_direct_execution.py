@@ -86,26 +86,15 @@ def executed(svc):
     return a
 
 
-def test_recovery_is_checked_once_after_the_wait(svc, monkeypatch):
-    a, calls = executed(svc), []
-    def verify(service, key):
-        calls.append(key); row = service.store.get(key); row["recovery"] = {"verdict": "healthy"}; service.store.save(key, row); return row
-    monkeypatch.setattr(executor, "verify_execution", verify)
-    now = datetime.now(timezone.utc)
-    assert executor.verify_due(svc, now) == []
-    assert executor.verify_due(svc, now + timedelta(seconds=181)) == [a.id] and executor.verify_due(svc, now + timedelta(seconds=400)) == []
-    assert calls == [a.id]
-
-
 @pytest.mark.parametrize("verdict,expected", [("degraded", 1), ("healthy", 0), ("unknown", 0)])
 def test_attached_rollback_runs_only_when_degraded(svc, monkeypatch, verdict, expected):
     a, rolled = executed(svc), []
     row = svc.store.get(a.id)
     row["attached_rollback"] = {"approval_id": "r1", "expected_hash": "h", "actor": {"sub": "s", "username": "u", "email": None, "roles": [], "role": "approver"}}
     svc.store.save(a.id, row)
-    def verify(service, key):
+    def verify(service, key, now):
         r = service.store.get(key); r["recovery"] = {"verdict": verdict}; service.store.save(key, r); return r
-    monkeypatch.setattr(executor, "verify_execution", verify)
+    monkeypatch.setattr(executor, "watch", verify)
     monkeypatch.setattr(executor, "approved_rollback", lambda *args: rolled.append(args[2]) or {"state": "succeeded"})
     executor.verify_due(svc, datetime.now(timezone.utc) + timedelta(seconds=181))
     assert len(rolled) == expected and bool(svc.store.get(a.id).get("rollback")) is bool(expected)

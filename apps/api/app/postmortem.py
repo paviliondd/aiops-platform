@@ -12,7 +12,12 @@ EVENTS = {
     "resolved": ("Đã xử lý xong", "Resolved"), "auto_resolved": ("Tự đóng vì workload đã khỏe", "Closed automatically, the workload is healthy"),
     "escalated": ("Báo lên cấp trên", "Escalated"), "analysis_complete": ("AI phân tích xong", "AI analysis finished"),
     "analysis_failed": ("AI phân tích lỗi", "AI analysis failed"),
+    "recovery_healthy": ("Sau thay đổi, workload khỏe", "The workload is healthy after the change"), "recovery_degraded": ("Sau thay đổi, workload chưa khỏe", "The workload is not healthy after the change"),
+    "recovery_unknown": ("Sau thay đổi, chưa kết luận được", "The result of the change could not be confirmed"),
+    "rolled_back": ("Đã tự hoàn tác thay đổi", "The change was undone automatically"), "rollback_failed": ("Tự hoàn tác không thành công", "The automatic undo did not succeed"),
 }
+OUTCOMES = {"healthy": ("khỏe", "healthy"), "degraded": ("chưa khỏe", "not healthy"), "unknown": ("chưa kết luận được", "could not be confirmed"),
+            "succeeded": ("đã hoàn tác", "undone"), "failed": ("hoàn tác lỗi", "undo failed"), "refused": ("không hoàn tác vì tình trạng đã khác", "not undone, the situation had changed")}
 STATES = {"observed": ("Còn thấy lỗi", "Still failing"), "not_observed": ("Không còn thấy lỗi", "No longer failing"), "unknown": ("Không đọc được trạng thái", "State could not be read")}
 
 
@@ -63,7 +68,9 @@ def build_postmortem(document, approvals, execution_store, language="vi"):
              t("_Điền: ai bị ảnh hưởng, trong bao lâu, mức nào._", "_Fill in: who was affected, for how long, how badly._"), "",
              t("## Nguyên nhân", "## Root cause"), ""]
     plan, findings = row.get("plan"), (row.get("diagnosis") or {}).get("findings") or []
-    if plan:
+    if plan and plan.get("rejected"):
+        lines += [t("Kết luận của AI đã bị loại vì không có bằng chứng nào khớp dữ liệu thu được.", "The AI conclusion was dropped because none of its evidence matched the collected data."), ""]
+    elif plan:
         confidence = plan.get("confidence")
         lines += [t("Kết luận của AI", "AI conclusion") + (f" ({round(confidence * 100)}%)" if isinstance(confidence, (int, float)) else "") + ":", "",
                   block(plan.get("root_cause")), "", block(plan.get("explanation")), ""]
@@ -95,9 +102,12 @@ def build_postmortem(document, approvals, execution_store, language="vi"):
             lines.append(f"- {code(action.get('type'))} {code(str(action.get('kind')) + '/' + str(action.get('name')))}: "
                          f"{t('phê duyệt', 'approval')} {approval.status}, {t('thực thi', 'execution')} {execution.get('state', t('chưa chạy', 'not run'))} ({code(approval.id)})")
         for key, label in (("recovery", t("phục hồi", "recovery")), ("rollback", t("hoàn tác", "rollback"))):
-            state = execution.get(key)
-            if isinstance(state, dict) and state.get("state"):
-                lines.append(f"  - {label}: {code(state['state'])}")
+            found = execution.get(key)
+            state = (found.get("verdict") or found.get("state")) if isinstance(found, dict) else None
+            if state:
+                why = f" ({code(found['reason'])})" if found.get("reason") else ""
+                basis = t(", chỉ dựa trên trạng thái workload vì không có số đo", ", from the workload state only because no metrics are connected") if found.get("basis") == "workload" else ""
+                lines.append(f"  - {label}: {t(*OUTCOMES.get(state, (state, state)))}{basis}{why}")
     if not linked:
         lines.append(t("Không có thay đổi nào gắn với sự cố này. Thay đổi làm bên ngoài AIOps sẽ không xuất hiện ở đây.",
                        "No change is linked to this incident. Changes made outside AIOps do not appear here."))

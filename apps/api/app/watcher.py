@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import digest, foresight, inventory, learning, logsources, oncall, resources, slo
+from . import correlate, digest, foresight, inventory, learning, logsources, oncall, resources, slo
 from .analyzer import analyze_incidents
 from .clusters import CLUSTER_WIDE, EXTERNAL, ClusterError, KubeReader, namespace_directory, namespaces_of
 from .config import settings
@@ -199,6 +199,8 @@ def main():
     audit, status, logs = get_audit_service(), get_status_store(), get_log_store()
     service = IncidentService(get_incident_store(), audit, get_notifier())
     documents, telemetry, sources = get_documents(), get_telemetry(), logsources.load_sources(settings.log_sources)
+    service.callers = correlate.callers(documents)
+    if service.notifier.suppressor is not None: service.notifier.suppressor.origin_of = correlate.origin_finder(service.store, documents)
     # Each job owns its failure log: they run in different threads.
     failures, scanner = FailureLog(audit), LogScanner(logs)
     inventory_failures, source_failures, rates = FailureLog(audit), FailureLog(audit), resources.Rates()

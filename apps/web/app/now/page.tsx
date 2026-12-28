@@ -4,13 +4,15 @@ import { getJson } from "../../lib/auth";
 import { pick, t, when, type Localized } from "../../lib/i18n";
 import { atLeast, type Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import { Ago, place, Empty, ErrorNote, Severity, State, Status, usePolling, type Cluster } from "../shared";
+import { Ago, place, Empty, ErrorNote, Severity, State, usePolling, type Cluster } from "../shared";
+import { Track } from "../Track";
+import type { Linked, Stage } from "../../lib/story";
 
 type Row = { id: string; namespace: string; pod: string; workload: { kind: string; name: string }; signals: string[]; severity: string; status: string;
-  assignee: string | null; first_seen: string; analysis_status: string; title: Localized | null };
+  assignee: string | null; first_seen: string; opened_at?: string | null; analysis_status: string; title: Localized | null; stage: Stage; affected: Linked[] };
 type Pattern = { id: string; namespace: string; workload: string; severity: string; sample: string; total: number; last_seen: string; series?: { at: string; count: number }[] };
 type Overview = {
-  clusters: Cluster[]; incidents: { active: number; critical: number; unacknowledged: number; items: Row[] };
+  clusters: Cluster[]; incidents: { active: number; critical: number; unacknowledged: number; problems: number; stages: { analyze: number; resolve: number; validate: number; done: number }; items: Row[] };
   approvals_pending: number | null; error_logs: { patterns_24h: number; items: Pattern[] };
   services: Record<string, number>; oncall: string[]; slos_at_risk: { id: string; name: string; state: string; budget_used: number | null }[]; warnings: { high: number; medium: number };
   workers: Record<string, "up" | "down" | "unknown">; llm_configured: boolean; llm_available: boolean;
@@ -30,6 +32,26 @@ function Setup({ data, me }: { data: Overview; me: Me }) {
   return <section className="ui-notes" aria-label={t("System notices")}>{notes.map(n => <p key={n.key}><span aria-hidden="true">● </span>{n.text}{n.href && <> <a href={n.href}>{n.link}</a></>}</p>)}</section>;
 }
 
+const COLUMNS = ["detect", "analyze", "resolve", "validate"] as const;
+
+/** Every open problem on the same four-stage line, so one look tells what is stuck and where. */
+function Rail({ incidents }: { incidents: Overview["incidents"] }) {
+  const folded = incidents.active - incidents.problems, { stages } = incidents;
+  const count = { detect: incidents.active, analyze: stages.analyze, resolve: stages.resolve, validate: stages.validate };
+  return <section className="rail" aria-label={t("Problems by stage")}>
+    <div className="rail-head"><p>{folded > 0 ? t("{n} incidents grouped into {m} problems", { n: incidents.active, m: incidents.problems }) : t("{n} fixed in the last 24 hours", { n: stages.done })}</p>
+      <ol>{COLUMNS.map(name => <li key={name}><span>{t(`stage:${name}`)}</span> <b>{count[name]}</b></li>)}</ol></div>
+    {incidents.items.map(row => <a key={row.id} className="rail-row" href={`/incidents?incident=${row.id}`}>
+      <span className="rail-what"><strong>{row.workload.name}</strong> <Severity value={row.severity} />
+        <span>{pick(row.title) || row.signals.join(", ")}</span>
+        <small>{place(row.namespace)}, <Ago at={row.opened_at ?? row.first_seen} />. {row.assignee ? t("{name} is on it", { name: row.assignee }) : t("Nobody has taken it yet")}{row.affected.length > 0 && <>. {t("Also affected: {names}", { names: row.affected.map(a => a.name).join(", ") })}</>}</small></span>
+      <Track stage={row.stage} />
+    </a>)}
+    {!incidents.items.length && <div className="rail-clear"><strong>{t("Nothing needs attention.")}</strong><p>{t("New incidents appear here within a few seconds of detection.")}</p></div>}
+    {incidents.problems > incidents.items.length && <a className="rail-more" href="/incidents">{t("View all {n} incidents", { n: incidents.active })}</a>}
+  </section>;
+}
+
 function View({ me }: { me: Me }) {
   const [data, setData] = useState<Overview | null>(null), [error, setError] = useState(""), [at, setAt] = useState("");
   usePolling(() => {
@@ -37,39 +59,26 @@ function View({ me }: { me: Me }) {
   }, 30, "overview");
   if (!data) return error ? <ErrorNote text={error} /> : <p role="status">{t("Loading…")}</p>;
   const { incidents, error_logs: logs } = data;
-  const headline = incidents.critical ? t("{n} critical incidents need you", { n: incidents.critical })
-    : incidents.active ? t("{n} incidents are open", { n: incidents.active }) : t("No open incidents");
+  const headline = incidents.critical ? t("{n} critical problems need you", { n: incidents.critical })
+    : incidents.problems ? t("{n} problems are open", { n: incidents.problems }) : t("Everything is running normally");
+  const health = STATES.filter(s => data.services[s]);
   return <>
     <header className="ops-heading"><div><h1>{headline}</h1><p>{t("Updated {time}. Refreshes every 30 seconds.", { time: when(at) })}</p></div></header>
     <ErrorNote text={error && `${t("Showing the last data received.")} ${error}`} />
     <Setup data={data} me={me} />
-    <div className="now-metrics">
-      <a className="now-metric" href="/incidents"><span>{t("Open incidents")}</span><strong>{incidents.active}</strong><small>{t("{n} critical", { n: incidents.critical })}</small></a>
-      <a className="now-metric" href="/incidents"><span>{t("Waiting for someone")}</span><strong>{incidents.unacknowledged}</strong><small>{t("Not acknowledged yet")}</small></a>
-      {data.approvals_pending !== null && <a className="now-metric" href="/approvals"><span>{t("Waiting for approval")}</span><strong>{data.approvals_pending}</strong><small>{t("Requests expire after 10 minutes")}</small></a>}
-      <a className="now-metric" href="/logs"><span>{t("Error log patterns")}</span><strong>{logs.patterns_24h}</strong><small>{t("In the last 24 hours")}</small></a>
-    </div>
-    <section className="ops-panel ui-glance" aria-label={t("At a glance")}>
-      <a href="/services"><span>{t("Services")}</span>{STATES.filter(s => data.services[s]).map(s => <span key={s}><State value={s} /> <b>{data.services[s]}</b></span>)}{!Object.values(data.services).some(Boolean) && <small>{t("No services yet.")}</small>}</a>
-      <a href="/oncall"><span>{t("On call now")}</span><b>{data.oncall.join(", ") || t("nobody")}</b></a>
-      <a href="/slo"><span>{t("SLOs at risk")}</span><b>{data.slos_at_risk.map(s => s.name).join(", ") || t("none")}</b></a>
-      <a href="/warnings"><span>{t("Early warnings")}</span><b>{data.warnings.high + data.warnings.medium}</b>{data.warnings.high > 0 && <small>{t("{n} urgent", { n: data.warnings.high })}</small>}</a>
-    </section>
+    <Rail incidents={incidents} />
     <div className="now-columns">
-      <section className="ops-panel"><h2>{t("Handle first")}</h2>
-        {incidents.items.map(row => <a className="ui-row" key={row.id} href={`/incidents?incident=${row.id}`}>
-          <div className="ui-row-top"><Severity value={row.severity} /><Status value={row.status} /><small><Ago at={row.first_seen} /></small></div>
-          <strong>{row.workload.name}</strong>
-          <p>{pick(row.title) || row.signals.join(", ")}</p>
-          <small>{place(row.namespace)}{row.assignee ? ` · ${t("Assigned to {name}", { name: row.assignee })}` : ""}{row.analysis_status === "complete" ? ` · ${t("AI analysis ready")}` : ""}</small>
-        </a>)}
-        {!incidents.items.length && <Empty title={t("Nothing needs attention.")}>{t("New incidents appear here within a few seconds of detection.")}</Empty>}
-        {incidents.active > incidents.items.length && <a href="/incidents">{t("View all {n} incidents", { n: incidents.active })}</a>}
-      </section>
-      <section className="ops-panel"><h2>{t("Most frequent error logs")}</h2>
+      <section><h2>{t("Around it")}</h2><dl className="around">
+        <div><dt><a href="/services">{t("Services")}</a></dt><dd>{health.map(s => <span key={s}><State value={s} /> {data.services[s]}</span>)}{!health.length && t("No services yet.")}</dd></div>
+        {data.approvals_pending !== null && <div><dt><a href="/approvals">{t("Waiting for approval")}</a></dt><dd>{data.approvals_pending || t("none")}</dd></div>}
+        <div><dt><a href="/oncall">{t("On call now")}</a></dt><dd>{data.oncall.join(", ") || t("nobody")}</dd></div>
+        <div><dt><a href="/warnings">{t("Early warnings")}</a></dt><dd>{data.warnings.high + data.warnings.medium || t("none")}{data.warnings.high > 0 && <span className="ui-warn">{t("{n} urgent", { n: data.warnings.high })}</span>}</dd></div>
+        <div><dt><a href="/slo">{t("SLOs at risk")}</a></dt><dd>{data.slos_at_risk.map(s => s.name).join(", ") || t("none")}</dd></div>
+      </dl></section>
+      <section><h2>{t("Most frequent error logs")}</h2>
         {logs.items.map(p => <a className="ui-row" key={p.id} href={`/logs?pattern=${p.id}`}>
-          <div className="ui-row-top"><Severity value={p.severity} /><small>{t("{n} times", { n: p.total })} · <Ago at={p.last_seen} /></small></div>
-          <strong>{p.workload}</strong><code>{p.sample}</code>
+          <div className="ui-row-top"><strong>{p.workload.split("/")[1] ?? p.workload}</strong><small>{t("{n} times", { n: p.total })}, <Ago at={p.last_seen} /></small></div>
+          <code>{p.sample}</code>
         </a>)}
         {!logs.items.length && <Empty title={t("No error logs in the last 24 hours.")} />}
       </section>

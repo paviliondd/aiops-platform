@@ -58,12 +58,12 @@ function LlmView({ me }: { me: Me }) {
     <>
       <section style={card}>
         <h2 style={h2}>{t("Gateway status")}</h2>
-        {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
+        {err && <p style={{ color: "var(--bad)" }}>{err}</p>}
         {st && (
           <>
             <p>
               <span style={badge(st.configured ? "green" : "yellow")}>{st.configured ? t("CONFIGURED") : t("NOT CONFIGURED")}</span>{" "}
-              {st.config_error && <span style={{ color: "#ff8a8a" }}>{st.config_error}</span>}
+              {st.config_error && <span style={{ color: "var(--bad)" }}>{st.config_error}</span>}
             </p>
             {!st.configured && (
               <p style={muted}>
@@ -98,7 +98,7 @@ function LlmView({ me }: { me: Me }) {
           <button style={{ ...btnPrimary, marginTop: 10 }} onClick={run} disabled={busy || !prompt.trim()}>
             {busy ? t("Sending…") : t("Send")}
           </button>
-          {callErr && <p style={{ color: "#ff8a8a" }}>{callErr}</p>}
+          {callErr && <p style={{ color: "var(--bad)" }}>{callErr}</p>}
           {res && (
             <div style={{ marginTop: 10 }}>
               <pre style={{ ...mono, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{res.text}</pre>

@@ -10,7 +10,7 @@ export type Plan = {
   root_cause: string; explanation: string; confidence: number; category?: string; actions?: unknown[];
   evidence?: { source: string; quote: string; verified?: boolean }[];
   remediation?: { title: string; detail: string; risk: string; verify?: string; rollback?: string }[];
-  prevention?: string[]; missing_data?: string[];
+  prevention?: string[]; missing_data?: string[]; rejected?: boolean;
 };
 
 function label(value: Localized | string): string { return typeof value === "string" ? value : pick(value); }
@@ -44,6 +44,9 @@ export function Checks({ diagnosis }: { diagnosis: Diagnosis | null | undefined 
 export function AiPlan({ plan, evidence }: { plan: Plan; evidence?: unknown }) {
   // Plans saved by older versions may lack fields, so read the headline through the tolerant parser.
   const summary = rcaSummary(plan), quotes = plan.evidence ?? [], missing = [...evidenceGaps(evidence), ...(plan.missing_data ?? [])];
+  if (plan.rejected) return <section className="rejected"><h3>{t("AI conclusion dropped")}</h3>
+    <p>{t("None of the evidence it named exists in the collected data, so it is not used and cannot lead to a change.")}</p>
+    <details><summary>{t("Show what it said")}</summary><p className="ops-copy incident-rca-text">{summary?.cause}</p></details></section>;
   return <section>
     <h3>{t("AI conclusion")}</h3>
     {summary?.cause && <p className="incident-rca-cause">{summary.cause}</p>}

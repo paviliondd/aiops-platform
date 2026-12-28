@@ -27,7 +27,9 @@ image() { # rebuilt only when the requirements change
 }
 tests() { ls -S apps/api/tests/test_*.py packages/*/tests/test_*.py workers/*/tests/test_*.py; }
 pytest_part() { # PART OF MARK DOCKER_ARGS...
-  local part=$1 of=$2 mark=$3 files; shift 3; files=$(tests | awk -v p="$part" -v n="$of" 'NR%n==p')
+  local part=$1 of=$2 mark=$3 files; shift 3
+  # Database tests are split one by one, because a few files hold most of them; the others by file.
+  if [ "$mark" = postgres ]; then files=$(tests | xargs grep -lE 'backend|postgres|_store|pg_only|svc|TEST_DATABASE_URL'); else files=$(tests | awk -v p="$part" -v n="$of" 'NR%n==p'); fi
   local pick=(-k "$mark"); [ ${#extra[@]} -gt 0 ] && pick+=("${extra[@]}")
   # shellcheck disable=SC2086
   docker run --rm -v "$ROOT:/src:ro" -e PYTHONDONTWRITEBYTECODE=1 "$@" "$IMAGE" sh -c "$copy"' && python -m pytest -q --tb=short -p no:cacheprovider "$@"; c=$?; [ $c = 5 ] && c=0; exit $c' sh "${pick[@]}" $files
@@ -49,8 +51,8 @@ run_pg() {
   docker network create "$net" >/dev/null || return 1
   docker run -d --rm --name "$net" --network "$net" --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD=t pgvector/pgvector:pg16 -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 >/dev/null
   for i in $(seq 60); do docker exec "$net" psql -U postgres -h 127.0.0.1 -c 'select 1' >/dev/null 2>&1 && break; sleep .5; done
-  for i in 0 1 2 3 4 5; do docker exec "$net" psql -U postgres -qc "create database t$i" && docker exec "$net" psql -U postgres -d "t$i" -qc 'create extension vector'; done
-  parts pg 6 postgres --network "$net" -e "TEST_DATABASE_URL=postgresql://postgres:t@$net:5432/tPART"; code=$?
+  for i in {0..9}; do docker exec "$net" psql -U postgres -qc "create database t$i" && docker exec "$net" psql -U postgres -d "t$i" -qc 'create extension vector'; done
+  parts pg 10 postgres --network "$net" -e TEST_SHARE=PART/10 -e "TEST_DATABASE_URL=postgresql://postgres:t@$net:5432/tPART"; code=$?
   docker rm -f "$net" >/dev/null; docker network rm "$net" >/dev/null; return $code
 }
 run_web() {

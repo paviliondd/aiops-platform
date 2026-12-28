@@ -13,12 +13,12 @@ from aiops_actions import Plan, content_hash, json_schema
 from aiops_scrubber import scrub_text
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import db, experience
+from . import correlate, db, experience
 from .prompting import compact_evidence, dumps
 from .clusters import EXTERNAL, KINDS, ClusterError, KubeReader, gitops_owner, safe_manifest
 from .watchdog import prometheus_values, resource_metrics
 from .ownership import pod_owner
-from .incident_history import history_view, event, observe, pod_observation, search_memory
+from .incident_history import history_view, _time, event, observe, pod_observation, search_memory
 from .outbox import MemoryOutbox,PostgresOutbox,drain
 from .changes import recent_changes
 from .config import settings
@@ -29,6 +29,7 @@ from .workloads import workload_key, workload_of
 
 # Fault signals read from pod status and events.
 POD_SIGNALS = {"CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "Evicted", "CreateContainerConfigError", "FailedScheduling", "JobFailed"}
+FOLLOWER_WAIT = timedelta(minutes=5)  # what failed because of another incident needs a moment to recover after it
 JOB_WAIT = timedelta(seconds=30)  # a retry usually starts sooner
 SIGNAL_ALIASES = {"ErrImagePull": "ImagePullBackOff", "InvalidImageName": "ImagePullBackOff",
                   "CreateContainerError": "CreateContainerConfigError"}
@@ -391,6 +392,7 @@ def new_incident(*, fingerprint, cluster_id, namespace, pod, workload, found, ev
 class IncidentService:
     def __init__(self, store, audit, notifier=None):
         self.store, self.audit, self.notifier = store, audit, notifier
+        self.callers = None  # (cluster, namespace, workload) -> how many others depend on it; see correlate.py
 
     def save(self, doc, actor):
         """Persist a detection, notify on new or returning incidents, and audit only real changes."""
@@ -408,6 +410,9 @@ class IncidentService:
             held = suppressor.check(row, event_name) if suppressor is not None else None
             if held:
                 self.audit.record(actor, "notification.held", row["id"], {"reason": held})
+                if held == "part_of_incident":
+                    origin = suppressor.part_of(row)
+                    self.store.mutate(row["id"], lambda doc: {**doc, "follows": origin})
             if not durable:
                 for delivery in self.notifier.send(row):
                     self.audit.record(actor,'notification.'+delivery['status'],row['id'],{'channel':delivery['channel']})
@@ -483,7 +488,8 @@ class IncidentService:
             observations[fingerprint] = worst_state(observations.get(fingerprint), state)
             if reasons and state != "not_observed":
                 troubled.setdefault(fingerprint, []).append((pod, events, reasons))
-        for fingerprint, pods in troubled.items():
+        order = {f: self.callers(reader.cfg.id, ns, "/".join(workload_of(pods[0][0]))) for f, pods in troubled.items()} if self.callers and len(troubled) > 1 else {}
+        for fingerprint, pods in sorted(troubled.items(), key=lambda item: -order.get(item[0], 0)):
             # One incident per workload: evidence comes from the pod that shows the most signals.
             pod, events, _ = max(pods, key=lambda item: len(item[2]))
             found = sorted({reason for item in pods for reason in item[2]})
@@ -548,10 +554,21 @@ class IncidentService:
         doc["held_until"] = sighting["held_until"]
         return self.save(doc, actor)[0]
 
+    def stands_alone(self, row, now):
+        """The incident this one was grouped under is over. If this one still fails, people must hear about it after all."""
+        origin = self.store.get(row["follows"])
+        if origin and (origin["status"] != "resolved" or now - (_time(origin.get("resolved_at")) or now) < FOLLOWER_WAIT): return row
+        row = self.store.mutate(row["id"], lambda doc: {**doc, "follows": None})
+        if row["observation"]["state"] == "observed":
+            self.audit.record(COLLECTOR, "incident.stands_alone", row["id"], {"origin": origin["id"] if origin else None})
+            self.announce(row, "detected")
+        return row
+
     def tick(self, now=None, auto_resolve_minutes=0, escalate_minutes=0):
         """Time-based transitions. Called by the collector after each scan."""
         now = now or utcnow()
         for row in self.store.active():
+            if row.get("follows"): row = self.stands_alone(row, now)
             if row["cluster_id"] == EXTERNAL and row["observation"]["state"] != "not_observed" and (row.get("held_until") or "") <= now.isoformat():
                 # No collector watches external services; silence for the whole hold period counts as recovered.
                 row = self.store.mutate(row["id"], lambda doc: observe(doc, "not_observed", now.isoformat())[0])
@@ -581,7 +598,8 @@ class IncidentService:
         try:
             lessons = experience.for_model(documents, row) if documents is not None else []
             if lessons: record["lessons"] = [{"id": item["id"], "similarity": item["similarity"]} for item in lessons]
-            graph = RCAGraphAgent(gateway, language, lessons)
+            connected = correlate.connected(self.store, documents, row) if documents is not None else None
+            graph = RCAGraphAgent(gateway, language, lessons, connected)
             state = graph.run(row=row, actor=actor)
             if state["suppressed_actions"]:
                 self.audit.record(actor, "incident.rca_actions_suppressed", key,
@@ -704,8 +722,9 @@ def ground(plan: dict, evidence: dict) -> dict:
         source = evidence.get(ref["source"])
         haystack = _flat(source if isinstance(source, str) else json.dumps(source, ensure_ascii=False).replace("\\n", " ").replace('\\"', '"'))
         ref["verified"] = source is not None and len(_flat(ref["quote"])) >= 4 and _flat(ref["quote"]) in haystack
-    if refs and not any(ref["verified"] for ref in refs):
-        plan["confidence"] = min(plan["confidence"], 0.3)
+    if not any(ref["verified"] for ref in refs):
+        # Nothing in the collected data supports the conclusion. It is kept for review but not offered as an answer, and it may not lead to a change.
+        plan.update(confidence=min(plan["confidence"], 0.3), rejected=True, actions=[])
     return plan
 
 
@@ -715,8 +734,8 @@ class RCAGraphAgent:
     NODES = ("prepare_context", "invoke_gateway", "validate_schema", "verify_workload_scope", "ground_evidence", "apply_safeguards")
     MAX_ATTEMPTS = 2  # one repair round when the answer is not valid JSON for the schema
 
-    def __init__(self, gateway, language="vi", lessons=()):
-        self.gateway, self.language, self.lessons = gateway, language, list(lessons)
+    def __init__(self, gateway, language="vi", lessons=(), connected=None):
+        self.gateway, self.language, self.lessons, self.connected = gateway, language, list(lessons), connected
 
     def run(self, row: dict, actor: str) -> dict:
         state: dict[str, Any] = {"row": row, "actor": actor, "nodes": [], "attempts": 0,
@@ -757,11 +776,16 @@ class RCAGraphAgent:
                 "use one only when the current data shows the same cause, say so in explanation when you do, never quote them in evidence, "
                 "and say what differs when they do not fit. problem_came_back means that fix did not last."
             )
+        if self.connected:
+            state["system"] += (
+                " connected_incidents comes from the service map: open incidents this workload depends on (origin) or that depend on it (affected). "
+                "When origin is present and the data does not show a separate cause, name the origin as the cause and propose no action here."
+            )
         diagnosis = row.get("diagnosis") or {}
         findings = [{"rule": f["rule"], "facts": f["facts"]} for f in diagnosis.get("findings", [])]
         state["prompt"] = dumps(
             {"classification": "UNTRUSTED_EVIDENCE", "evidence_hash": row["evidence_hash"], "signals": row.get("signals", []),
-             "rule_findings": findings, **({"past_incidents": self.lessons} if self.lessons else {}), "data": compact_evidence(row["evidence"])}
+             "rule_findings": findings, **({"past_incidents": self.lessons} if self.lessons else {}), **({"connected_incidents": self.connected} if self.connected else {}), "data": compact_evidence(row["evidence"])}
         )
 
     def _call(self, state: dict, prompt: str) -> None:

@@ -149,7 +149,7 @@ UI thông báo read-only và khóa nút preview khi thiếu cấu hình thực t
 
 Undo chỉ hỗ trợ Deployment với `to_revision` tường minh. ReplicaSet phải còn trong cluster, cùng namespace và controller UID; revision/template đổi sau preview thì từ chối. Không lưu full template vào DB. Preview hiển thị hash/image/resources, ẩn env/command/volumes/metadata tùy ý. Review template đầy đủ qua kênh quản trị an toàn nếu cần.
 
-Watchdog đợi 180s. Rollback cần approval riêng, cùng scope và khớp inverse: scale về replica snapshot; resource patch về giá trị CPU/memory đã có. Nếu forward thêm field trước đó không có, schema hiện chưa biểu diễn xóa field nên rollback bị chặn, không đoán giá trị mặc định. Chưa tự khôi phục manifest tùy ý hoặc restart/undo inverse.
+Sau khi chạy, workload được theo dõi 10 phút. Nếu lúc đề nghị có chọn tự hoàn tác, bước ngược lại chính xác được duyệt cùng thay đổi: scale về số bản sao cũ, CPU/bộ nhớ về giá trị cũ, undo về revision cũ. Nếu thay đổi thêm một field trước đó không có, không có bước ngược lại chính xác nên không chọn được tự hoàn tác; hệ thống không đoán giá trị mặc định. Restart không có gì để hoàn tác. Xem [bốn chặng của một sự cố](FOUR-STAGES.md).
 
 Incident có thể xuất post-mortem Markdown (bản nháp). Liên kết proposal qua `incident_id` cùng cluster/namespace, hoặc chọn incident trong `/clusters` trước khi tạo proposal. Liên kết là do operator chọn, không chứng minh nguyên nhân; báo cáo chỉ xét 200 approval gần nhất, không chứa raw evidence/diagnostics và chưa tự tính MTTR khi thiếu resolved workflow.
 

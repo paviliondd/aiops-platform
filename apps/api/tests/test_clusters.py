@@ -127,7 +127,7 @@ def test_rca_suppresses_actions_for_oom_without_memory_telemetry(incident_store,
               "replicas": 3 if expected_actions else 0}
     gateway = SimpleNamespace(complete=lambda **_: {
         "model": "configured-model",
-        "text": json.dumps({"root_cause": signal, "explanation": "Fixture", "confidence": 0.8, "actions": [action]}),
+        "text": json.dumps({"root_cause": signal, "explanation": "Fixture", "confidence": 0.8, "actions": [action], "evidence": [{"source": "logs", "quote": "OOMKilled"}]}),
     })
 
     plan = service.analyze("rca-action-admission", gateway, "operator")["plan"]

@@ -32,6 +32,8 @@ from .llm import LLMGateway
 from .logscan import pattern_view
 from .routes_clusters import checked, get_incident_store, get_registry, reader_for
 from .routes_iac_cloud import _inspect_candidate
+from .routes_execution import get_execution_service
+from .routes_story import board, changes_of
 from .services import ORDER, heatmap
 
 router = APIRouter(tags=["ops"])
@@ -254,18 +256,26 @@ def cluster_posture(cluster_id: str, namespace: str, user: User = Depends(requir
     return checked(lambda: (reader.namespace(namespace), posture.scan(reader, namespace))[1])
 
 
+def resolved_since(incidents, scopes, since) -> int:
+    page = incidents.search(scopes, IncidentQuery(status="resolved", limit=100))["items"]
+    return sum((r["resolved_at"] or "") >= since.isoformat() for r in page)
+
+
 @router.get("/api/overview")
 def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_registry), incidents=Depends(get_incident_store),
              approvals: ApprovalService = Depends(get_approval_service), logs=Depends(get_log_store), status_store=Depends(get_status_store),
-             gateway: LLMGateway = Depends(get_llm_gateway), documents=Depends(get_documents)) -> dict:
+             gateway: LLMGateway = Depends(get_llm_gateway), documents=Depends(get_documents), service=Depends(get_execution_service)) -> dict:
     """One call for the home page: what needs attention now."""
     scopes = visible_scopes(registry, user)
     active = incidents.search(scopes, IncidentQuery(status="active", limit=100))
-    rows = sorted(active["items"], key=lambda r: (r["severity"] != "critical", r["status"] != "open", r["first_seen"]))
+    stored = snapshots(documents, scopes)
+    problems = board(active["items"], stored, changes_of(active["items"], service))
+    followers = {key for key, link in problems["related"].items() if link["origin"]}
+    rows = sorted((r for r in active["items"] if r["id"] not in followers), key=lambda r: (r["severity"] != "critical", r["status"] != "open", r["first_seen"]))
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     patterns, pattern_total = logs.search(scopes, since=since, limit=5)
     beats, now = status_store.all(), datetime.now(timezone.utc)
-    states = [s["state"] for s in heatmap(snapshots(documents, scopes), active["items"], logs, documents, scopes, now)]
+    states = [s["state"] for s in heatmap(stored, active["items"], logs, documents, scopes, now)]
     at_risk = [{"id": key, "name": d["spec"]["name"], "state": d["status"]["state"], "budget_used": d["status"]["budget_used"]} for key, d in documents.list("slo")
                if d["spec"]["namespace"] in scopes.get(d["spec"]["cluster_id"], ()) and (d.get("status") or {}).get("state") in ("burning", "exhausted")]
     levels = [i["level"] for key, d in documents.list(foresight.KIND) if key in scopes
@@ -276,9 +286,11 @@ def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_
         "slos_at_risk": at_risk[:10], "warnings": {"high": levels.count("high"), "medium": levels.count("medium")},
         "clusters": [c.public() for c in registry.clusters.values() if c.visible_to(user)],
         "incidents": {"active": active["total"], "critical": sum(r["severity"] == "critical" for r in rows), "unacknowledged": sum(r["status"] == "open" for r in rows),
+                      "problems": problems["problems"], "stages": {**problems["counts"], "done": resolved_since(incidents, scopes, since)},
                       "items": [{k: r[k] for k in ("id", "cluster_id", "namespace", "pod", "workload", "signals", "severity", "status", "assignee",
                                                    "first_seen", "last_seen", "occurrences", "analysis_status")}
-                                | {"title": ((r.get("diagnosis") or {}).get("findings") or [{}])[0].get("title"), "observation": r["observation"]["state"]}
+                                | {"title": ((r.get("diagnosis") or {}).get("findings") or [{}])[0].get("title"), "observation": r["observation"]["state"],
+                                   "stage": problems["stages"][r["id"]], "opened_at": r.get("opened_at"), "affected": (problems["related"].get(r["id"]) or {"affected": []})["affected"]}
                                 for r in rows[:8]]},
         "approvals_pending": sum(1 for r in approvals.list(limit=200) if r.status == "pending") if user.role in ("approver", "admin") else None,
         "error_logs": {"patterns_24h": pattern_total, "items": [pattern_view(p) | {"analysis": None} for p in patterns]},

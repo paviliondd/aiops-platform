@@ -92,10 +92,10 @@ sequenceDiagram
   - Chặn đề xuất hành động sang workload khác hoặc namespace khác; tự động lược bỏ action đối với sự cố `OOMKilled` nếu thiếu chuỗi số liệu bộ nhớ để tránh vá mù.
 - **Hỏi đáp điều tra sự cố chỉ đọc (`POST /api/incidents/{incident_id}/ask`):**
   - Cho phép `viewer` và `operator` đặt câu hỏi tự nhiên về sự cố; bắt buộc AI chỉ trích dẫn các khóa bằng chứng thực sự có mặt (`pod`, `events`, `logs`, `metrics`, `owner`, `gitops`).
-- **Xem trước tác động, Thực thi Hot-fix & Watchdog 180s (`apps/api/app/execution.py`):**
+- **Xem trước tác động, Thực thi Hot-fix & Theo dõi 10 phút (`apps/api/app/execution.py`):**
   - Chạy `kubectl diff` và `--dry-run=server`, khóa cứng `UID`, `resourceVersion` và `spec` hash vào bản ghi Approval.
   - Chặn hot-fix trực tiếp nếu phát hiện workload được quản lý bởi ArgoCD/Flux (`gitops_requires_pr`).
-  - Sau khi thực thi forward thành công, Watchdog theo dõi sức khỏe rollout và tỷ lệ lỗi/độ trễ từ Prometheus trong 180 giây; nếu suy giảm sẽ tự động kích hoạt approval hoàn tác (`inverse`).
+  - Sau khi thực thi forward thành công, Watchdog theo dõi sức khỏe rollout và tỷ lệ lỗi/độ trễ từ Prometheus trong 10 phút; nếu suy giảm sẽ tự hoàn tác theo đúng bước đã được duyệt cùng thay đổi.
 
 ### 3.3. Giai Đoạn 3 — GitOps PR/MR, Runbook Memory, Post-Mortem & ChatOps
 - **GitOps PR/MR (`apps/api/app/gitops.py`, `routes_gitops.py`):**

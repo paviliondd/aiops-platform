@@ -4,8 +4,10 @@ import { getJson, postJson } from "../../lib/auth";
 import { duration, getLang, t, when } from "../../lib/i18n";
 import { incidentHref } from "../../lib/scope-link";
 import { atLeast, type Me } from "../../lib/useMe";
-import { Ago, place, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
+import { place, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
 import { AiPlan, AskAi, Checks, RuleDiagnosis, type Diagnosis, type Plan } from "./Analysis";
+import { lookText, type Look, type Story } from "../../lib/story";
+import { StoryTrack } from "../Track";
 import IncidentChange from "./IncidentChange";
 import { SeenBefore, UsageAround } from "./Seen";
 
@@ -40,6 +42,11 @@ function EvidenceView({ evidence }: { evidence: unknown }) {
   </>;
 }
 
+function LookFacts({ looks }: { looks: Look[] }) {
+  return <section><h3>{t("What was checked")}</h3><dl className="look-facts">{looks.map(l => <div key={l.look} className={`look-${l.result}`}>
+    <dt>{t(`look-name:${l.look}`)}</dt><dd>{l.fact === "line_explains" ? <code>{lookText(l)}</code> : lookText(l)}</dd></div>)}</dl></section>;
+}
+
 function Suspects({ id }: { id: string }) {
   const { data } = useLoad<{ items: Change[] }>(`/api/incidents/${id}/suspects`, 120);
   if (!data?.items.length) return null;
@@ -47,15 +54,17 @@ function Suspects({ id }: { id: string }) {
     lead={c.minutes_before === undefined ? undefined : c.minutes_before > 0 ? t("{n} min before", { n: c.minutes_before }) : t("at the same time")} />)}</ul></div>;
 }
 
-export default function Detail({ id, me, onChanged, onBack }: { id: string; me: Me; onChanged: () => void; onBack: () => void }) {
+export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: string; me: Me; onChanged: () => void; onBack: () => void; onOpen: (id: string) => void }) {
   const [row, setRow] = useState<Incident | null>(null), [tab, setTab] = useState(TABS[0]), [error, setError] = useState(""), [busy, setBusy] = useState("");
   const [text, setText] = useState(""), [resolving, setResolving] = useState(false), [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const operator = atLeast(me.role, "operator");
   usePolling(() => { getJson<Incident>(`/api/incidents/${encodeURIComponent(id)}`).then(setRow).catch((e: Error) => setError(e.message)); }, 15, id);
 
+  const { data: story, reload: reloadStory } = useLoad<Story>(`/api/incidents/${encodeURIComponent(id)}/story`, 20);
+
   async function run(name: string, task: () => Promise<void>) {
     setBusy(name); setError("");
-    try { await task(); onChanged(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try { await task(); onChanged(); void reloadStory(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     setBusy("");
   }
   const change = (action: string, extra: object = {}) => run(action, async () => {
@@ -81,15 +90,13 @@ export default function Detail({ id, me, onChanged, onBack }: { id: string; me: 
   const analyzing = row.analysis_status === "running" || busy === "analyze", resolved = row.status === "resolved";
   return <section className="ops-panel ui-detail" aria-labelledby="incident-title">
     <button className="ui-back" onClick={onBack}>← {t("Back to the list")}</button>
-    <div className="ui-row-top"><Severity value={row.severity} /><Status value={row.status} />{row.escalated_at && !resolved && <span className="ops-critical">{t("Escalated")}</span>}</div>
-    <h2 id="incident-title">{row.workload.name}</h2>
-    <p className="ops-subtle">{row.workload.kind} · {row.cluster_id} / {place(row.namespace)} · {row.signals.join(", ")}</p>
-    <dl className="ui-kv">
-      <div><dt>{t("Started")}</dt><dd><Ago at={row.first_seen} /></dd></div>
-      <div><dt>{t("Now")}</dt><dd>{t(`observation:${row.observation.state}`)}</dd></div>
-      <div><dt>{t("Assigned to")}</dt><dd>{row.assignee ?? t("nobody")}</dd></div>
-      <div><dt>{resolved ? t("Resolved after") : t("Acknowledged after")}</dt><dd>{duration(resolved ? row.durations.time_to_resolve_seconds : row.durations.time_to_acknowledge_seconds)}</dd></div>
-    </dl>
+    <header className="detail-head">
+      <h2 id="incident-title">{row.workload.name}</h2>
+      <Severity value={row.severity} /><Status value={row.status} />{row.escalated_at && !resolved && <span className="ops-critical">{t("Escalated")}</span>}
+      <p>{t("{kind} in {place}, cluster {cluster}.", { kind: row.workload.kind, place: place(row.namespace), cluster: row.cluster_id })} {t(`observation:${row.observation.state}`)}.{" "}
+        {resolved ? t("Fixed after {time}.", { time: duration(row.durations.time_to_resolve_seconds) }) : row.assignee ? t("{name} is on it", { name: row.assignee }) + "." : t("Nobody has taken it yet") + "."}</p>
+    </header>
+    {story && <StoryTrack story={story} since={row.opened_at ?? row.first_seen} signals={row.signals} onOpen={onOpen} />}
     {operator && <div className="ui-actions">
       {row.status === "open" && <button className="ops-button" disabled={!!busy} onClick={() => change("acknowledge")}>{t("I'll take it")}</button>}
       {!resolved && row.status !== "open" && row.assignee !== me.username && <button className="ui-button" disabled={!!busy} onClick={() => change("assign", { assignee: me.username })}>{t("Assign to me")}</button>}
@@ -108,15 +115,19 @@ export default function Detail({ id, me, onChanged, onBack }: { id: string; me: 
       <button key={name} className={tab === name ? "active" : ""} aria-pressed={tab === name} onClick={() => openTab(name)}>{t(name)}</button>)}</div>
 
     {tab === "Diagnosis" && <div className="ui-sections">
+      {story?.related.origin && <section className="change"><h3>{t("Fix {name} first", { name: story.related.origin.name })}</h3>
+        <p>{t(`follows:${story.related.origin.how}`, { name: story.related.origin.name, via: story.related.origin.via ?? "" })} {t("No separate message is sent for this incident while {name} is open.", { name: story.related.origin.name })}</p>
+        <button className="ui-button" onClick={() => onOpen(story.related.origin!.id)}>{t("Open {name}", { name: story.related.origin.name })}</button></section>}
       {analyzing && <p className="ops-callout" role="status">{t("AI is reading the evidence. This usually takes under a minute.")}</p>}
       {!analyzing && row.analysis_status === "failed" && <p className="ops-callout">{t("The last AI analysis failed.")} {row.analysis_error && t(`error:${row.analysis_error}`)}</p>}
       {row.plan && <AiPlan plan={row.plan} evidence={row.evidence} />}
-      <SeenBefore key={`seen-${row.id}`} incident={row} me={me} />
+      <RuleDiagnosis diagnosis={row.diagnosis} secondary={!!row.plan && !row.plan.rejected} />
+      {operator && !resolved && !story?.related.origin && <IncidentChange key={row.id + row.analysis_status} incident={row} requested={!!story?.change} onProposed={() => { void reloadStory(); }} />}
+      <SeenBefore key={`seen-${row.id}-${!!story?.lesson_draft}`} incident={row} me={me} draft={story?.lesson_draft} />
+      {story && <LookFacts looks={story.looks} />}
       <Suspects id={row.id} />
-      <RuleDiagnosis diagnosis={row.diagnosis} secondary={!!row.plan} />
       <UsageAround key={`usage-${row.id}`} incident={row} />
       <Checks diagnosis={row.diagnosis} />
-      {operator && !resolved && <IncidentChange key={row.id + row.analysis_status} incident={row} />}
       {operator && <AskAi incidentId={row.id} />}
       <p className="ops-subtle"><a href={`/logs?${new URLSearchParams({ namespace: row.namespace, workload: `${row.workload.kind}/${row.workload.name}` })}`}>{t("Stored error logs of this workload")}</a></p>
     </div>}

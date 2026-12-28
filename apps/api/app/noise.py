@@ -15,6 +15,7 @@ DAY = timedelta(hours=24)
 
 class FatigueSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    group: bool = True                                 # incidents that follow from an open one do not send their own message
     enabled: bool = False                              # off: repeats are only counted, so people can judge them first
     max_per_day: int = Field(default=3, ge=1, le=50)   # messages about one warning in 24 hours before repeats are held
 
@@ -31,8 +32,9 @@ def silence_matches(silence, row, now) -> bool:
 
 
 class Suppressor:
-    def __init__(self, documents, now=utcnow):
-        self.documents, self.now = documents, now
+    def __init__(self, documents, now=utcnow, origin_of=None):
+        # origin_of(row) -> id of the open incident this one follows from, or None; see correlate.py
+        self.documents, self.now, self.origin_of = documents, now, origin_of
 
     def settings(self):
         return FatigueSettings.model_validate(self.documents.get("settings", "fatigue", {}))
@@ -41,10 +43,17 @@ class Suppressor:
         now = self.now()
         return any(silence_matches(s, row, now) for _, s in self.documents.list("silence"))
 
+    def part_of(self, row) -> str | None:
+        """One message per problem: people already know about the incident that caused this one."""
+        if self.origin_of is None or not self.settings().group: return None
+        try: return self.origin_of(row)
+        except Exception: return None  # grouping must never be the reason that nobody is told
+
     def check(self, row, event) -> str | None:
         """Why a message must wait, or None to send it. Read-only."""
         if event in ("report", "test"): return None
         if self.silenced(row): return "silenced"
+        if event in ("detected", "reopened", "escalated") and self.part_of(row): return "part_of_incident"
         doc = self.documents.get("noise", row["fingerprint"]) if row.get("fingerprint") else None
         if doc is None: return None
         # Nobody was told it began, so nobody needs to hear that it ended.

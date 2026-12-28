@@ -157,6 +157,7 @@ def run(store, documents, notifier, audit, now) -> int:
     for row in store.active():
         if not due_steps(row, policy, now): continue
         if notifier.suppressor is not None and notifier.suppressor.silenced(row): continue
+        if notifier.suppressor is not None and notifier.suppressor.part_of(row): continue
         schedules = schedules if schedules is not None else load_schedules(documents)
         plan = {i: recipients(step, schedules, documents, now) for i, step in enumerate(policy.steps)}
         claimed = []

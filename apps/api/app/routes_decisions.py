@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from .auth import User, require_role
 from .clusters import visible_scopes
 from .deps import get_approval_service, get_audit_service
-from .incident_history import IncidentQuery
+from .incident_history import IncidentQuery, conclusion
 from .routes_approvals import view as approval_view
 from .routes_clusters import get_incident_store, get_registry
 from .routes_execution import get_execution_service
@@ -52,7 +52,7 @@ def decisions_overview(
     rca_failed = 0
     for item in incident_page["items"]:
         full = incident_store.get(item["id"]) or item
-        plan = full.get("plan") or {}
+        plan = conclusion(full) or {}
         status = item.get("analysis_status", "not_started")
         if status == "complete":
             rca_completed += 1

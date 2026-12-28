@@ -13,6 +13,8 @@ from app.collector_status import MemoryStatusStore, PostgresStatusStore, view
 from app.incidents import IncidentService, MemoryIncidentStore
 from app.logscan import LogScanner, MemoryLogStore
 from app.policy import Decision
+from app.execution import ExecutionService, MemoryExecutionStore
+from app.routes_execution import get_execution_service
 from app.routes_clusters import get_incident_store, get_registry
 
 from .conftest import TEST_DB_URL
@@ -86,6 +88,7 @@ def test_overview_and_metrics_report_measurements(tmp_path):
     over[get_incident_store] = lambda: store; over[deps.get_approval_service] = lambda: approvals; over[deps.get_status_store] = lambda: status
     from .test_logscan import unavailable
     over[deps.get_llm_gateway] = unavailable
+    over[get_execution_service] = lambda: ExecutionService(approvals, over[get_registry](), MemoryExecutionStore(), audit)
     client = TestClient(main.app)
     body = client.get("/api/overview", headers=bearer(make_token(["viewer"]))).json()
     assert body["incidents"]["critical"] == 1 and body["incidents"]["items"][0]["title"]["vi"] and body["approvals_pending"] is None

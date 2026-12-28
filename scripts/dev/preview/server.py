@@ -25,12 +25,15 @@ with psycopg.connect(URL, autocommit=True) as c:
     c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     c.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-from app import db, experience, main, resources  # noqa: E402
+from app import db, experience, inventory, main, resources  # noqa: E402
 from app.analyzer import recognise  # noqa: E402
+from app.approvals import ApprovalService, PostgresApprovalStore  # noqa: E402
 from app.audit import AuditService, InMemoryAuditStore  # noqa: E402
 from app.documents import PostgresDocuments  # noqa: E402
+from app.execution import PostgresExecutionStore  # noqa: E402
 from app.incidents import PostgresIncidentStore, new_incident  # noqa: E402
 from app.lifecycle import resolve  # noqa: E402
+from app.policy import Decision  # noqa: E402
 from app.telemetry import PostgresTelemetry  # noqa: E402
 
 db.ensure_schema(URL)
@@ -39,12 +42,12 @@ now, MI = datetime.now(timezone.utc), 2**20
 random.seed(4)
 
 
-def incident(name, lines, at, namespace="shop"):
+def incident(name, lines, at, namespace="shop", kind="Deployment", found="CrashLoopBackOff"):
     log = "\n".join(f"{(at + timedelta(seconds=i)).isoformat()} {line}" for i, line in enumerate(lines))
     evidence = {"logs": {name: log}, "events": [{"reason": "BackOff", "message": "Back-off restarting failed container"}], "pod": {"metadata": {"name": f"{name}-7d9f-x2x"}},
-                "owner": {"status": "available", "workload": {"kind": "Deployment", "name": name, "uid": "u"}, "gitops": []}}
-    return store.record(new_incident(fingerprint=f"prod{namespace}{name}".ljust(64, "0"), cluster_id="prod", namespace=namespace, pod=f"{name}-7d9f-x2x", workload=("Deployment", name),
-                                     found=["CrashLoopBackOff"], evidence=evidence, at=at.isoformat(), severity="critical"))[0]
+                "owner": {"status": "available", "workload": {"kind": kind, "name": name, "uid": "u"}, "gitops": []}}
+    return store.record(new_incident(fingerprint=f"prod{namespace}{name}".ljust(64, "0"), cluster_id="prod", namespace=namespace, pod=f"{name}-7d9f-x2x", workload=(kind, name),
+                                     found=[found], evidence=evidence, at=at.isoformat(), severity="critical"))[0]
 
 
 def explained(name, lines, days, cause, fix, category, namespace="shop", **extra):
@@ -62,7 +65,47 @@ documents.update(experience.KIND, returned["id"], lambda d: {**d, "came_back": 1
 explained("gateway", ["ERROR x509: certificate has expired for payments gateway"], 20, "Chứng chỉ TLS của cổng thanh toán hết hạn", "Gia hạn chứng chỉ và bật tự gia hạn", "network", "payments", shared=True)
 current = store.get(incident("orders", REFUSED, now - timedelta(minutes=70))["id"])
 recognise(store, AuditService(InMemoryAuditStore()), current, experience.already_explained(documents, current), now - timedelta(minutes=68))
-incident("search", ["ERROR index shard missing on disk"], now - timedelta(hours=3))
+searching = incident("search", ["ERROR index shard missing on disk"], now - timedelta(minutes=26))
+incident("orders-db", ["LOG checkpoint starting: time", "ERROR out of memory", "DETAIL Failed on request of size 8192"], now - timedelta(minutes=72), kind="StatefulSet", found="OOMKilled")
+incident("checkout", REFUSED[:1], now - timedelta(minutes=66))
+catalog = incident("catalog", ["Error: Cannot find module '/app/server.js'"], now - timedelta(hours=2))
+
+
+def place(names, calls):
+    return {"cluster_id": "prod", "namespace": "shop", "at": now.isoformat(), "coverage": {}, "ingresses": [{"name": "shop", "hosts": ["shop.example.com"], "services": ["web"]}],
+            "services": [{"name": n, "type": "ClusterIP", "ip": None, "ports": [80], "targets": [f"{names[n]}/{n}"]} for n in names],
+            "workloads": [{"kind": kind, "name": n, "replicas": 2, "ready": 0 if n in ("orders-db", "orders", "checkout") else 2, "images": {n: f"shop/{n}:1.4.2"}, "resources": {}, "gitops": [], "chart": None, "revision": "7", "changed_by": None, "labels": {}, "calls": calls.get(n, []),
+                           "pods": [{"name": f"{n}-7d9f-x2x", "phase": "Running", "ready": n not in ("orders-db", "orders", "checkout"), "restarts": 9 if n in ("orders-db", "orders", "checkout") else 0, "node": "gp-node-a"}]} for n, kind in names.items()]}
+
+
+documents.put(inventory.KIND, "prod/shop", place({"web": "Deployment", "orders": "Deployment", "checkout": "Deployment", "search": "Deployment", "catalog": "Deployment", "orders-db": "StatefulSet"},
+                                                 {"web": ["shop/orders", "shop/checkout", "shop/search"], "orders": ["shop/orders-db"], "checkout": ["shop/orders-db"]}))
+
+
+def requested(row, action, before, at, undo=None, state=None, samples=(), **outcome):
+    """A change as people see it: requested by one person, approved by another, then watched minute by minute."""
+    service = ApprovalService(PostgresApprovalStore(URL), AuditService(InMemoryAuditStore()), policy=lambda _: Decision(True, []), clock=lambda: at)
+    binding = {"cluster_id": "prod", "incident_id": row["id"], "snapshot": before, "target": {"uid": "u"}, "preview": None, **({"rollback": {"action": undo, "window_minutes": 10}} if undo else {})}
+    a = service.create(requested_by="lan", role="operator", environment="staging", actions=[action], binding=binding)
+    if not state: return
+    service.approve(a.id, user="minh", role="approver")
+    service.consume_bound(a.id, user="minh", role="approver", expected_hash=a.action_hash)
+    PostgresExecutionStore(URL).claim(a.id, {"approval_id": a.id, "cluster_id": "prod", "state": state, "claimed_at": at.isoformat(), "snapshot": before,
+        "watch": [{"at": (at + timedelta(minutes=i + 1)).isoformat(), "state": s, "reasons": ["not_ready"] if s == "progressing" else ["CrashLoopBackOff"] if s == "broken" else [], "metrics": "unavailable"} for i, s in enumerate(samples)], **outcome})
+
+
+def scale(name, n): return {"type": "scale", "kind": "Deployment", "namespace": "shop", "name": name, "replicas": n}
+
+
+def memory(name, size): return {"type": "patch_resource", "kind": "Deployment", "namespace": "shop", "name": name, "patch": {"spec": {"template": {"spec": {"containers": [{"name": name, "resources": {"limits": {"memory": size}}}]}}}}}
+
+
+requested(searching, scale("search", 4), {"replicas": 2}, now - timedelta(minutes=5), scale("search", 2), "succeeded", ["progressing", "progressing", "healthy", "healthy"])
+requested(catalog, {"type": "rollout_undo", "kind": "Deployment", "namespace": "shop", "name": "catalog", "to_revision": 6}, {"replicas": 2}, now - timedelta(minutes=95), None, "succeeded", ["progressing", *["healthy"] * 9],
+          recovery={"verdict": "healthy", "at": now.isoformat(), "reasons": [], "basis": "workload"})
+requested(current, memory("orders", "512Mi"), {"replicas": 2, "resources": [{"name": "orders", "resources": {"limits": {"memory": "256Mi"}}}]}, now - timedelta(minutes=40), memory("orders", "256Mi"), "succeeded", ["progressing", "broken", "broken", "broken"],
+          recovery={"verdict": "degraded", "at": now.isoformat(), "reasons": ["CrashLoopBackOff"], "basis": "workload"}, rollback={"state": "succeeded", "automatic": True})
+requested(current, scale("orders", 3), {"replicas": 2}, now - timedelta(minutes=1), scale("orders", 2))
 
 PODS = [("orders-7d9f-x2x", "orders", .18, 190, 256), ("orders-7d9f-k8p", "orders", .12, 150, 256), ("search-5c4-aa1", "search", .32, 600, None), ("catalog-66b-qq2", "catalog", .05, 75, 256),
         ("a-very-long-worker-name-for-recommendations-6f7c9d8b5-zz9k2", "recommendations", .02, 40, 64)]

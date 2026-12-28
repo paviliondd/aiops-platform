@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import oncall, resources
 from .clusters import ClusterError, KubeReader, visible_scopes
-from .incident_history import IncidentQuery
+from .incident_history import IncidentQuery, conclusion
 from .inventory import snapshots
 from .llm import LLMError
 from .services import change_view, heatmap
@@ -94,7 +94,7 @@ class Toolbox:
         if row is None or not self._seen(row): raise ClusterError("incident_not_found", 404)
         found = IncidentQuery(q=row["id"], limit=1)
         view = self.incidents.search(self.scopes, found)["items"][0]
-        plan = view.get("plan") or {}
+        plan = conclusion(view) or {}
         return {**{k: view[k] for k in ("id", "namespace", "workload", "pod", "signals", "severity", "status", "assignee", "first_seen", "last_seen", "resolution")},
                 "diagnosis": [{"title": f["title"]["en"], "facts": f["facts"]} for f in ((view.get("diagnosis") or {}).get("findings") or [])],
                 "ai": {k: plan.get(k) for k in ("root_cause", "explanation", "confidence")} if plan else None,

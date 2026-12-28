@@ -19,6 +19,7 @@ from aiops_scrubber import scrub_text
 from aiops_sandbox.runner import SandboxSpec, run_sandbox
 
 from . import db
+from .approvals import _policy_input
 from .clusters import ClusterError, KubeReader, gitops_owner, short_token
 from .ownership import check_incident_target
 from .revisions import resolve_revision
@@ -86,11 +87,18 @@ class MemoryExecutionStore:
         with self.lock: self.rows[key] = copy.deepcopy(document)
     def get(self, key):
         with self.lock: return copy.deepcopy(self.rows.get(key))
+    def claim_rollback(self, key, value):
+        """True for exactly one caller."""
+        with self.lock:
+            row = self.rows.get(key)
+            if row is None or row.get("rollback"): return False
+            row["rollback"] = copy.deepcopy(value)
+            return True
     def unverified(self, before, limit=20):
-        """Successful executions claimed before a time that still have no recovery verdict."""
+        """Successful executions claimed before a time that have no verdict yet, or a bad one whose approved undo step never started."""
         with self.lock:
             return [copy.deepcopy(r) for r in self.rows.values()
-                    if r.get("state") == "succeeded" and not r.get("recovery") and r.get("claimed_at", "") <= before.isoformat()][:limit]
+                    if r.get("state") == "succeeded" and (not r.get("recovery") or (r["recovery"].get("verdict") == "degraded" and r.get("after") and not r.get("rollback"))) and r.get("claimed_at", "") <= before.isoformat()][:limit]
     def runbook_counts(self, key, revision):
         with self.lock:
             rows=[r for r in self.rows.values() if r.get('runbook_origin',{}).get('id')==key and r['runbook_origin'].get('revision')==revision]
@@ -114,9 +122,14 @@ class PostgresExecutionStore:
         with self.conn() as c:
             row=c.execute("SELECT document FROM executions WHERE approval_id=%s",(key,)).fetchone()
             return row["document"] if row else None
+    def claim_rollback(self, key, value):
+        with self.conn() as c:
+            return bool(c.execute("UPDATE executions SET document=document || jsonb_build_object('rollback',%s::jsonb) WHERE approval_id=%s "
+                                  "AND COALESCE(document->'rollback','null'::jsonb)='null'::jsonb RETURNING approval_id",(json.dumps(value),key)).fetchone())
     def unverified(self, before, limit=20):
         with self.conn() as c:
-            rows=c.execute("SELECT document FROM executions WHERE document->>'state'='succeeded' AND document->'recovery' IS NULL "
+            rows=c.execute("SELECT document FROM executions WHERE document->>'state'='succeeded' AND (document->'recovery' IS NULL "
+                           "OR (document->'recovery'->>'verdict'='degraded' AND document->'after' IS NOT NULL AND document->'rollback' IS NULL)) "
                            "AND document->>'claimed_at'<=%s ORDER BY document->>'claimed_at' LIMIT %s",(before.isoformat(),limit)).fetchall()
             return [r["document"] for r in rows]
     def runbook_counts(self, key, revision):
@@ -231,11 +244,12 @@ class SandboxKube:
 
 
 class ExecutionService:
-    def __init__(self, approvals, registry, store, audit, sandbox_factory=SandboxKube, reader_factory=KubeReader):
+    def __init__(self, approvals, registry, store, audit, sandbox_factory=SandboxKube, reader_factory=KubeReader, incidents=None):
+        self.incidents=incidents
         self.approvals,self.registry,self.store,self.audit=approvals,registry,store,audit
         self.sandbox_factory,self.reader_factory=sandbox_factory,reader_factory
 
-    def propose(self, cluster_id, action, user, incident_id=None, runbook_origin=None, incident_evidence=None):
+    def propose(self, cluster_id, action, user, incident_id=None, runbook_origin=None, incident_evidence=None, auto_rollback=False):
         cfg=self.registry.get(cluster_id,user)
         parsed=parse_action(action)
         reader=self.reader_factory(cfg);reader.namespace(parsed.namespace)
@@ -259,6 +273,13 @@ class ExecutionService:
         if incident_id is not None: binding['incident_id'] = incident_id
         if runbook_origin is not None: binding['runbook_origin'] = runbook_origin
         if revision is not None: binding['revision'] = revision
+        if auto_rollback:
+            from .recovery import plan_rollback
+            undo = plan_rollback(action, current, binding['snapshot'])
+            if undo is None: raise ClusterError('no_exact_inverse', 422)
+            decision = self.approvals.policy(_policy_input(cfg.environment, user.username, user.role, undo['action']))
+            if not decision.allow: raise ClusterError('rollback_denied_by_policy', 403)
+            binding['rollback'] = undo
         # No raw manifest/env values in approval storage.
         a=self.approvals.create(requested_by=user.username,role=user.role,environment=cfg.environment,actions=[action],binding=binding)
         return a
@@ -285,7 +306,7 @@ class ExecutionService:
             if revision != binding.get('revision'):
                 raise ClusterError('revision_changed', 409)
         doc={'approval_id':a.id,'cluster_id':cfg.id,'state':'claimed','snapshot':binding['snapshot'],
-             'claimed_at':datetime.now(timezone.utc).isoformat(),'result':None}
+             'claimed_at':datetime.now(timezone.utc).isoformat(),'executed_by':{'username':user.username,'role':user.role},'result':None}
         if binding.get('runbook_origin'):doc['runbook_origin']=binding['runbook_origin']
         if not self.store.claim(a.id,doc): raise ClusterError('execution_already_claimed',409)
         try:
@@ -302,6 +323,10 @@ class ExecutionService:
                 result = sandbox.mutate(action, current)
             doc['result']=result
             doc['state']='unknown' if result['timed_out'] else ('succeeded' if result['exit_code']==0 else 'failed')
+            if doc['state']=='succeeded' and binding.get('rollback'):
+                # What this change left behind. The undo step runs only while the workload is still exactly this.
+                try: doc['after']=target_identity(reader.workload(parsed.namespace,parsed.kind,parsed.name))
+                except ClusterError: doc['after']=None
             self.store.save(a.id,doc)
             self.audit.record(user.username,'execution.'+doc['state'],a.id,{'cluster_id':cfg.id,'exit_code':result['exit_code']})
             return doc

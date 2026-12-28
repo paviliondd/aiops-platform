@@ -64,7 +64,7 @@ Sáu tín hiệu đã thử trong lab gồm OOMKilled, CrashLoopBackOff, ImagePu
 
 1. Mở /incidents, chọn scope, lọc trạng thái quan sát hoặc severity, hoặc tìm theo ID và metadata.
 2. Mở incident. Xem **Timeline** để đọc lúc phát hiện và các lần quan sát. Xem **Evidence** để đọc log, event, Pod, owner và metrics đã thu thập.
-3. Operator có thể yêu cầu RCA khi gateway sẵn sàng. Đọc nguyên nhân, độ tin cậy, cơ sở và JSON hành động. Kiểm evidence trước khi dùng đề xuất.
+3. Operator có thể yêu cầu RCA khi gateway sẵn sàng. Đọc nguyên nhân, độ tin cậy và bằng chứng. Kết luận không có bằng chứng thật sẽ bị loại. Kiểm evidence trước khi dùng đề xuất.
 4. Nếu cần sửa workload, chuyển sang proposal có preview tại **Clusters** hoặc **GitOps**. Kiểm namespace, workload và thay đổi dự kiến.
 5. Xuất post-mortem Markdown. Rà timeline, nguyên nhân, impact, hành động và người chịu trách nhiệm trước khi phát hành.
 
@@ -85,107 +85,15 @@ Form JSON chung trong Approvals có thể dùng để kiểm schema và dựng a
 
 Với proposal gắn incident có thông tin controller, hệ thống so kind, tên và UID trong evidence với workload hiện tại. Nếu gặp `incident_workload_changed` hoặc `incident_owner_unresolved`, kiểm tra lại owner trong Explorer và dùng incident mới ghi nhận đúng UID. Nếu gặp `gitops_requires_pr`, chọn GitOps và target đã được quản trị viên cấu hình. Incident đời cũ chưa có trường owner vẫn dùng được cho liên kết thủ công. Khi dùng runbook, kiểm tra ngữ cảnh và UID trước khi gửi lại proposal.
 
-## 8. Watchdog và hoàn tác
+## 8. Theo dõi sau thay đổi và hoàn tác
 
-1. Sau khi execution forward thành công, theo dõi cửa sổ watchdog 180 giây.
-2. Tạo preview inverse chính xác. Dùng revision đích hoặc khôi phục đúng giá trị ban đầu theo loại thao tác.
-3. Để người khác duyệt inverse. Mở **Gắn approval hoàn tác vào watchdog** tại approval forward rồi nhập ID và hash inverse.
-4. Kiểm kết quả forward, trạng thái watchdog và ID rollback. Đối chiếu workload với preview sau khi thao tác kết thúc.
+1. Khi đề nghị thay đổi từ một sự cố, để nguyên ô **Tự hoàn tác nếu sau 10 phút workload chưa khỏe**. Người duyệt thấy và duyệt cả bước hoàn tác.
+2. Sau khi chạy, xem chặng **Kiểm định** trên trang sự cố: mỗi vạch là một phút.
+3. Nếu workload không khỏe, thay đổi được hoàn tác và kết quả hiện ngay tại đó. Nếu trang ghi *không hoàn tác vì workload đã khác*, ai đó đã sửa tiếp; hãy tự kiểm tra rồi quyết định.
 
-Watchdog cần inverse còn hạn và khớp forward. Metrics thiếu có thể dẫn đến unknown. Xem [Prometheus và rollback](CONFIGURE-INTEGRATIONS.md#prometheus-ca-và-rollback-temporal).
+Xem [bốn chặng của một sự cố](FOUR-STAGES.md).
 
-## 9. GitOps PR
-
-1. Admin cấu hình repo, nhánh đích, target/path allowlist và credential runtime. Target hiện dùng manifest Deployment JSON.
-2. Operator mở /gitops, chọn target, nhập Incident ID và số replica. Resource patch có thể dùng API.
-3. Tạo proposal và kiểm file, source commit, blob, diff và hash. Để người khác duyệt ở Approvals.
-4. Chọn **Tạo GitOps PR**. Review theo quy trình GitHub rồi theo dõi rollout và sync tại công cụ GitOps.
-5. Với lỗi hoặc unknown, đối chiếu nhánh, PR và audit trước khi tạo proposal khác.
-
-Danh sách target trống cần kiểm quyền và cấu hình. Repo và token thật trên VPS còn cần nghiệm thu. Xem [cấu hình GitOps](CONFIGURE-INTEGRATIONS.md).
-
-## 10. Runbook Memory
-
-1. Mở /runbooks, nhập Incident ID rồi bấm **Tìm runbook**.
-2. Kiểm ngữ cảnh, hành động, thống kê kết quả, hạn dùng và nguồn. Gợi ý cần khớp cluster, namespace, workload UID, tín hiệu, image digest và mẫu log.
-3. Operator bấm **Tạo preview và approval mới**. Kiểm diff mới và theo quy trình hot-fix.
-4. Để lưu, Admin chọn source execution có incident, hot-fix thành công và watchdog healthy. Chọn hạn 1–90 ngày rồi tạo yêu cầu phê duyệt.
-5. Sau khi người có thẩm quyền duyệt, Admin bấm **Thực hiện quản lý runbook đã duyệt**.
-6. Với record có sẵn, dùng **Đọc record theo ID**. Chọn thay thế, gia hạn, tắt hoặc xóa rồi tiếp tục qua approval.
-
-Nếu thiếu gợi ý, kiểm owner, digest, scope, hạn dùng và nguồn. Feedback đến từ execution và watchdog. Xem [pgvector và quản lý runbook](CONFIGURE-INTEGRATIONS.md#runbook-memory--pgvector).
-
-## 11. Alerts và on-call
-
-1. Admin mở /alerts để xem kênh và tổng delivery theo trạng thái.
-2. Đối chiếu Audit theo Incident ID. Pending đang chờ, sending đã claim, sent được provider chấp nhận, failed thất bại, unknown chưa xác định kết quả, canceled đã hủy.
-3. Khi đổi chat hoặc kênh, cập nhật destination revision. Với unknown, kiểm provider và audit trước khi can thiệp.
-4. Kiểm Telegram qua incident mới được bố trí cho nghiệm thu. VPS đã bật Telegram và outbox. Lịch trực, acknowledge, escalation và thoại là phần tiếp theo.
-
-Xem [cấu hình thông báo và retry](CONFIGURE-INTEGRATIONS.md#durable-notification-outbox--checkpoint-tiếp-nối).
-
-## 12. FinOps CSV cục bộ
-
-1. Mở /finops rồi chọn **CSV cục bộ** nếu thấy nút chọn nguồn.
-2. Chuẩn hóa CSV UTF-8 với header bên dưới. Các dòng minh họa cho phép thử độc lập tính năng.
-
-```csv
-date,account,region,service,team,amount,currency
-2026-09-01,demo,ap-southeast-1,Compute,ops,10.00,USD
-2026-10-01,demo,ap-southeast-1,Compute,ops,12.50,USD
-```
-
-3. Chọn file tối đa 2 MB và 10.000 dòng. Mỗi record trên một dòng. Ngày theo YYYY-MM-DD. Amount có tối đa sáu chữ số lẻ, có thể âm cho credit hoặc refund. Dùng cùng cost basis trong một file.
-4. Chọn kỳ hiện tại, kỳ so sánh, currency, account, region và team. Hai kỳ phải khác nhau.
-5. Đọc tổng, delta, waterfall và phân bổ. Ví dụ trên tăng 2,50 USD, tương đương 25%.
-6. Dùng **Export phân tích** để lưu JSON tổng hợp. Tải lại trang để xóa dữ liệu phiên phân tích.
-
-CSV được xử lý trong bộ nhớ trình duyệt. Nếu kỳ thiếu dòng phù hợp, chi phí kỳ đó hiện chưa biết. Baseline bằng 0 hoặc âm khiến tỷ lệ không xác định. Đối chiếu độ đầy đủ và dòng trùng với hóa đơn nguồn trước khi báo cáo.
-
-## 13. FinOps AWS Billing View
-
-1. Admin chuẩn bị Billing View, role đọc, workload identity và OIDC subject cho từng scope.
-2. Sau khi triển khai API và Web, mở **FinOps → AWS Billing View**. Chọn scope và hai tháng liền kề đã kết thúc.
-3. Viewer bấm **Đọc snapshot**. Nếu chưa có snapshot còn hạn, Admin được cấp scope bấm **Làm mới từ AWS**.
-4. Đọc timestamp thu thập, currency, cost basis, tổng từng tháng và bảng dịch vụ. Cờ ước tính lấy từ AWS. Xuất JSON để đối chiếu.
-5. Với 429, kiểm quota UTC và audit. Với lỗi identity, kiểm token mount, issuer, audience, subject và trust policy. Nếu thiếu trang phản hồi, kiểm kích thước scope.
-
-Tính năng mặc định tắt và cần nghiệm thu account thật. Yêu cầu làm mới có thể phát sinh phí khi gọi Cost Explorer. Xem [hướng dẫn cấu hình và kiểm tra AWS](CONNECT-AWS-FINOPS.md).
-
-## 14. Secret scrubber
-
-1. Mở /tools, nhập đoạn log hoặc manifest đã loại bớt dữ liệu nhạy cảm.
-2. Bấm **Lọc bí mật** và xem văn bản kết quả cùng thống kê loại khớp.
-3. Rà phần còn lại trước khi đưa vào ticket, incident hoặc prompt. Nếu bí mật đã lộ, xử lý theo quy trình xoay credential của hệ thống nguồn.
-
-Scrubber nhận diện các mẫu được hỗ trợ. Cần kiểm thủ công các định dạng nội bộ và dữ liệu cá nhân đặc thù.
-
-## 15. AI Gateway và usage
-
-1. Mở /llm, xem provider, tình trạng key và ngân sách.
-2. Sau khi Admin cấu hình key qua Secret runtime, Operator thử prompt ngắn trên dữ liệu lab đã lọc.
-3. Kiểm provider, usage và lỗi giới hạn. Thử RCA trên incident lab để xác minh schema hành động, namespace và chất lượng giải thích.
-4. Khi đổi model hoặc provider, kiểm lại chi phí, JSON output, timeout và phạm vi dữ liệu gửi đi.
-
-VPS cần provider và key để chạy thật. Xem [tích hợp LLM](CONFIGURE-INTEGRATIONS.md).
-
-## 16. Audit và đối soát
-
-1. Mở /audit, xem bản ghi mới nhất hoặc bấm **Tải thêm**.
-2. Đối chiếu actor, action, target, timestamp, execution ID và hash.
-3. Bấm kiểm tra toàn vẹn chuỗi hash. Nếu có sai khác, giữ bằng chứng và kiểm DB, backup và deployment trước khi vận hành lại.
-4. Ghép proposal, approval, dispatch, execution, watchdog và delivery bằng ID khi điều tra.
-
-Xem [triển khai và backup VPS](DEPLOY-VPS-MINIKUBE.md).
-
-## 17. Preview và chức năng đang phát triển
-
-/workspace là trang tham chiếu trải nghiệm. Khi vận hành, dùng Now, Explorer, Incidents và FinOps với phạm vi thật. Chat điều tra, AWS inventory và topology, cost drivers từ change evidence, forecast, savings, ChatOps IaC và cloud apply có tiêu chí riêng trong checklist.
-
-## 18. Tài liệu quản trị
-
-| Việc | Tài liệu |
-|---|---|
+---|---|
 | Cài VPS, rollout, backup, rollback | [VPS Minikube](DEPLOY-VPS-MINIKUBE.md), [phiên bản VPS](REPORT-VPS-DEPLOYMENT.md) |
 | Kết nối hoặc đổi quyền cluster | [Cluster mới](CONNECT-NEW-K8S-CLUSTER.md), [vận hành Kubernetes](CLUSTER-OPERATIONS.md) |
 | Cấu hình LLM, GitHub, pgvector, Prometheus, Telegram hoặc SMTP | [Tích hợp](CONFIGURE-INTEGRATIONS.md) |

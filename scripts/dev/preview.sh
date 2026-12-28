@@ -2,6 +2,7 @@
 # Runs the web console with sample data and takes pictures. Nothing here touches the live system.
 #   scripts/dev/preview.sh up                          build the web app and start it
 #   scripts/dev/preview.sh shot vi phone /usage        LANG (vi|en) SIZE (desk|phone) PATH...   INCIDENT in a path becomes the sample incident's id
+#   scripts/dev/preview.sh live                        after "up": serve the source files directly, so an edit shows at once
 #   scripts/dev/preview.sh down
 set -euo pipefail
 cd "$(dirname "$0")/../.."; ROOT=$PWD; OUT=$ROOT/.local/preview; N=aiops-preview; mkdir -p "$OUT"
@@ -20,11 +21,18 @@ case ${1:-} in
     docker run -d --rm --name $N-web --network container:$N-api -v "$ROOT/.local/web:/w" -w /w node:22-alpine npx next start -p 3000 >/dev/null
     for _ in $(seq 40); do [[ $(docker logs $N-api 2>&1) == *incident* ]] && { echo ready; exit 0; }; sleep 1; done
     docker logs --tail 15 $N-api; exit 1;;
+  live)
+    dev=$ROOT/.local/web-live; mkdir -p "$dev"/{app,lib,node_modules}; cp apps/web/{package.json,tsconfig.json,next.config.mjs,next-env.d.ts} "$dev"
+    docker rm -f $N-web >/dev/null 2>&1 || true
+    docker run -d --rm --name $N-web --network container:$N-api -v "$dev:/w" -v "$ROOT/apps/web/app:/w/app:ro" -v "$ROOT/apps/web/lib:/w/lib:ro" -v "$ROOT/.local/web/node_modules:/w/node_modules:ro" \
+      -e NEXT_TELEMETRY_DISABLED=1 -w /w node:22-alpine npx next dev -p 3000 >/dev/null
+    for _ in $(seq 40); do [[ $(docker logs $N-web 2>&1) == *Ready* ]] && { echo ready; exit 0; }; sleep 1; done
+    docker logs --tail 15 $N-web; exit 1;;
   shot)
     shift; docker image inspect $N-shot >/dev/null 2>&1 || docker build -q -t $N-shot scripts/dev/preview >/dev/null
-    id=$(docker logs $N-api 2>&1 | awk '/^incident/{print $2}')
-    docker run --rm --network container:$N-api -e "PW=$(cat "$OUT/.password")Aa1" -v "$ROOT/scripts/dev/preview/shot.js:/s/shot.js:ro" -v "$OUT:/out" $N-shot timeout 55 node shot.js "${@//INCIDENT/$id}"
+    id=$(docker logs $N-api 2>&1 | awk '/^incident/{id=$2} END{print id}')
+    docker run --rm --network container:$N-api -e "PW=$(cat "$OUT/.password")Aa1" -v "$ROOT/scripts/dev/preview/shot.js:/s/shot.js:ro" -v "$OUT:/out" $N-shot timeout 100 node shot.js "${@//INCIDENT/$id}"
     echo "pictures are in .local/preview";;
   down) down;;
-  *) sed -n '2,6p' "$0"; exit 2;;
+  *) sed -n '2,7p' "$0"; exit 2;;
 esac

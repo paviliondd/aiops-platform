@@ -32,7 +32,7 @@ Browser → authenticated API → authorization + OPA → durable workflow → i
 4. Deployment approval binds repository, commit, artifact digest, cluster/environment, rendered manifests, policy version and plan hash. Revalidate immediately before dispatch. New content or stale target state requires new approval.
 5. Initial production Argo configuration uses controlled manual sync through the executor. Remove alternate direct sync permissions and audit administrative exceptions. Do not assume auto-sync, self-heal, pruning or sync windows enforce P1. Automated writes require a separate design proving scoped authorization; keep them disabled initially.
 6. Verify release using rollout state and service metrics. Hot-fix is an explicit exceptional path for approved targets. A GitOps-managed hot-fix requires a reviewed reconciliation strategy and follow-up Git change; never silently pause controllers or race self-heal.
-7. Rollback is a write: approve its exact target revision/snapshot, predicates, expiration and one-use right in advance, separately from forward execution. If unavailable or expired, watchdog alerts and requests approval. No unbounded rollback authority.
+7. Rollback is a write: approve its exact target revision/snapshot, predicates, expiration and one-use right in advance. It is either part of the approved, hashed request of the forward change (the reviewer sees both) or a separate approval. If unavailable or expired, watchdog alerts and requests approval. No unbounded rollback authority.
 
 External references: https://argo-cd.readthedocs.io/en/latest/user-guide/sync_windows/ and https://docs.github.com/en/actions/reference/security/oidc . Verify product/version behavior when implementing adapters.
 

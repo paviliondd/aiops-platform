@@ -28,8 +28,16 @@ class ExecuteWorkflow:
         result = await workflow.execute_activity('execute_bound_action',request,start_to_close_timeout=timedelta(seconds=120),
                                                retry_policy=RetryPolicy(maximum_attempts=1))
         if result['state'] != 'succeeded': return result
-        await workflow.sleep(180)
-        result = await workflow.execute_activity('verify_bound_action', request, start_to_close_timeout=timedelta(seconds=45), retry_policy=RetryPolicy(maximum_attempts=1))
+        if workflow.patched('ten-minute-window'):
+            for _ in range(12):
+                await workflow.sleep(60)
+                result = await workflow.execute_activity('watch_bound_action', request, start_to_close_timeout=timedelta(seconds=45), retry_policy=RetryPolicy(maximum_attempts=1))
+                if result.get('recovery'): break
+            if result.get('recovery',{}).get('verdict') == 'degraded' and self._rollback is None:
+                return await workflow.execute_activity('undo_bound_action', request, start_to_close_timeout=timedelta(seconds=120), retry_policy=RetryPolicy(maximum_attempts=1))
+        else:
+            await workflow.sleep(180)
+            result = await workflow.execute_activity('verify_bound_action', request, start_to_close_timeout=timedelta(seconds=45), retry_policy=RetryPolicy(maximum_attempts=1))
         if result.get('recovery',{}).get('verdict') == 'degraded' and self._rollback is not None:
             rollback_request={**request,'rollback_approval_id':self._rollback['approval_id'],'rollback_expected_hash':self._rollback['expected_hash'],'actor':self._rollback['actor']}
             result['rollback'] = await workflow.execute_activity('rollback_bound_action', rollback_request, start_to_close_timeout=timedelta(seconds=120), retry_policy=RetryPolicy(maximum_attempts=1))
@@ -40,6 +48,18 @@ def verify_bound_action(request: dict) -> dict:
     from .routes_execution import get_execution_service
     from .watchdog import verify_execution
     return verify_execution(get_execution_service(), request['approval_id'])
+
+@activity.defn(name='watch_bound_action')
+def watch_bound_action(request: dict) -> dict:
+    from .recovery import watch
+    from .routes_execution import get_execution_service
+    return watch(get_execution_service(), request['approval_id'])
+
+@activity.defn(name='undo_bound_action')
+def undo_bound_action(request: dict) -> dict:
+    from .recovery import undo
+    from .routes_execution import get_execution_service
+    return undo(get_execution_service(), request['approval_id'])
 
 @activity.defn(name='rollback_bound_action')
 def rollback_bound_action(request: dict) -> dict:
@@ -66,7 +86,7 @@ async def main():
     from .config import settings
     client=await Client.connect(settings.temporal_address)
     with ThreadPoolExecutor(max_workers=4) as executor:
-        worker=Worker(client,task_queue=settings.execution_task_queue,workflows=[ExecuteWorkflow],activities=[execute_bound_action,verify_bound_action,rollback_bound_action],activity_executor=executor)
+        worker=Worker(client,task_queue=settings.execution_task_queue,workflows=[ExecuteWorkflow],activities=[watch_bound_action,undo_bound_action,execute_bound_action,verify_bound_action,rollback_bound_action],activity_executor=executor)
         await worker.run()
 
 if __name__=='__main__': asyncio.run(main())

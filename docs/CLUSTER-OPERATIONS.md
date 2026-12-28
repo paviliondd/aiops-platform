@@ -89,11 +89,11 @@ Không lưu prompt/output LLM thô. Evidence đã scrub lưu trong incident; pla
 
 ## Watchdog và rollback
 
-Temporal chờ 180 giây sau khi execution thành công, rồi kiểm rollout và hai metric (error rate, latency). Thiếu metric/stale/NaN là `unknown`; rollout xấu là `degraded`. Verdict chưa phải một SLO vận hành.
+Sau khi execution thành công, hệ thống kiểm workload mỗi phút trong 10 phút: rollout, container chết lại, lỗi kéo image và, nếu có Prometheus, hai metric (error rate, latency). Kết quả là `healthy`, `degraded` hoặc `unknown` (không đọc được cụm). Thiếu metric thì kết luận dựa trên trạng thái pod và ghi `basis: workload`. Chi tiết: [bốn chặng của một sự cố](FOUR-STAGES.md).
 
 Tùy chọn registry: `prometheus_url` (HTTPS được xác minh theo CA hệ thống), `error_rate_query`, `latency_query`, `max_error_rate`, `max_latency_seconds`. Query do quản trị viên cấu hình cho đúng instrumentation, hỗ trợ placeholder `{namespace}`/`{name}`; cần trả đúng một series scalar-like với timestamp còn mới. Chưa có auth adapter riêng cho Prometheus/private CA.
 
-Body dispatch có thể kèm `rollback_approval_id` **riêng**. Khi degraded, watchdog chỉ chấp nhận scale inverse về replicas snapshot, cùng cluster/UID/kind/name/namespace, approval còn hạn và OPA cho phép. Thiếu approval thì không ghi. Hiện chưa có UI tạo rollback trước và chưa hỗ trợ tự khôi phục arbitrary manifest/resource patch. Thời điểm watchdog đọc config thay đổi phải đối soát trước khi tin kết quả.
+Đề nghị thay đổi có thể kèm `auto_rollback: true`. Khi đó bước ngược lại chính xác (số bản sao, CPU/bộ nhớ hoặc revision trước đó) nằm trong nội dung được duyệt và băm. Khi `degraded`, bước này chạy đúng một lần, chỉ trong cửa sổ theo dõi, khi workload còn nguyên như lúc vừa thay đổi và OPA vẫn cho phép. Không có bước ngược lại chính xác thì API trả `no_exact_inverse`. Kết quả nằm trong `rollback` của execution. Vẫn có thể gắn một approval hoàn tác riêng qua `POST /api/executions/{id}/rollback-approval`.
 
 ## Kết quả và xử lý sự cố
 

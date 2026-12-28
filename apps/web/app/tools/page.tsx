@@ -32,7 +32,7 @@ function Scrubber() {
         <h2 style={h2}>{t("Input (logs, manifests, chat messages)")}</h2>
         <textarea style={{ ...input, ...mono, minHeight: 180 }} value={text} onChange={(e) => setText(e.target.value)} />
         <button style={{ ...btnPrimary, marginTop: 10 }} onClick={run}>{t("Redact secrets")}</button>
-        {err && <p style={{ color: "#ff8a8a" }}>{err}</p>}
+        {err && <p style={{ color: "var(--bad)" }}>{err}</p>}
       </section>
       {out && (
         <section style={card}>

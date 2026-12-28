@@ -86,6 +86,7 @@ def test_2_5_rca_graph_agent_records_deterministic_node_trace():
         "root_cause": "Connection pool exhausted on checkout Deployment",
         "explanation": "Evidence in pod logs shows connection pool exhaustion under load.",
         "confidence": 0.91,
+        "evidence": [{"source": "logs", "quote": "connection pool exhausted"}],
         "actions": [
             {
                 "type": "rollout_restart",

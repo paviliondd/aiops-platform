@@ -71,3 +71,21 @@ def usage_store(backend):
 def pg_only(backend):
     if backend != "postgres":
         pytest.skip("Chi ap dung cho Postgres")
+
+
+def pytest_collection_modifyitems(config, items):
+    """scripts/dev/check.sh runs the database tests in equal parts at once. TEST_SHARE=2/10 keeps every tenth test."""
+    part = os.environ.get("TEST_SHARE")
+    if not part: return
+    chosen = [i for i in items if "postgres" in i.name]
+    keep = {id(i) for i in chosen[int(part.split("/")[0])::int(part.split("/")[1])]}
+    config.hook.pytest_deselected(items=[i for i in items if id(i) not in keep])
+    items[:] = [i for i in items if id(i) in keep]
+
+
+def pytest_terminal_summary(terminalreporter):
+    """On GitHub, name each failed test in the public list of annotations. The full log needs a sign-in to read."""
+    if os.environ.get("GITHUB_ACTIONS") != "true": return
+    for report in [*terminalreporter.stats.get("failed", []), *terminalreporter.stats.get("error", [])][:10]:
+        reason = str(getattr(getattr(report.longrepr, "reprcrash", None), "message", ""))[:600]
+        terminalreporter.write_line(f"::error title={report.nodeid}::" + (reason or "failed").replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
