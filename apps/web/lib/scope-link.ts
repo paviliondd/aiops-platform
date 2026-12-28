@@ -44,3 +44,12 @@ export function incidentTarget(
   }
   return { scope, id: id.toLowerCase() };
 }
+
+type Place = { cluster_id: string; namespace: string };
+
+/** Where a page starts: the worst service comes first in the list, and an empty namespace only when nothing runs anywhere. */
+export function startScope(clusters: Parameters<typeof visibleScope>[1], services: readonly Place[], only?: string): Scope {
+  const known = clusters.filter(c => !only || c.id === only);
+  const busy = services.find(s => known.some(c => c.id === s.cluster_id && c.namespaces.includes(s.namespace)));
+  return busy ? { cluster: busy.cluster_id, namespace: busy.namespace } : { cluster: known[0]?.id ?? "", namespace: known[0]?.namespaces[0] ?? "" };
+}

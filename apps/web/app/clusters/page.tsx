@@ -4,7 +4,8 @@ import { getJson, postJson } from "../../lib/auth";
 import { t } from "../../lib/i18n";
 import { atLeast, Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import { Empty, ErrorNote, ScopeFilter, useClusters, useLoad, useRun } from "../shared";
+import { Empty, ErrorNote, ScopeFilter, runningServices, useClusters, useLoad, useRun } from "../shared";
+import { startScope, visibleScope } from "../../lib/scope-link";
 
 type ContainerState = { ready: boolean; restartCount: number; state?: { waiting?: { reason?: string }; terminated?: { reason?: string } } };
 type Pod = { metadata: { name: string }; spec: { containers: { name: string; image: string }[] }; status: { phase?: string; containerStatuses?: ContainerState[] } };
@@ -56,11 +57,12 @@ function Pods({ me }: { me: Me }) {
   const [scope, setScope] = useState({ cluster: "", namespace: "" }), [picked, setPicked] = useState(""), [collected, setCollected] = useState(false);
   const { busy, error: collectError, run } = useRun();
   useEffect(() => {
-    // Start on the namespace from the link, or on the first one, so the page never opens empty.
+    // Start on the namespace from the link, or on one where something runs, so the page does not open empty.
     if (scope.cluster || !clusters.length) return;
-    const asked = new URLSearchParams(location.search), found = clusters.find(c => c.id === asked.get("cluster")) ?? clusters[0];
-    setScope({ cluster: found.id, namespace: found.namespaces.find(n => n === asked.get("namespace")) ?? found.namespaces[0] ?? "" });
-    setPicked(asked.get("pod") ?? "");
+    const linked = visibleScope(location.search, clusters); let alive = true;
+    if (linked) { setScope(linked); setPicked(new URLSearchParams(location.search).get("pod") ?? ""); return; }
+    void runningServices().then(services => { if (alive) setScope(startScope(clusters, services, new URLSearchParams(location.search).get("cluster") ?? undefined)); });
+    return () => { alive = false; };
   }, [clusters, scope.cluster]);
   const { cluster, namespace } = scope, ready = cluster && namespace;
   const { data, error, reload } = useLoad<{ items: Pod[] }>(ready ? `/api/clusters/${cluster}/pods?namespace=${encodeURIComponent(namespace)}` : "", 30);

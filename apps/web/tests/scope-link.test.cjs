@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./load.cjs");
 
-const { explorerHref, visibleExplorerScope, incidentHref, incidentTarget } = load("scope-link.ts", { document: { documentElement: { lang: "en" } } });
+const { explorerHref, visibleExplorerScope, incidentHref, incidentTarget, startScope } = load("scope-link.ts", { document: { documentElement: { lang: "en" } } });
 
 const clusters = [
   { id: "east", namespaces: ["shop", "tools"] },
@@ -47,4 +47,12 @@ test("legacy incident fragments still resolve without scope parameters", () => {
 test("incident links reject a malformed ID or an inaccessible scope", () => {
   assert.throws(() => incidentTarget("", "#not-an-id", clusters), /invalid ID/);
   assert.throws(() => incidentTarget("cluster=west&namespace=tools", `#${incidentId}`, clusters), /unavailable/);
+});
+
+test("a page starts where something runs, not on an empty first namespace", () => {
+  const services = [{ cluster_id: "gone", namespace: "shop" }, { cluster_id: "east", namespace: "tools" }, { cluster_id: "west", namespace: "shop" }];
+  assert.deepEqual(startScope(clusters, services), { cluster: "east", namespace: "tools" });
+  assert.deepEqual(startScope(clusters, services, "west"), { cluster: "west", namespace: "shop" });
+  assert.deepEqual(startScope(clusters, []), { cluster: "east", namespace: "shop" });
+  assert.deepEqual(startScope([], services), { cluster: "", namespace: "" });
 });

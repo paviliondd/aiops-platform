@@ -2,9 +2,9 @@
 import { t, when } from "../../lib/i18n";
 import {useEffect,useState} from "react";
 import Gate from "../Gate";
-import { Empty } from "../shared";
+import { Empty, runningServices } from "../shared";
 import {apiFetch,errorText} from "../../lib/auth";
-import {explorerHref,visibleExplorerScope} from "../../lib/scope-link";
+import {explorerHref,startScope,visibleExplorerScope} from "../../lib/scope-link";
 
 type Cluster={id:string;display_name:string;environment:string;namespaces:string[]};
 type Container={name:string;image:string;resources:{requests:Record<string,string>;limits:Record<string,string>}};
@@ -44,7 +44,7 @@ function Explorer(){
     if(!active)return;
     setClusters(registry.items);
     const search=window.location.search;
-    if(!search){const [first]=registry.items,start=first?.namespaces[0];if(!start)return;setCluster(first.id);setNamespace(start);const opened=await inventoryFor(first.id,start);if(!active)return;setData(opened);const top=opened.items.find(w=>w.state!=="ready")??opened.items[0];if(!top)return;setSelected(top.uid);const shown=await detailFor(first.id,start,top);if(active)setDetail(shown);return;}
+    if(!search){const {cluster:first,namespace:start}=startScope(registry.items,await runningServices());if(!active||!start)return;setCluster(first);setNamespace(start);const opened=await inventoryFor(first,start);if(!active)return;setData(opened);const top=opened.items.find(w=>w.state!=="ready")??opened.items[0];if(!top)return;setSelected(top.uid);const shown=await detailFor(first,start,top);if(active)setDetail(shown);return;}
     const scope=visibleExplorerScope(search,registry.items);
     if(!scope)throw new Error(t("The cluster or namespace in this link is unavailable to your account."));
     setCluster(scope.cluster);

@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { getJson } from "../../lib/auth";
 import { pick, t, type Localized } from "../../lib/i18n";
 import Gate from "../Gate";
-import { Empty, ErrorNote, ScopeFilter, Severity, useClusters } from "../shared";
+import { Empty, ErrorNote, ScopeFilter, Severity, runningServices, useClusters } from "../shared";
+import { startScope } from "../../lib/scope-link";
 
 type Finding = { check: string; severity: "high" | "medium" | "low"; container: string | null; title: Localized; fix: Localized };
 type Scan = { workloads: number; coverage: Record<string, string>; counts: Record<string, number>; items: { kind: string; name: string; findings: Finding[] }[] };
@@ -11,7 +12,12 @@ type Scan = { workloads: number; coverage: Record<string, string>; counts: Recor
 function Posture() {
   const { clusters, error: clusterError } = useClusters();
   const [cluster, setCluster] = useState(""), [namespace, setNamespace] = useState(""), [scan, setScan] = useState<Scan | null>(null), [error, setError] = useState("");
-  useEffect(() => { if (clusters.length) { setCluster(clusters[0].id); setNamespace(clusters[0].namespaces[0] ?? ""); } }, [clusters]);
+  useEffect(() => {
+    if (!clusters.length) return;
+    let alive = true;
+    void runningServices().then(services => { if (alive) { const start = startScope(clusters, services); setCluster(start.cluster); setNamespace(start.namespace); } });
+    return () => { alive = false; };
+  }, [clusters]);
   useEffect(() => {
     setScan(null); setError("");
     if (!cluster || !namespace) return;
