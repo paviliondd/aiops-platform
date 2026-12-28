@@ -191,23 +191,23 @@ export default function AwsCosts({ admin, canAsk = false }: { admin: boolean; ca
       {message && <p role="alert">{message}</p>}
       {snapshot && (
         <>
-          <p>{snapshot.scope_id} · {snapshot.cost_basis} · {snapshot.currency ?? t("Currency unknown")}</p>
+          <p>{snapshot.scope_id}, {snapshot.cost_basis}, {snapshot.currency ?? t("Currency unknown")}</p>
           <p>{t("Collected at")}{" "}{when(snapshot.collected_at)}</p>
           <button style={btn} onClick={() => exportSnapshot(snapshot)}>{t("Export JSON")}</button>
           {reconciled && (
             <div className="now-metrics" style={{ marginTop: "1rem" }}>
               <article className="now-metric">
-                <div className="ops-eyebrow">{t("AWS costs ·")}{" "}{reconciled.month}</div>
+                <span>{t("AWS costs,")}{" "}{reconciled.month}</span>
                 <strong className="finops-money">{money(reconciled.total)}</strong>
                 <small>{reconciled.estimated ? t("Estimated period") : t("Finalized snapshot")}</small>
               </article>
               <article className="now-metric">
-                <div className="ops-eyebrow">{t("Change ·")}{" "}{reconciled.compare}</div>
+                <span>{t("Change since")}{" "}{reconciled.compare}</span>
                 <strong className="finops-money">
                   {reconciled.delta !== null && reconciled.delta > 0 ? "+" : ""}{money(reconciled.delta)}
                 </strong>
                 <small>
-                  {reconciled.change_percent === null ? t("Percentage unavailable") : `${reconciled.change_percent.toFixed(2)}%`}{" "}{t("· previous period")}{" "}{money(reconciled.previous)}
+                  {reconciled.change_percent === null ? t("Percentage unavailable") : `${reconciled.change_percent.toFixed(2)}%`}{" "}{t("previous period:")}{" "}{money(reconciled.previous)}
                 </small>
               </article>
             </div>

@@ -19,7 +19,7 @@ function Answer({ m }: { m: Message }) {
     {m.unsure && <p className="ops-callout">{t("The data does not fully support this answer. Check it yourself.")}</p>}
     {!!m.steps?.length && <details><summary>{t("Data used: {list}", { list: m.steps.map(s => `${m.sources?.includes(s.number) ? "✓ " : ""}${t(`tool:${s.tool}`)}`).join(", ") })}</summary>
       {m.steps.map(s => <details key={s.number}><summary>[{s.number}] {t(`tool:${s.tool}`)} <small>{Object.entries(s.args).map(([k, v]) => `${k}=${v}`).join(" ")}</small></summary><pre className="ops-code">{pretty(s.result)}</pre></details>)}</details>}
-    <small>{m.model}{m.cost_usd !== undefined && ` · $${m.cost_usd.toFixed(4)}`}</small></article>;
+    <small>{m.model}{m.cost_usd !== undefined && `, $${m.cost_usd.toFixed(4)}`}</small></article>;
 }
 
 function Chat({ me }: { me: Me }) {

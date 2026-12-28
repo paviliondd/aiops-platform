@@ -24,7 +24,7 @@ export default function Home() {
           : <>
             <section className="ops-panel">
               <h2>{s.me.username}</h2>
-              <p className="ops-copy">{t("Role")}: {s.me.role ? t(`role:${s.me.role}`) : t("not assigned")}{s.me.email ? ` · ${s.me.email}` : ""}</p>
+              <p className="ops-copy">{t("Role")}: {s.me.role ? t(`role:${s.me.role}`) : t("not assigned")}{s.me.email ? `, ${s.me.email}` : ""}</p>
               {s.me.role && <p className="ops-subtle">{t(`role-help:${s.me.role}`)}</p>}
               <div className="ui-actions"><a className="ops-button" href="/now">{t("Open overview")}</a>
                 <button className="ui-button" onClick={() => logout()}>{t("Sign out")}</button></div>

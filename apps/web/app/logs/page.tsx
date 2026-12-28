@@ -35,7 +35,7 @@ function Item({ row, hours, me, open, onChange }: { row: Pattern; hours: number;
   }
   return <details className="ops-panel ui-pattern" open={open || undefined} onToggle={e => { if (e.currentTarget.open) setShown(true); }}>
     <summary>
-      <div className="ui-row-top"><Severity value={row.severity} /><strong>{row.workload}</strong><small>{row.namespace} · {row.container}</small><small><Ago at={row.last_seen} /></small></div>
+      <div className="ui-row-top"><Severity value={row.severity} /><strong>{row.workload}</strong><small>{row.namespace}, {row.container}</small><small><Ago at={row.last_seen} /></small></div>
       <code>{row.sample}</code>
       <div className="ui-pattern-count"><b>{t("{n} times", { n: row.total.toLocaleString() })}</b><Trend series={row.series} hours={hours} /></div>
     </summary>
@@ -53,7 +53,7 @@ function Item({ row, hours, me, open, onChange }: { row: Pattern; hours: number;
       {row.analysis.error && <p className="ops-callout">{t("AI did not answer, so this is the rule-based result.")} {t(`error:${row.analysis.error}`)}</p>}
       {row.analysis.plan && <AiPlan plan={row.analysis.plan} />}
       <RuleDiagnosis diagnosis={row.analysis.diagnosis} secondary={!!row.analysis.plan} />
-      <p className="ops-subtle">{when(row.analysis.at)}{row.analysis.model ? ` · ${row.analysis.model}` : ""}</p></div>}
+      <p className="ops-subtle">{when(row.analysis.at)}{row.analysis.model ? `, ${row.analysis.model}` : ""}</p></div>}
   </details>;
 }
 
@@ -97,8 +97,8 @@ function Logs({ me }: { me: Me }) {
       {page.items.filter(i => i.id !== single?.id).map(row => <Item key={row.id} row={row} hours={hours} me={me} open={false} onChange={changed(row.id)} />)}
       {!page.items.length && <section className="ops-panel"><Empty title={t("No error logs match.")}>{t("Only lines that look like errors are stored. View full logs in Pods & logs.")}</Empty></section>}
       {(offset > 0 || page.next_offset !== null) && <div className="history-pagination">
-        <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 30))}>← {t("Previous")}</button>
-        <button disabled={page.next_offset === null} onClick={() => setOffset(page.next_offset ?? 0)}>{t("Next")} →</button></div>}
+        <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 30))}>{t("Previous")}</button>
+        <button disabled={page.next_offset === null} onClick={() => setOffset(page.next_offset ?? 0)}>{t("Next")}</button></div>}
     </>}
   </>;
 }

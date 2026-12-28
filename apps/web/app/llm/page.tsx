@@ -1,149 +1,53 @@
 "use client";
-
-import { t } from "../../lib/i18n";
-import { useCallback, useEffect, useState } from "react";
-import { apiFetch, errorText } from "../../lib/auth";
+import { useState } from "react";
+import { postJson } from "../../lib/auth";
+import { t, when } from "../../lib/i18n";
 import { atLeast, Me } from "../../lib/useMe";
-import { badge, btnPrimary, card, fmtTime, h2, input, mono, muted, td, th } from "../../lib/ui";
 import Gate from "../Gate";
+import { Empty, ErrorNote, useLoad, useRun } from "../shared";
 
 type Status = {
   configured: boolean; config_error: string | null; cost_tracking: boolean;
   providers: { provider: string; model: string; has_key: boolean; input_usd_per_mtok: number; output_usd_per_mtok: number }[];
-  daily_budget_usd: number; spent_today_usd: number; remaining_usd: number; max_input_chars: number; max_output_tokens: number;
+  daily_budget_usd: number; spent_today_usd: number; remaining_usd: number;
 };
-type Usage = {
-  at: string; actor: string; purpose: string; provider: string; model: string; status: string;
-  input_tokens: number; output_tokens: number; cost_usd: number; error: string | null;
-};
-type Result = {
-  text: string; provider: string; model: string; input_tokens: number; output_tokens: number;
-  cost_usd: number; fallback_used: boolean; redactions: Record<string, number>;
-};
+type Usage = { at: string; actor: string; purpose: string; provider: string; model: string; status: string; input_tokens: number; output_tokens: number; cost_usd: number; error: string | null };
+type Result = { text: string; provider: string; model: string; input_tokens: number; output_tokens: number; cost_usd: number; fallback_used: boolean; redactions: Record<string, number> };
 
-function LlmView({ me }: { me: Me }) {
-  const [st, setSt] = useState<Status | null>(null);
-  const [usage, setUsage] = useState<Usage[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("What does CrashLoopBackOff mean in Kubernetes?");
-  const [system, setSystem] = useState("");
-  const [res, setRes] = useState<Result | null>(null);
-  const [callErr, setCallErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    const r = await apiFetch("/api/llm/status");
-    if (r.status === 200) setSt(r.body as Status);
-    else setErr(errorText(r.status, r.body));
-    if (atLeast(me.role, "approver")) {
-      const u = await apiFetch("/api/llm/usage?limit=20");
-      if (u.status === 200) setUsage((u.body as { items: Usage[] }).items);
-    }
-  }, [me.role]);
-
-  useEffect(() => {
-    load().catch(() => setErr(t("Could not reach the API")));
-  }, [load]);
-
-  async function run() {
-    setBusy(true); setRes(null); setCallErr(null);
-    const r = await apiFetch("/api/llm/complete", "POST", { prompt, system, purpose: "playground" });
-    setBusy(false);
-    if (r.status === 200) setRes(r.body as Result);
-    else setCallErr(errorText(r.status, r.body));
-    load().catch(() => {});
-  }
-
-  return (
-    <>
-      <section style={card}>
-        <h2 style={h2}>{t("Gateway status")}</h2>
-        {err && <p style={{ color: "var(--bad)" }}>{err}</p>}
-        {st && (
-          <>
-            <p>
-              <span style={badge(st.configured ? "green" : "yellow")}>{st.configured ? t("CONFIGURED") : t("NOT CONFIGURED")}</span>{" "}
-              {st.config_error && <span style={{ color: "var(--bad)" }}>{st.config_error}</span>}
-            </p>
-            {!st.configured && (
-              <p style={muted}>
-                {t("Run")} <code>./install.sh ai</code> {t("on the machine that installed AIOps, or set LLM_PROVIDERS and the API key on the server. Without AI, the built-in rules still diagnose incidents.")}
-              </p>
-            )}
-            <p>
-              {t("Daily budget:")}{" "}<b>${st.daily_budget_usd}</b>{" "}{t("· used")}{" "}<b>${st.spent_today_usd}</b>{" "}{t("· remaining")}{" "}<b>${st.remaining_usd}</b>
-              {!st.cost_tracking && st.configured && (
-                <span style={{ ...badge("yellow"), marginLeft: 8 }}>{t("Pricing is missing. Reported costs may be incomplete.")}</span>
-              )}
-            </p>
-            <ol style={{ paddingLeft: 20 }}>
-              {st.providers.map((p, i) => (
-                <li key={i}>
-                  {p.provider} · <span style={mono}>{p.model}</span>{" "}
-                  <span style={badge(p.has_key ? "green" : "red")}>{p.has_key ? t("API key configured") : t("API key missing")}</span>
-                  {i > 0 && <span style={muted}>{" "}{t("(fallback)")}</span>}
-                </li>
-              ))}
-            </ol>
-          </>
-        )}
-      </section>
-
-      {atLeast(me.role, "operator") && (
-        <section style={card}>
-          <h2 style={h2}>{t("Test the AI gateway")}</h2>
-          <p style={{ ...muted, marginTop: 0 }}>{t("Prompts are screened for secrets and personal data. Audit records contain request metadata.")}</p>
-          <input style={{ ...input, marginBottom: 8 }} placeholder={t("System prompt (optional)")} value={system} onChange={(e) => setSystem(e.target.value)} />
-          <textarea style={{ ...input, minHeight: 110 }} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-          <button style={{ ...btnPrimary, marginTop: 10 }} onClick={run} disabled={busy || !prompt.trim()}>
-            {busy ? t("Sending…") : t("Send")}
-          </button>
-          {callErr && <p style={{ color: "var(--bad)" }}>{callErr}</p>}
-          {res && (
-            <div style={{ marginTop: 10 }}>
-              <pre style={{ ...mono, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{res.text}</pre>
-              <p style={muted}>
-                {res.provider}/{res.model} · {res.input_tokens} {t("in")} / {res.output_tokens} {t("out")} · ${res.cost_usd}
-                {res.fallback_used && ` · ${t("used fallback provider")}`}
-                {Object.keys(res.redactions).length > 0 && ` · redacted: ${JSON.stringify(res.redactions)}`}
-              </p>
-            </div>
-          )}
-        </section>
-      )}
-
-      {atLeast(me.role, "approver") && (
-        <section style={card}>
-          <h2 style={h2}>{t("Recent usage")}</h2>
-          {usage.length === 0 ? <p style={muted}>{t("No requests yet.")}</p> : (
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr>{["Time", "User", "Provider / model", "Status", "Input / output tokens", "USD"].map((h) => <th key={h} style={th}>{t(h)}</th>)}</tr></thead>
-                <tbody>
-                  {usage.map((u, i) => (
-                    <tr key={i}>
-                      <td style={td}>{fmtTime(u.at)}</td><td style={td}>{u.actor}</td>
-                      <td style={{ ...td, ...mono }}>{u.provider}/{u.model}</td>
-                      <td style={td}><span style={badge(u.status === "ok" ? "green" : "red")}>{u.status}</span> {u.error}</td>
-                      <td style={td}>{u.input_tokens}/{u.output_tokens}</td><td style={td}>{u.cost_usd}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
-    </>
-  );
+function Ai({ me }: { me: Me }) {
+  const { data: status, error, reload } = useLoad<Status>("/api/llm/status", 60);
+  const { data: usage, reload: reloadUsage } = useLoad<{ items: Usage[] }>(atLeast(me.role, "approver") ? "/api/llm/usage?limit=20" : "", 60);
+  const [prompt, setPrompt] = useState(() => t("What does CrashLoopBackOff mean in Kubernetes?")), [system, setSystem] = useState(""), [result, setResult] = useState<Result | null>(null);
+  const { busy, error: sendError, run } = useRun();
+  const used = status && status.daily_budget_usd > 0 ? Math.min(100, status.spent_today_usd / status.daily_budget_usd * 100) : 0;
+  const hidden = Object.values(result?.redactions ?? {}).reduce((sum, n) => sum + n, 0);
+  return <>
+    <header className="ops-heading"><div><h1>{t("AI provider and budget")}</h1><p>{t("Which model explains incidents, and what it may cost per day.")}</p></div></header>
+    <ErrorNote text={error} />
+    {status && <section className="ops-panel">
+      <h2>{status.configured ? t("AI is on") : t("AI is off")}</h2>
+      {status.config_error && <ErrorNote text={status.config_error} />}
+      {!status.configured ? <p className="ops-copy">{t("Built-in rules still diagnose incidents. To add AI, run this on the machine that installed AIOps:")} <code>./install.sh ai</code></p>
+        : <ul className="ui-findings">{status.providers.map((p, i) => <li key={i}><span className={p.has_key ? "coverage-ok" : "coverage-missing"}>{p.has_key ? t("Key present") : t("Key missing")}</span>
+          <div><b>{p.model}</b><p>{i === 0 ? t("{name}, asked first", { name: p.provider }) : t("{name}, asked when the ones above fail", { name: p.provider })}</p></div></li>)}</ul>}
+      <div className="ui-budget-day"><p>{t("Spent today: ${spent} of ${total}", { spent: status.spent_today_usd, total: status.daily_budget_usd })}</p>
+        <div className="ui-budget" role="img" aria-label={t("{n}% of the daily budget", { n: Math.round(used) })}><b className={used >= 100 ? "over" : ""} style={{ width: `${used}%` }} /></div></div>
+      {!status.cost_tracking && status.configured && <p className="ops-subtle">{t("Pricing is missing. Reported costs may be incomplete.")}</p>}
+    </section>}
+    {status?.configured && atLeast(me.role, "operator") && <section className="ops-panel"><h2>{t("Try it")}</h2>
+      <form className="ui-form" onSubmit={e => { e.preventDefault(); setResult(null); void run("send", async () => setResult(await postJson<Result>("/api/llm/complete", { prompt, system, purpose: "playground" }))).then(() => { void reload(); void reloadUsage(); }); }}>
+        <label>{t("Question")}<textarea rows={3} required value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
+        <label>{t("Instructions for the model (optional)")}<input value={system} onChange={e => setSystem(e.target.value)} /></label>
+        <p className="ops-subtle">{t("Secrets and personal data are removed before anything is sent.")}</p>
+        <div className="ui-actions"><button className="ops-button" disabled={!!busy || !prompt.trim()}>{busy ? t("Sending…") : t("Send")}</button></div>
+      </form>
+      <ErrorNote text={sendError} />
+      {result && <div className="ops-callout"><p className="log-text">{result.text}</p><small>{t("{model}, {input} tokens in, {output} tokens out, ${cost}", { model: result.model, input: result.input_tokens, output: result.output_tokens, cost: result.cost_usd })}{result.fallback_used && `. ${t("The backup provider answered")}`}{hidden > 0 && `. ${t("{n} secrets were hidden", { n: hidden })}`}</small></div>}
+    </section>}
+    {usage && <section className="ops-panel"><h2>{t("Recent usage")}</h2>
+      {!usage.items.length ? <Empty title={t("No requests yet.")} /> : <div className="ui-scroll"><table className="ops-table"><thead><tr>{["Time", "User", "Model", "Status", "Input / output tokens", "USD"].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
+        <tbody>{usage.items.map((u, i) => <tr key={i}><td>{when(u.at)}</td><td>{u.actor}</td><td>{u.model}</td><td><span className={u.status === "ok" ? "coverage-ok" : "coverage-missing"}>{u.status === "ok" ? t("Answered") : t("Failed")}</span>{u.error && <small> {u.error}</small>}</td><td>{u.input_tokens} / {u.output_tokens}</td><td>{u.cost_usd}</td></tr>)}</tbody></table></div>}
+    </section>}
+  </>;
 }
-
-export default function Page() {
-  return (
-    <main className="ops-workspace">
-      <h1 style={{ marginBottom: 4 }}>{t("AI provider and budget")}</h1>
-      <p style={{ ...muted, marginTop: 0 }}>{t("Manage model access, fallback providers, budgets, and secret redaction.")}</p>
-      <Gate min="viewer">{(me) => <LlmView me={me} />}</Gate>
-    </main>
-  );
-}
+export default function Page() { return <main className="ops-workspace"><Gate min="viewer">{me => <Ai me={me} />}</Gate></main>; }

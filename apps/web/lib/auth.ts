@@ -274,9 +274,9 @@ export function errorText(status: number, body: unknown): string {
       known ?? (typeof message === "string" ? message.trim() : ""),
       ...(Array.isArray(reasons) ? reasons.filter((reason): reason is string => typeof reason === "string") : []),
     ].filter(Boolean);
-    if (known) return `${details.join(" · ")} (${code})`;
+    if (known) return `${details.join(", ")} (${code})`;
     const label = typeof code === "string" && code ? ` ${code}` : "";
-    return `HTTP ${status}${label}${details.length ? `: ${details.join(" · ")}` : ""}`;
+    return `HTTP ${status}${label}${details.length ? `: ${details.join(", ")}` : ""}`;
   }
   return `HTTP ${status}`;
 }

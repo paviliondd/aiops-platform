@@ -1,10 +1,10 @@
 "use client";
 
-import { t } from "../../lib/i18n";
+import { t, when } from "../../lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, apiRequest, errorText } from "../../lib/auth";
-import { badge, btn, card, fmtTime, h2, mono, muted, td, th } from "../../lib/ui";
 import Gate from "../Gate";
+import { Empty, ErrorNote } from "../shared";
 
 type Entry = {
   seq: number; ts: string; actor: string; action: string; target: string;
@@ -84,81 +84,27 @@ function AuditView() {
     else setErr(errorText(r.status, r.body));
   }
 
-  return (
-    <>
-      <section style={card}>
-        <h2 style={h2}>{t("Audit chain integrity")}</h2>
-        <p style={{ ...muted, marginTop: 0 }}>
-          {t("Each entry contains the previous entry's hash. Verification detects changes and missing entries.")}
-        </p>
-        <button style={btn} onClick={runVerify} disabled={busy}>
-          {busy ? t("Verifying…") : t("Verify audit chain")}
-        </button>
-        {verify && (
-          <div style={{ marginTop: 8 }}>
-            <span style={badge(verify.ok ? "green" : "red")}>{verify.ok ? t("CHAIN VALID") : t("CHAIN INVALID")}</span>{" "}
-            <span style={muted}>{t("verified")}{" "}{verify.checked}{" "}{t("entries")}</span>
-            {!verify.ok && (
-              <p style={{ color: "var(--bad)" }}>
-                {t("First invalid entry #")}{verify.bad_seq}: {verify.reason}
-              </p>
-            )}
-            {verify.head && <p style={{ ...mono, ...muted }}>{t("head:")}{" "}{verify.head}</p>}
-          </div>
-        )}
-      </section>
-
-      <section style={card}>
-        <h2 style={h2}>{t("Audit entries (newest first)")}</h2>
-        <form onSubmit={(e) => { e.preventDefault(); applyFilters(); }} className="ops-filters">
-          <label>{t("Actor")}<input maxLength={200} value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} /></label>
-          <label>{t("Action")}<input maxLength={150} placeholder={t("deployment.rollout")} value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} /></label>
-          <label>{t("From (local time)")}<input type="datetime-local" value={filters.since} onChange={(e) => setFilters({ ...filters, since: e.target.value })} /></label>
-          <label>{t("Before (local time)")}<input type="datetime-local" value={filters.until} onChange={(e) => setFilters({ ...filters, until: e.target.value })} /></label>
-          <button style={btn} disabled={loading}>{t("Apply filters")}</button>
-          <button type="button" style={btn} disabled={loading} onClick={() => void download()}>{t("Download JSON · up to 200 entries")}</button>
-        </form>
-        {err && <p role="alert" style={{ color: "var(--bad)" }}>{err}</p>}
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr>
-                {["#", "Time", "User", "Action", "Target", "Details", "Hash"].map((h) => (
-                  <th key={h} style={th}>{t(h)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((e) => {
-                const d = JSON.stringify(e.details);
-                return (
-                  <tr key={e.seq}>
-                    <td style={td}>{e.seq}</td>
-                    <td style={td}>{fmtTime(e.ts)}</td>
-                    <td style={td}>{e.actor}</td>
-                    <td style={td}><span style={badge(e.action.includes("denied") || e.action.includes("failed") ? "red" : "blue")}>{e.action}</span></td>
-                    <td style={td}>{e.target}</td>
-                    <td style={{ ...td, ...mono }} title={d}>{d.length > 70 ? d.slice(0, 70) + "…" : d}</td>
-                    <td style={{ ...td, ...mono }} title={e.hash}>{e.hash.slice(0, 10)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        {items.length === 0 && !err && !loading && <p style={muted}>{t("No entries found.")}</p>}
-        {next && <button style={{ ...btn, marginTop: 12 }} disabled={loading} onClick={() => void load(query, next)}>{t("Load more")}</button>}
-      </section>
-    </>
-  );
+  return <>
+    <header className="ops-heading"><div><h1>{t("Audit log")}</h1><p>{t("Who did what, and when. Each entry carries the hash of the one before it, so an edit or a gap shows.")}</p></div>
+      <div className="ui-actions"><button type="button" className="ui-button" disabled={loading} onClick={() => void download()}>{t("Download 200 entries")}</button>
+      <button className="ui-button" onClick={runVerify} disabled={busy}>{busy ? t("Verifying…") : t("Check that nothing was altered")}</button></div></header>
+    {verify && <p role="status" className="ops-callout"><span className={verify.ok ? "coverage-ok" : "coverage-missing"}>{verify.ok ? t("Nothing was altered") : t("The log was altered")}</span>{" "}
+      {verify.ok ? t("{n} entries checked.", { n: verify.checked }) : t("First bad entry: {n}. {reason}", { n: verify.bad_seq ?? "?", reason: verify.reason ?? "" })}</p>}
+    <form onSubmit={(e) => { e.preventDefault(); applyFilters(); }} className="ui-filters">
+      <label>{t("User")}<input maxLength={200} value={filters.actor} onChange={(e) => setFilters({ ...filters, actor: e.target.value })} /></label>
+      <label>{t("Action")}<input maxLength={150} placeholder="approval.approved" value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} /></label>
+      <label>{t("From")}<input type="datetime-local" value={filters.since} onChange={(e) => setFilters({ ...filters, since: e.target.value })} /></label>
+      <label>{t("Until")}<input type="datetime-local" value={filters.until} onChange={(e) => setFilters({ ...filters, until: e.target.value })} /></label>
+      <button className="ui-button" disabled={loading}>{t("Apply filters")}</button>
+    </form>
+    <ErrorNote text={err ?? ""} />
+    <section className="ops-panel">{items.length === 0 ? !err && (loading ? <p role="status">{t("Loading…")}</p> : <Empty title={t("No entries found.")} />)
+      : <div className="ui-scroll"><table className="ops-table audit-table"><thead><tr>{["Time", "User", "Action", "Target"].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
+        <tbody>{items.map(e => <tr key={e.seq}><td>{when(e.ts)}</td><td>{e.actor}</td>
+          <td><span className={/denied|failed|refused/.test(e.action) ? "coverage-missing" : undefined}>{e.action}</span>
+            <details><summary>{t("Details of entry {n}", { n: e.seq })}</summary><pre className="ops-code log-text">{JSON.stringify(e.details, null, 2)}{"\n"}{e.hash}</pre></details></td><td className="audit-target">{e.target}</td></tr>)}</tbody></table></div>}
+      {next && <button className="ui-button" disabled={loading} onClick={() => void load(query, next)}>{t("Load more")}</button>}</section>
+  </>;
 }
 
-export default function Page() {
-  return (
-    <main className="ops-workspace">
-      <h1 style={{ marginBottom: 4 }}>{t("Audit Log")}</h1>
-      <p style={{ ...muted, marginTop: 0 }}>{t("Append-only audit history. Approver access or higher required.")}</p>
-      <Gate min="approver">{() => <AuditView />}</Gate>
-    </main>
-  );
-}
+export default function Page() { return <main className="ops-workspace"><Gate min="approver">{() => <AuditView />}</Gate></main>; }

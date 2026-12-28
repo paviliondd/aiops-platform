@@ -73,11 +73,11 @@ function Slos({ me }: { me: Me }) {
     {edit && data && <Editor key={edit.id ?? "new"} start={edit} prometheus={data.prometheus} onDone={saved => { setEdit(null); if (saved) void reload(); }} />}
     {found && <section className="ops-panel"><h2>{t("Suggestions")}</h2>
       {found.metrics !== "available" && <p className="ops-callout">{t(`error:${found.metrics}`)} {t("Suggestions use pod readiness until request metrics are available.")}</p>}
-      {found.items.map(p => <div className="ui-line" key={p.id}><div><strong>{p.name}</strong> <small>{p.namespace} · {p.basis.metric === "readiness" ? t("Ready pods, checked every minute") : t("{ok}% of {n} requests succeeded in 24 hours", { ok: p.basis.success_24h ?? "—", n: (p.basis.requests_24h ?? 0).toLocaleString() })}</small></div>
+      {found.items.map(p => <div className="ui-line" key={p.id}><div><strong>{p.name}</strong> <small>{p.namespace}, {p.basis.metric === "readiness" ? t("Ready pods, checked every minute") : t("{ok}% of {n} requests succeeded in 24 hours", { ok: p.basis.success_24h ?? "—", n: (p.basis.requests_24h ?? 0).toLocaleString() })}</small></div>
         <span>{p.target}%</span><button className="ui-button" disabled={!!busy} onClick={() => adopt(p)}>{t("Use this")}</button></div>)}
       {!found.items.length && <Empty title={t("Nothing new to suggest.")} />}</section>}
     {!data ? !error && <p role="status">{t("Loading…")}</p> : data.items.map(row => <details className="ops-panel ui-slo" key={row.spec.id}>
-      <summary><div><State value={row.status?.state ?? "unknown"} /> <strong>{row.spec.name}</strong> <small>{row.spec.namespace} · {t("target {n}%", { n: row.spec.target })}</small></div>
+      <summary><div><State value={row.status?.state ?? "unknown"} /> <strong>{row.spec.name}</strong> <small>{row.spec.namespace}, {t("target {n}%", { n: row.spec.target })}</small></div>
         <div><Budget row={row} /><small>{row.status?.budget_used == null ? t("Not measured yet") : t("{n}% of the error budget used", { n: row.status.budget_used })}</small></div></summary>
       <dl className="ui-kv"><div><dt>{t("Success, {n} days", { n: row.spec.window_days })}</dt><dd>{row.status?.success == null ? "—" : `${row.status.success}%`}</dd></div>
         <div><dt>{t("Speed in the last hour")}</dt><dd>{row.status?.burn_1h == null ? "—" : `${row.status.burn_1h}×`}</dd></div>
@@ -90,7 +90,7 @@ function Slos({ me }: { me: Me }) {
         <button className="ui-button" disabled={!!busy} onClick={() => { if (window.confirm(t("Delete the SLO {name}? Its history is deleted too.", { name: row.spec.name }))) void run("delete", async () => { await postJson(`/api/slos/${row.spec.id}/delete`, {}); await reload(); }); }}>{t("Delete")}</button></div>}
     </details>)}
     {data && !data.items.length && !found && !edit && <section className="ops-panel"><Empty title={t("No SLO yet.")}>{t("Suggest SLOs reads what your services already achieve and proposes targets. Nothing is saved until you accept one.")}</Empty></section>}
-    {data && data.items.length > 0 && <p className="ops-subtle">{t("Alert rules")}: {data.rules.map(r => `${r.long} + ${r.short} ≥ ${r.burn}× (${t(`severity:${r.severity}`).toLowerCase()})`).join(" · ")}</p>}
+    {data && data.items.length > 0 && <p className="ops-subtle">{t("Alert rules")}: {data.rules.map(r => `${r.long} + ${r.short} ≥ ${r.burn}× (${t(`severity:${r.severity}`).toLowerCase()})`).join(", ")}</p>}
   </>;
 }
 export default function Page() { return <main className="ops-workspace"><Gate min="viewer">{me => <Slos me={me} />}</Gate></main>; }

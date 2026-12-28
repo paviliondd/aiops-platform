@@ -11,7 +11,7 @@ type Scan = { workloads: number; coverage: Record<string, string>; counts: Recor
 function Posture() {
   const { clusters, error: clusterError } = useClusters();
   const [cluster, setCluster] = useState(""), [namespace, setNamespace] = useState(""), [scan, setScan] = useState<Scan | null>(null), [error, setError] = useState("");
-  useEffect(() => { if (clusters.length === 1) setCluster(clusters[0].id); }, [clusters]);
+  useEffect(() => { if (clusters.length) { setCluster(clusters[0].id); setNamespace(clusters[0].namespaces[0] ?? ""); } }, [clusters]);
   useEffect(() => {
     setScan(null); setError("");
     if (!cluster || !namespace) return;
@@ -27,10 +27,10 @@ function Posture() {
     <ErrorNote text={error || clusterError} />
     {!namespace ? <section className="ops-panel"><Empty title={t("Select a namespace to check.")} /></section> : !scan ? !error && <p role="status">{t("Checking…")}</p> : <>
       {missing.length > 0 && <p className="ops-callout">{t("Could not read: {list}", { list: missing.map(([kind]) => kind).join(", ") })}</p>}
-      <p>{t("{n} workloads", { n: scan.workloads })} · {(["high", "medium", "low"] as const).map(level => `${scan.counts[level]} ${t(`severity:${level}`).toLowerCase()}`).join(" · ")}</p>
+      <p>{t("{n} workloads", { n: scan.workloads })}, {(["high", "medium", "low"] as const).map(level => `${scan.counts[level]} ${t(`severity:${level}`).toLowerCase()}`).join(", ")}</p>
       {scan.items.map(item => <details key={item.kind + item.name} className="ops-panel" open={item.findings.some(f => f.severity === "high") || undefined}>
-        <summary><strong>{item.name}</strong> <small>{item.kind} · {item.findings.length ? t("{n} findings", { n: item.findings.length }) : `✓ ${t("no findings")}`}</small></summary>
-        <ul className="ui-findings">{item.findings.map((f, i) => <li key={i}><Severity value={f.severity} /><div><b>{pick(f.title)}</b>{f.container && <small> · {f.container}</small>}<p>{pick(f.fix)}</p></div></li>)}</ul>
+        <summary><strong>{item.name}</strong> <small>{item.kind}, {item.findings.length ? t("{n} findings", { n: item.findings.length }) : `✓ ${t("no findings")}`}</small></summary>
+        <ul className="ui-findings">{item.findings.map((f, i) => <li key={i}><Severity value={f.severity} /><div><b>{pick(f.title)}</b>{f.container && <small>, {f.container}</small>}<p>{pick(f.fix)}</p></div></li>)}</ul>
       </details>)}
       {!scan.items.length && <section className="ops-panel"><Empty title={t("This namespace has no workloads.")} /></section>}
     </>}

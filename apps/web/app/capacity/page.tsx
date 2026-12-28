@@ -20,7 +20,7 @@ function Request({ item }: { item: Item }) {
   const { busy, error, run } = useRun(), [sent, setSent] = useState("");
   const { suggested: s } = item;
   if (item.gitops) return <p className="ops-subtle">{t("GitOps manages this workload. Change these values in its repository.")}</p>;
-  if (sent) return <p role="status"><a href={`/approvals#${encodeURIComponent(sent)}`}>{t("Open approval request ↗")}</a> {t("Another person must approve it.")}</p>;
+  if (sent) return <p role="status"><a href={`/approvals#${encodeURIComponent(sent)}`}>{t("Open approval request")}</a> {t("Another person must approve it.")}</p>;
   return <><div className="ui-actions"><button className="ui-button" disabled={!!busy} onClick={() => run("propose", async () => {
     const r = await postJson<{ id: string }>(`/api/clusters/${encodeURIComponent(item.cluster_id)}/proposals`, { action: { type: "patch_resource", kind: item.kind, namespace: item.namespace, name: item.name,
       patch: { spec: { template: { spec: { containers: [{ name: item.container, resources: { requests: { cpu: s.cpu, memory: s.memory }, limits: { memory: s.memory_limit } } }] } } } } } });
@@ -51,7 +51,7 @@ function Capacity({ me }: { me: Me }) {
         <div className="now-metric"><span>{t("Memory that can be freed")}</span><strong>{data.savings.memory_gib}</strong><small>GiB</small></div>
         <div className="now-metric"><span>{t("Possible saving")}</span><strong>{data.savings.monthly === null ? "—" : money(data.savings.monthly, data.savings.currency)}</strong><small>{data.savings.monthly === null ? t("Enter prices to see money") : t("per month, once nodes are removed")}</small></div></div>
       <div className="ui-chips" role="group" aria-label={t("Filter by state")}>{verdicts.map(v => <button key={v} aria-pressed={filter === v} onClick={() => setFilter(filter === v ? "" : v)}><State value={v} /> <b>{data.items.filter(i => i.verdict === v).length}</b></button>)}</div>
-      {items.map(i => <details className="ops-panel" key={`${i.cluster_id}${i.namespace}${i.kind}${i.name}${i.container}`}><summary className="ui-summary"><State value={i.verdict} /> <strong>{i.name}</strong> <small>{i.namespace} · {i.container} · {t("{n} pods", { n: i.replicas })}</small>{i.monthly !== null && i.monthly > 0 && <b>{money(i.monthly, data.savings.currency)}</b>}</summary>
+      {items.map(i => <details className="ops-panel" key={`${i.cluster_id}${i.namespace}${i.kind}${i.name}${i.container}`}><summary className="ui-summary"><State value={i.verdict} /> <strong>{i.name}</strong> <small>{i.namespace}, {i.container}, {t("{n} pods", { n: i.replicas })}</small>{i.monthly !== null && i.monthly > 0 && <b>{money(i.monthly, data.savings.currency)}</b>}</summary>
         {i.reasons.length > 0 && <ul className="ui-facts">{i.reasons.map(r => <li key={r}>{t(`reason:${r}`)}</li>)}</ul>}
         <div className="ui-table"><table><thead><tr><th /><th>{t("Used")}</th><th>{t("Now")}</th><th>{t("Suggested")}</th></tr></thead><tbody>
           <tr><th scope="row">{t("CPU request")}</th><td>{cores(i.cpu_p90)} <small>{t("average {n}", { n: cores(i.cpu_average) })}</small></td><td>{i.current.cpu ?? "—"}</td><td><b>{i.suggested.cpu}</b></td></tr>

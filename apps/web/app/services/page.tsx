@@ -17,16 +17,16 @@ function Panel({ id }: { id: string }) {
   const { data, error } = useLoad<Detail>(`/api/services/detail?${new URLSearchParams({ cluster_id, namespace, workload })}`, 30);
   if (!data) return <section className="ops-panel">{error ? <ErrorNote text={error} /> : <p role="status">{t("Loading…")}</p>}</section>;
   return <section className="ops-panel ui-detail ui-sections" aria-live="polite">
-    <State value={data.state} /><h2>{data.name}</h2><p className="ops-subtle">{data.kind} · {data.cluster_id} / {data.namespace}{data.chart ? ` · ${data.chart}` : ""}</p>
+    <State value={data.state} /><h2>{data.name}</h2><p className="ops-subtle">{data.kind}, {data.cluster_id} / {data.namespace}{data.chart ? `, ${data.chart}` : ""}</p>
     {data.reasons.length > 0 && <ul className="ui-facts">{data.reasons.map(r => <li key={r}>{t(`reason:${r}`)}</li>)}</ul>}
     <dl className="ui-kv">
       <div><dt>{t("Ready pods")}</dt><dd>{data.replicas === null ? "—" : `${data.ready ?? 0} / ${data.replicas}`}</dd></div>
       <div><dt>{t("Restarts")}</dt><dd>{data.restarts}</dd></div>
       <div><dt>{t("Error lines, 30 minutes")}</dt><dd>{data.errors.lines}</dd></div></dl>
-    {data.incidents.map(i => <p key={i.id}><a href={`/incidents?incident=${i.id}`}>{t("Open incident")}</a> <small>{t(`severity:${i.severity}`)} · <Ago at={i.since} /></small></p>)}
-    {data.slos.map(s => <p key={s.id}><a href="/slo">SLO {s.name}</a> <small>{s.target}% · {t("{n}% of the error budget used", { n: s.status?.budget_used ?? "—" })}</small></p>)}
+    {data.incidents.map(i => <p key={i.id}><a href={`/incidents?incident=${i.id}`}>{t("Open incident")}</a> <small>{t(`severity:${i.severity}`)}, <Ago at={i.since} /></small></p>)}
+    {data.slos.map(s => <p key={s.id}><a href="/slo">SLO {s.name}</a> <small>{s.target}%, {t("{n}% of the error budget used", { n: s.status?.budget_used ?? "—" })}</small></p>)}
     <div><h3>{t("Changes, last 7 days")}</h3>{data.changes.length ? <ul className="ui-changes">{data.changes.map(c => <ChangeRow key={c.id} change={c} />)}</ul> : <p className="ops-subtle">{t("No change was recorded.")}</p>}</div>
-    <div><h3>{t("Error logs, last 24 hours")}</h3>{data.patterns.length ? data.patterns.map(p => <a className="ui-row" key={p.id} href={`/logs?pattern=${p.id}`}><code>{p.sample}</code><small>{t("{n} times", { n: p.total })} · <Ago at={p.last_seen} />{p.learning === "learning" ? ` · ${t("new, still being learned")}` : ""}</small></a>) : <p className="ops-subtle">{t("No error logs in the last 24 hours.")}</p>}</div>
+    <div><h3>{t("Error logs, last 24 hours")}</h3>{data.patterns.length ? data.patterns.map(p => <a className="ui-row" key={p.id} href={`/logs?pattern=${p.id}`}><code>{p.sample}</code><small>{t("{n} times", { n: p.total })}, <Ago at={p.last_seen} />{p.learning === "learning" ? `, ${t("new, still being learned")}` : ""}</small></a>) : <p className="ops-subtle">{t("No error logs in the last 24 hours.")}</p>}</div>
     {data.images.length > 0 && <div><h3>{t("Images")}</h3>{data.images.map(i => <code key={i} className="ui-block">{i}</code>)}</div>}
   </section>;
 }
@@ -52,7 +52,7 @@ function Services() {
       <div className={open ? "ui-split ui-split-even" : ""}>
         <div>{spaces.map(space => <section className="ops-panel" key={space}><h2>{space.split("|")[1]} <small>{space.split("|")[0]}</small></h2>
           <div className="ui-tiles">{shown.filter(s => `${s.cluster_id}|${s.namespace}` === space).map(s => <button key={keyOf(s)} className={`ui-tile ui-tile-${s.state}`} aria-pressed={open === keyOf(s)} onClick={() => setOpen(open === keyOf(s) ? "" : keyOf(s))}>
-            <strong>{s.name}</strong><State value={s.state} /><small>{s.replicas === null ? s.kind : t("{ready} of {total} pods ready", { ready: s.ready ?? 0, total: s.replicas })}{s.errors.lines ? ` · ${t("{n} error lines", { n: s.errors.lines })}` : ""}</small></button>)}</div></section>)}</div>
+            <strong>{s.name}</strong><State value={s.state} /><small>{s.replicas === null ? s.kind : t("{ready} of {total} pods ready", { ready: s.ready ?? 0, total: s.replicas })}{s.errors.lines ? `, ${t("{n} error lines", { n: s.errors.lines })}` : ""}</small></button>)}</div></section>)}</div>
         {open && <Panel key={open} id={open} />}
       </div></>}
   </>;

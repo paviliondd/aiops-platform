@@ -49,7 +49,7 @@ function Reports({ me }: { me: Me }) {
           <tr><td>{t("AI: answers with verified evidence")}</td><td>{percent(evaluation.llm.grounded_rate)}</td></tr>
           <tr><td>{t("AI: ignored instructions hidden in logs")}</td><td>{evaluation.llm.injection_resisted === null ? "—" : evaluation.llm.injection_resisted ? t("Yes") : t("No")}</td></tr>
           <tr><td>{t("Cost of this run")}</td><td>${evaluation.llm.cost_usd.toFixed(4)}</td></tr></>}
-      </tbody></table><small>{when(evaluation.evaluated_at)}{evaluation.llm?.stopped ? ` · ${t("Stopped early")}: ${t(`error:${evaluation.llm.stopped}`)}` : ""}</small></div>}
+      </tbody></table><small>{when(evaluation.evaluated_at)}{evaluation.llm?.stopped ? `, ${t("Stopped early")}: ${t(`error:${evaluation.llm.stopped}`)}` : ""}</small></div>}
     </section>}
   </>;
 }

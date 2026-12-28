@@ -34,10 +34,10 @@ const EXAMPLES: Localized[] = [
 function Path({ plan }: { plan: Plan }) {
   const c = plan.compute, lb = plan.load_balancer, zones = t("{n} zones", { n: plan.zones });
   const machine = c && { vm: t("servers"), container: t("containers"), kubernetes: t("Kubernetes nodes") }[c.kind];
-  const data = [plan.database && `${plan.database.engine === "mysql" ? "MySQL" : "PostgreSQL"}${plan.database.multi_zone ? ` · ${t("with standby")}` : ""}`, plan.cache && t("Cache"), plan.storage && t("Object storage"), plan.queue && t("Queue")].filter(Boolean) as string[];
+  const data = [plan.database && `${plan.database.engine === "mysql" ? "MySQL" : "PostgreSQL"}${plan.database.multi_zone ? `, ${t("with standby")}` : ""}`, plan.cache && t("Cache"), plan.storage && t("Object storage"), plan.queue && t("Queue")].filter(Boolean) as string[];
   const steps: { title: string; detail: string }[] = [];
   if (lb) steps.push({ title: lb.scheme === "public" ? t("Internet") : t("Internal network"), detail: lb.domain ?? "HTTPS 443" }, { title: t("Load balancer"), detail: lb.waf ? t("HTTPS + web firewall") : "HTTPS" });
-  if (c) steps.push({ title: `${c.count}${c.max_count ? `–${c.max_count}` : ""} ${machine}`, detail: `${t("private network")} · ${zones}` });
+  if (c) steps.push({ title: `${c.count}${c.max_count ? `–${c.max_count}` : ""} ${machine}`, detail: `${t("private network")}, ${zones}` });
   if (data.length) steps.push({ title: data.join(", "), detail: t("no route from the internet") });
   if (!steps.length) steps.push({ title: t("Private network"), detail: zones });
   return <ol className="iac-path" aria-label={t("Design")}>{steps.map(s => <li key={s.title}><strong>{s.title}</strong><small>{s.detail}</small></li>)}</ol>;
@@ -101,8 +101,8 @@ function Generator() {
 
     {bundle && <>
       <section className="ops-panel" aria-busy={busy !== ""}>
-        <h2 ref={result} tabIndex={-1}>{bundle.plan.name} · {CLOUDS[bundle.provider]} · {bundle.plan.region}</h2>
-        <p className="ops-subtle">{t(`status:${bundle.plan.environment}`)} · {bundle.source === "ai" ? t("Request read by AI, checked against your words") : t("Request read by built-in rules")}</p>
+        <h2 ref={result} tabIndex={-1}>{bundle.plan.name}, {CLOUDS[bundle.provider]}, {bundle.plan.region}</h2>
+        <p className="ops-subtle">{t(`status:${bundle.plan.environment}`)}, {bundle.source === "ai" ? t("Request read by AI, checked against your words") : t("Request read by built-in rules")}</p>
         <Path plan={bundle.plan} />
         {bundle.not_covered.length > 0 && <div className="ops-callout"><strong>{t("Not included")}</strong><List items={bundle.not_covered} /></div>}
         {bundle.required_inputs.length > 0 && <form className="iac-inputs" onSubmit={e => { e.preventDefault(); generate("inputs", { previous: bundle.plan }); }}>

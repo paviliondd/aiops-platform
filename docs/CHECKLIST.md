@@ -132,6 +132,7 @@ Tiến độ chi tiết phiên 07/11:
 - [x] GitOps PR UX/integration, timeline/recovery UI và mobile QA (2.7).
 - [x] Scale thật qua Docker sandbox, OPA/Postgres/approval; chống replay và unknown outcome; Temporal thật.
 - [x] Temporal timer 180s + rollout; không có metrics trả unknown. Approved inverse scale và từ chối rollback sai scope có tests.
+- [x] Từ sau 0.7.0: theo dõi 10 phút, mỗi phút một lần, bằng trạng thái workload nên không cần Prometheus; bước hoàn tác được duyệt cùng thay đổi và tự chạy khi workload không khỏe. Xem [FOUR-STAGES.md](FOUR-STAGES.md).
 - [x] Watchdog 180 giây với Prometheus TLS thật và inverse resource patch có approval riêng trong lab (2.9). Xem [bằng chứng Temporal/Prometheus](validation/phase2-3/temporal-prometheus-lab.json).
 - [x] Nghiệm thu watchdog trên VPS và khôi phục từ snapshot manifest đầy đủ (2.8–2.9).
 - [x] Nhận marker ArgoCD/Flux và chặn hot-fix đã nhận diện.

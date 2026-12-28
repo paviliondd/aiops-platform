@@ -33,7 +33,7 @@ function Users({ me }: { me: Me }) {
       <p className="ops-subtle">{t(`role-help:${role}`)}</p>
     </section>
     {!users ? !error && <p role="status">{t("Loading…")}</p> : users.map(u => <section className="ops-panel ui-user" key={u.username}>
-      <div><strong>{u.username}</strong><small>{[u.disabled && t("Disabled"), u.locked && t("Locked after failed sign-ins"), u.must_change && t("Must change password"), t("Created {time}", { time: when(u.created_at) })].filter(Boolean).join(" · ")}</small></div>
+      <div><strong>{u.username}</strong><small>{[u.disabled && t("Disabled"), u.locked && t("Locked after failed sign-ins"), u.must_change && t("Must change password"), t("Created {time}", { time: when(u.created_at) })].filter(Boolean).join(", ")}</small></div>
       <label>{t("Role")}<select value={u.role} disabled={busy || u.username === me.username} onChange={e => update(u.username, { role: e.target.value })}>{ROLES.map(r => <option key={r} value={r}>{t(`role:${r}`)}</option>)}</select></label>
       {u.username !== me.username && <div className="ui-actions">
         <button className="ui-button" disabled={busy} onClick={() => { setResetting(resetting === u.username ? "" : u.username); setTemporary(""); }}>{t("Reset password")}</button>

@@ -25,9 +25,10 @@ with psycopg.connect(URL, autocommit=True) as c:
     c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     c.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-from app import db, experience, inventory, main, resources  # noqa: E402
+from app import db, experience, inventory, main, resources, routes_clusters  # noqa: E402
 from app.analyzer import recognise  # noqa: E402
 from app.approvals import ApprovalService, PostgresApprovalStore  # noqa: E402
+from app.clusters import KubeReader  # noqa: E402
 from app.audit import AuditService, InMemoryAuditStore  # noqa: E402
 from app.documents import PostgresDocuments  # noqa: E402
 from app.execution import PostgresExecutionStore  # noqa: E402
@@ -156,5 +157,32 @@ for step in range(48 * 12):
         if r["metric"] == "disk": r["value"] -= r["total"] * step / 288 * (.025 if r["name"] in ("gp-node-a", "orders-db-data-0") else .001)
         else: r["value"] *= 1 + .25 * math.sin(step / 11 + len(r["name"])) + .08 * random.random()
     telemetry.add_resource_usage(now - timedelta(minutes=5 * step), rows)
+
+
+class SampleCluster(KubeReader):
+    """The live pages read from here, because the preview has no cluster."""
+    BAD = ("orders", "checkout")
+
+    def workloads(self, ns, kind):
+        if ns != "shop" or kind != "Deployment": return []
+        return [{"metadata": {"name": n, "namespace": ns, "uid": n, "generation": 4, "creationTimestamp": (now - timedelta(days=40)).isoformat()},
+                 "spec": {"replicas": 2, "selector": {"matchLabels": {"app": n}}, "template": {"spec": {"containers": [{"name": n, "image": f"shop/{n}:1.4.2", "resources": {"requests": {"cpu": "100m", "memory": "128Mi"}, "limits": {"memory": "256Mi"}}}]}}},
+                 "status": {"observedGeneration": 4, "replicas": 2, "updatedReplicas": 2, "readyReplicas": 0 if n in self.BAD else 2, "availableReplicas": 0 if n in self.BAD else 2}} for n in ("web", "orders", "checkout", "search", "catalog")]
+
+    def workload(self, ns, kind, name): return next(w for w in self.workloads(ns, kind) if w["metadata"]["name"] == name)
+
+    def replicasets(self, ns):
+        return [{"metadata": {"name": f"{w['metadata']['name']}-7d9f", "uid": f"{w['metadata']['name']}-rs", "annotations": {"deployment.kubernetes.io/revision": "4"}, "creationTimestamp": (now - timedelta(days=2)).isoformat(),
+                              "ownerReferences": [{"kind": "Deployment", "uid": w["metadata"]["uid"], "name": w["metadata"]["name"], "controller": True}]}, "spec": {**w["spec"]}, "status": w["status"]} for w in self.workloads(ns, "Deployment")]
+
+    def pods(self, ns):
+        return [{"metadata": {"name": f"{n}-7d9f-{s}", "uid": f"{n}-{s}", "ownerReferences": [{"kind": "ReplicaSet", "uid": f"{n}-rs", "name": f"{n}-7d9f", "controller": True}]}, "spec": {"containers": [{"name": n, "image": f"shop/{n}:1.4.2"}]},
+                 "status": {"phase": "Running", "containerStatuses": [{"name": n, "ready": n not in self.BAD, "restartCount": 9 if n in self.BAD else 0, "state": {"waiting": {"reason": "CrashLoopBackOff"}} if n in self.BAD else {"running": {}}}]}}
+                for n in ("web", "orders", "checkout", "search", "catalog") for s in ("x2x", "k8m")] if ns == "shop" else []
+
+    def logs(self, ns, name, container, previous=False): return "\n".join(REFUSED if container in self.BAD else ["INFO listening on :8080", "INFO GET /healthz 200"])
+
+
+routes_clusters.KubeReader = SampleCluster
 print("incident", current["id"], flush=True)
 uvicorn.run(main.app, host="0.0.0.0", port=8000, log_level="warning")

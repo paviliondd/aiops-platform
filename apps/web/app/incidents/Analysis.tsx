@@ -50,13 +50,13 @@ export function AiPlan({ plan, evidence }: { plan: Plan; evidence?: unknown }) {
   return <section>
     <h3>{t("AI conclusion")}</h3>
     {summary?.cause && <p className="incident-rca-cause">{summary.cause}</p>}
-    <p className="ops-subtle">{t("Model confidence")}: {summary?.confidence === null || summary === null ? "—" : `${summary.confidence}%`}{plan.category ? ` · ${t(`category:${plan.category}`)}` : ""}</p>
+    <p className="ops-subtle">{t("Model confidence")}: {summary?.confidence === null || summary === null ? "—" : `${summary.confidence}%`}{plan.category ? `, ${t(`category:${plan.category}`)}` : ""}</p>
     {summary?.explanation && <p className="ops-copy incident-rca-text">{summary.explanation}</p>}
     {(plan.remediation?.length ?? 0) > 0 && <><h4>{t("What to do")}</h4><ol className="ui-steps">{plan.remediation!.map((step, i) => <li key={i}>
       <b>{step.title}</b> <span className="ui-risk">{t(`risk:${step.risk}`)}</span><p>{step.detail}</p>
       {step.verify && <p><i>{t("Check afterwards")}:</i> {step.verify}</p>}{step.rollback && <p><i>{t("If it goes wrong")}:</i> {step.rollback}</p>}</li>)}</ol></>}
     {quotes.length > 0 && <><h4>{t("Evidence it relied on")}</h4>{quotes.map((q, i) => <blockquote className="ui-quote" key={i}>
-      <code>{q.quote}</code><small>{t(`source:${q.source}`)} · {q.verified ? <span className="coverage-ok">✓ {t("Found in the collected evidence")}</span>
+      <code>{q.quote}</code><small>{t(`source:${q.source}`)}, {q.verified ? <span className="coverage-ok">✓ {t("Found in the collected evidence")}</span>
         : <span className="coverage-missing">! {t("Not found in the evidence. Do not rely on this quote.")}</span>}</small></blockquote>)}</>}
     {missing.length > 0 && <><h4>{t("Missing information")}</h4><ul className="ui-facts">{missing.map(m => <li key={m}>{m}</li>)}</ul></>}
     {(plan.prevention?.length ?? 0) > 0 && <><h4>{t("Prevent it next time")}</h4><ul className="ui-facts">{plan.prevention!.map(p => <li key={p}>{p}</li>)}</ul></>}
@@ -81,6 +81,6 @@ export function AskAi({ incidentId }: { incidentId: string }) {
     </form>
     {error && <p className="ui-error" role="alert">{error}</p>}
     {answer && <div className="ops-callout"><p>{answer.answer}</p><small>{t("Based on")}: {answer.cited_evidence.length ? answer.cited_evidence.map(s => t(`source:${s}`)).join(", ") : t("no evidence")}
-      {answer.insufficient_evidence ? ` · ${t("The evidence is not enough for a firm answer.")}` : ""}{answer.missing_telemetry.length ? ` · ${t("Missing")}: ${answer.missing_telemetry.join("; ")}` : ""}</small></div>}
+      {answer.insufficient_evidence ? `, ${t("The evidence is not enough for a firm answer.")}` : ""}{answer.missing_telemetry.length ? `, ${t("Missing")}: ${answer.missing_telemetry.join("; ")}` : ""}</small></div>}
   </details>;
 }

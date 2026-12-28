@@ -38,7 +38,7 @@ export default function Topology({ cluster, namespace, onOpen }: { cluster: stri
         {data.nodes.filter(n => n.column === column).map(n => <button key={n.id} data-node={n.id} className={focus && !near.has(n.id) ? "ui-node dim" : "ui-node"} onMouseEnter={() => setFocus(n.id)} onMouseLeave={() => setFocus("")} onFocus={() => setFocus(n.id)} onBlur={() => setFocus("")}
           onClick={() => { if (column === 2) onOpen(n.kind, n.name); }}>
           <strong>{n.name}</strong>{n.state && <State value={n.state} />}
-          <small>{n.missing ? t("This Service does not exist") : n.hosts ? n.hosts.join(", ") || t("any host") : n.ports ? n.ports.map(p => `:${p}`).join(" ") : `${n.kind}${n.replicas === null || n.replicas === undefined ? "" : ` · ${n.ready ?? 0}/${n.replicas}`}`}</small></button>)}</div>)}
+          <small>{n.missing ? t("This Service does not exist") : n.hosts ? n.hosts.join(", ") || t("any host") : n.ports ? n.ports.map(p => `:${p}`).join(" ") : `${n.kind}${n.replicas === null || n.replicas === undefined ? "" : `, ${n.ready ?? 0}/${n.replicas}`}`}</small></button>)}</div>)}
     </div>}
     <details><summary>{t("Connections as a table")}</summary><div className="ui-table"><table><thead><tr><th>{t("From")}</th><th>{t("To")}</th><th>{t("State")}</th></tr></thead><tbody>{data.edges.map(e => <tr key={e.from + e.to}><td>{e.from}</td><td>{e.to}</td><td>{e.broken ? t("broken") : t("connected")}</td></tr>)}</tbody></table></div></details>
   </section>;

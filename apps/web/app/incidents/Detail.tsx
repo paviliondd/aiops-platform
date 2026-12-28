@@ -26,7 +26,7 @@ const TABS = ["Diagnosis", "Evidence", "Timeline & notes", "AI history"];
 
 function entryText(e: Entry): string {
   if (e.kind === "observation_changed") return `${t(`observation:${e.previous ?? "unknown"}`)} → ${t(`observation:${e.state ?? "unknown"}`)}`;
-  return `${t(`event:${e.kind}`)}${e.kind === "assigned" ? `: ${e.assignee ?? t("nobody")}` : ""}${e.actor ? ` · ${e.actor}` : ""}`;
+  return `${t(`event:${e.kind}`)}${e.kind === "assigned" ? `: ${e.assignee ?? t("nobody")}` : ""}${e.actor ? `, ${e.actor}` : ""}`;
 }
 
 function EvidenceView({ evidence }: { evidence: unknown }) {
@@ -89,7 +89,7 @@ export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: stri
   if (!row) return <section className="ops-panel">{error ? <ErrorNote text={error} /> : <p role="status">{t("Loading…")}</p>}</section>;
   const analyzing = row.analysis_status === "running" || busy === "analyze", resolved = row.status === "resolved";
   return <section className="ops-panel ui-detail" aria-labelledby="incident-title">
-    <button className="ui-back" onClick={onBack}>← {t("Back to the list")}</button>
+    <button className="ui-back" onClick={onBack}>{t("Back to the list")}</button>
     <header className="detail-head">
       <h2 id="incident-title">{row.workload.name}</h2>
       <Severity value={row.severity} /><Status value={row.status} />{row.escalated_at && !resolved && <span className="ops-critical">{t("Escalated")}</span>}
@@ -109,7 +109,7 @@ export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: stri
       <label>{t("What fixed it?")}<textarea required maxLength={2000} rows={3} value={text} onChange={e => setText(e.target.value)} /><small>{t("The next person who meets this incident will read it.")}</small></label>
       <button className="ops-button" disabled={!!busy || !text.trim()}>{t("Resolve incident")}</button></form>}
     <ErrorNote text={error} />
-    {resolved && row.resolution && <p className="ops-callout"><b>{t("Resolution")}:</b> {row.resolution} · {row.resolved_by}</p>}
+    {resolved && row.resolution && <p className="ops-callout"><b>{t("Resolution")}:</b> {row.resolution}, {row.resolved_by}</p>}
     {resolved && !row.resolution && <p className="ops-callout">{t("Closed automatically after the workload stayed healthy.")}</p>}
     <div className="ops-tabs ops-detail-tabs" role="group" aria-label={t("Incident views")}>{TABS.map(name =>
       <button key={name} className={tab === name ? "active" : ""} aria-pressed={tab === name} onClick={() => openTab(name)}>{t(name)}</button>)}</div>
@@ -142,8 +142,8 @@ export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: stri
       {row.timeline_omitted > 0 && <p className="ops-subtle">{t("{n} intermediate events are not shown.", { n: row.timeline_omitted })}</p>}
     </>}
     {tab === "AI history" && (attempts === null ? <p role="status">{t("Loading…")}</p> : !attempts.length ? <p className="ops-copy">{t("AI has not analyzed this incident yet.")}</p>
-      : attempts.map(a => <details key={a.id} className="ui-attempt"><summary>{when(a.at)} · {a.status === "complete" ? t("Complete") : t("Failed")} · {a.model ?? "—"}</summary>
-        <p className="ops-subtle">{a.actor} · {duration(a.duration_ms / 1000)} · {a.input_tokens ?? 0} / {a.output_tokens ?? 0} token · ${(a.cost_usd ?? 0).toFixed(4)} · {t("Evidence")} {a.evidence_hash.slice(0, 12)}</p>
+      : attempts.map(a => <details key={a.id} className="ui-attempt"><summary>{when(a.at)}, {a.status === "complete" ? t("Complete") : t("Failed")}, {a.model ?? "—"}</summary>
+        <p className="ops-subtle">{a.actor}, {duration(a.duration_ms / 1000)}, {a.input_tokens ?? 0} / {a.output_tokens ?? 0} token, ${(a.cost_usd ?? 0).toFixed(4)}, {t("Evidence")} {a.evidence_hash.slice(0, 12)}</p>
         {a.error && <p>{t(`error:${a.error}`)}</p>}{a.plan && <AiPlan plan={a.plan} />}</details>))}
     <p className="ops-subtle"><a href={incidentHref({ cluster: row.cluster_id, namespace: row.namespace }, row.id)}>{t("Link to this incident")}</a></p>
   </section>;

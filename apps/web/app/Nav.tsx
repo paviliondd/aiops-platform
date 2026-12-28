@@ -19,7 +19,7 @@ const groups: { id: string; label: string; items: Item[] }[] = [
     { href: "/oncall", label: "On-call" }, { href: "/runbooks", label: "Runbooks" }, { href: "/gitops", label: "GitOps PR", min: "operator" }, { href: "/iac", label: "Create infrastructure" }] },
   { id: "improve", label: "Improve", items: [
     { href: "/reports", label: "Reports" }, { href: "/capacity", label: "Right-sizing" }, { href: "/posture", label: "Configuration check" }, { href: "/finops", label: "Costs" },
-    { href: "/decisions", label: "Decisions" }, { href: "/audit", label: "Audit", min: "approver" }] },
+    { href: "/audit", label: "Audit", min: "approver" }] },
   { id: "settings", label: "Settings", items: [
     { href: "/alerts", label: "Alerts & channels", min: "admin" }, { href: "/noise", label: "Alert noise" }, { href: "/learning", label: "Error detection" }, { href: "/llm", label: "AI provider" },
     { href: "/users", label: "Accounts", min: "admin", local: true }, { href: "/tools", label: "Secret scrubber" }] },

@@ -13,7 +13,7 @@ const wait = ms => new Promise(done => setTimeout(done, ms));
   page.on("response", r => { if (r.status() >= 400) problems.add(`${r.status()} ${r.url()}`); });
   await page.setCookie({ name: "aiops_lang", value: lang, url: base });
   await page.goto(`${base}/now`, { waitUntil: "networkidle2" });
-  if (!await page.$("input[type=password]")) throw new Error("the sign-in form did not appear");
+  if (!await page.waitForSelector("input[type=password]", { timeout: 25000 }).catch(() => null)) throw new Error("the sign-in form did not appear");
   await (await page.$("form input")).type("admin");
   await page.type("input[type=password]", process.env.PW);
   await page.keyboard.press("Enter");

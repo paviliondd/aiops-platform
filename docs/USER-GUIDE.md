@@ -106,7 +106,7 @@ Xem [bốn chặng của một sự cố](FOUR-STAGES.md).
 
 1. Mở **Tạo hạ tầng (`/iac`)**, gõ điều bạn cần bằng lời, ví dụ "tạo 2 EC2 trên 2 AZ có ALB chuẩn least privilege", rồi bấm **Tạo Terraform**.
 2. Đọc phần hệ thống đã tự chọn, điền các giá trị chỉ bạn biết, sửa bằng một câu tiếp theo nếu cần, rồi tải ZIP. Xem [hướng dẫn đầy đủ](IAC-GENERATOR.md).
-3. Mở **Decisions (`/decisions`)** để xem bảng tổng hợp toàn bộ quyết định vận hành (kết quả phân tích RCA của AI, hàng đợi phê duyệt đang mở, lịch sử thực thi và Runbook Memory).
+3. Mở **Phê duyệt (`/approvals`)** để xem thay đổi đang chờ, thay đổi đã chạy và kết quả theo dõi 10 phút sau đó. Kết luận của AI nằm trong từng sự cố. Địa chỉ cũ `/decisions` tự chuyển về trang này.
 4. Trong **Incidents (`/incidents`)**, ngoài nút phân tích RCA (`RCAGraphAgent`), người dùng có thể đặt câu hỏi trực tiếp tại mục **Hỏi đáp điều tra sự cố (Read-Only)**; câu trả lời luôn đính kèm các trường bằng chứng được trích dẫn (`cited_evidence`).
 5. Trong **FinOps (`/finops`)**, sau khi tải CSV hoặc đọc snapshot AWS Billing View, bấm **Phân tích nguyên nhân biến động (AI)** để trợ lý FinOps chỉ đọc giải thích các dịch vụ làm tăng/giảm chi phí với kiểm tra đối soát toán học (`total - previous == delta`).
 6. Trong **Audit (`/audit`)**, Approver hoặc Admin có thể lọc theo người thực hiện, hành động và mốc giờ địa phương, bấm **Tải JSON** (tối đa 200 bản ghi) hoặc **Kiểm tra chuỗi hash** để xác minh tính toàn vẹn toàn bộ nhật ký. Xem thêm chi tiết tại [HANDOVER-AND-DEPLOYMENT-GUIDE.md](HANDOVER-AND-DEPLOYMENT-GUIDE.md).

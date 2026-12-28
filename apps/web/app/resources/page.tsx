@@ -18,7 +18,7 @@ function Meter({ percent, high = 80, bare, children }: { percent: number | null;
   if (percent === null) return <small>{children ?? t("not measured")}</small>;
   const near = percent >= high;
   return <div className="ui-share"><div className="ui-budget" aria-hidden="true"><b className={near ? "over" : ""} style={{ width: `${Math.min(100, Math.max(percent, 1))}%` }} /></div>
-    <small>{near ? <span className="ops-critical"><span aria-hidden="true">▲ </span>{bare ? t("nearly full") : `${Math.round(percent)}%`}</span> : !bare && `${Math.round(percent)}%`}{children && <>{(near || !bare) && " · "}{children}</>}</small></div>;
+    <small>{near ? <span className="ops-critical"><span aria-hidden="true">▲ </span>{bare ? t("nearly full") : `${Math.round(percent)}%`}</span> : !bare && `${Math.round(percent)}%`}{children && <>{(near || !bare) && ", "}{children}</>}</small></div>;
 }
 
 function Tile({ label, used, total, format, note, high }: { label: string; used: number | null; total: number | null; format: (n: number) => string; note?: string; high?: number }) {
@@ -67,17 +67,17 @@ function Table({ first, columns, children }: { first: string; columns: string[];
 
 function NodeDetails({ node: n }: { node: Node }) {
   const waiting = [["CPU", n.cpu.waiting], [t("Memory"), n.memory.waiting], [t("Disk"), n.disk.waiting]] as [string, number | null][];
-  const facts: [string, ReactNode][] = [[t("Kubernetes"), n.version], [t("System"), [n.os, n.kernel, n.architecture].filter(Boolean).join(" · ")], [t("Container runtime"), n.runtime], [t("Machine type"), n.machine], [t("Zone"), n.zone],
+  const facts: [string, ReactNode][] = [[t("Kubernetes"), n.version], [t("System"), [n.os, n.kernel, n.architecture].filter(Boolean).join(", ")], [t("Container runtime"), n.runtime], [t("Machine type"), n.machine], [t("Zone"), n.zone],
     [t("Processes"), n.pids.used !== null && n.pids.total ? t("{used} of {total}", { used: n.pids.used, total: n.pids.total }) : null], [t("Inodes used"), n.disk.inodes_percent !== null ? `${n.disk.inodes_percent}%` : null],
     [t("Disk for images"), n.image_disk?.used != null && n.image_disk.total ? t("{used} of {total}", { used: bytes(n.image_disk.used), total: bytes(n.image_disk.total) }) : null], [t("Swap used"), n.memory.swap ? bytes(n.memory.swap) : null],
-    [t("Time lost waiting (last minute)"), waiting.some(w => w[1] !== null) ? waiting.filter(w => w[1] !== null).map(([name, v]) => `${name} ${v}%`).join(" · ") : null]];
+    [t("Time lost waiting (last minute)"), waiting.some(w => w[1] !== null) ? waiting.filter(w => w[1] !== null).map(([name, v]) => `${name} ${v}%`).join(", ") : null]];
   return <dl className="ui-details">{facts.filter(f => f[1]).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
 function Nodes({ rows, cluster, open, onOpen }: { rows: Node[]; cluster: string; open: string; onOpen: (id: string) => void }) {
   const worst = (n: Node) => n.ready ? Math.max(n.disk.percent ?? 0, n.memory.percent ?? 0, n.cpu.percent ?? 0) : 1000;
   return <Table first={t("Node")} columns={["CPU", t("Memory"), t("Disk"), t("Network"), t("Pods")]}>{[...rows].sort((a, b) => worst(b) - worst(a) || a.name.localeCompare(b.name)).map(n => <Row key={n.name} id={`node-${n.name}`} open={open === n.name} onOpen={() => onOpen(n.name)} title={n.name}
-    sub={<>{n.ready ? t("Ready") : <span className="ops-critical"><span aria-hidden="true">▲ </span>{t("Not answering")}</span>}{n.cordoned && ` · ${t("takes no new pods")}`}{n.pressures.length > 0 && <span className="ops-critical"> · {n.pressures.join(", ")}</span>}{n.roles.length > 0 && ` · ${n.roles.join(", ")}`}</>}
+    sub={<>{n.ready ? t("Ready") : <span className="ops-critical"><span aria-hidden="true">▲ </span>{t("Not answering")}</span>}{n.cordoned && `, ${t("takes no new pods")}`}{n.pressures.length > 0 && <span className="ops-critical">, {n.pressures.join(", ")}</span>}{n.roles.length > 0 && `, ${n.roles.join(", ")}`}</>}
     cells={[["CPU", <Meter key="c" percent={n.cpu.percent} high={90}>{n.cpu.total !== null && n.cpu.used !== null ? t("{used} of {total}", { used: cores(n.cpu.used), total: cores(n.cpu.total) }) : undefined}</Meter>],
       [t("Memory"), <Meter key="m" percent={n.memory.percent} high={90}>{n.memory.total !== null && n.memory.used !== null ? t("{used} of {total}", { used: bytes(n.memory.used), total: bytes(n.memory.total) }) : undefined}</Meter>],
       [t("Disk"), <Fragment key="d"><Meter percent={n.disk.percent}>{n.disk.total !== null && n.disk.used !== null ? t("{used} of {total}", { used: bytes(n.disk.used), total: bytes(n.disk.total) }) : undefined}</Meter>{n.days_left !== null && n.days_left <= 30 && <small className="ui-block">{fullIn(n.days_left)}</small>}</Fragment>],
@@ -91,7 +91,7 @@ function Namespaces({ rows, cluster, elsewhere }: { rows: Space[]; cluster: stri
     cells={[["CPU", <Fragment key="c">{n.cpu === null ? "—" : cores(n.cpu)}<small className="ui-block">{t("reserved {n}", { n: cores(n.cpu_requested) })}</small></Fragment>],
       [t("Memory"), <Fragment key="m">{n.memory === null ? "—" : bytes(n.memory)}<small className="ui-block">{t("reserved {n}", { n: bytes(n.memory_requested) })}</small></Fragment>],
       [t("Network"), <small key="n" className="ui-flow"><span>↓ {rate(n.rx)}</span><span>↑ {rate(n.tx)}</span></small>],
-      [t("Pods"), <Fragment key="p">{n.pods}<small className="ui-block">{[n.pending && t("{n} waiting", { n: n.pending }), n.failed && t("{n} failed", { n: n.failed }), n.restarts && t("{n} restarts", { n: n.restarts })].filter(Boolean).join(" · ")}</small></Fragment>],
+      [t("Pods"), <Fragment key="p">{n.pods}<small className="ui-block">{[n.pending && t("{n} waiting", { n: n.pending }), n.failed && t("{n} failed", { n: n.failed }), n.restarts && t("{n} restarts", { n: n.restarts })].filter(Boolean).join(", ")}</small></Fragment>],
       [t("Volumes"), <Fragment key="v">{n.volumes}{n.volume_size > 0 && <small className="ui-block">{bytes(n.volume_size)}</small>}{n.storage !== null && <small className="ui-block">{t("temporary {n}", { n: bytes(n.storage) })}</small>}</Fragment>]]} />)}</Table>
     {elsewhere > 0 && <p className="ops-subtle">{t("{n} more pods run in namespaces not shown here, such as kube-system or AIOps itself.", { n: elsewhere })}</p>}</>;
 }
@@ -110,7 +110,7 @@ function Quotas({ rows }: { rows: Quota[] }) {
 }
 
 function Jobs({ rows }: { rows: Job[] }) {
-  return <Table first={t("Job")} columns={[t("Schedule"), t("Last run"), t("Last success"), t("State")]}>{[...rows].sort((a, b) => Number(b.failed) - Number(a.failed) || a.name.localeCompare(b.name)).map(j => <Row key={`${j.namespace}/${j.kind}/${j.name}`} id={j.name} title={j.name} sub={`${j.kind} · ${j.namespace}`}
+  return <Table first={t("Job")} columns={[t("Schedule"), t("Last run"), t("Last success"), t("State")]}>{[...rows].sort((a, b) => Number(b.failed) - Number(a.failed) || a.name.localeCompare(b.name)).map(j => <Row key={`${j.namespace}/${j.kind}/${j.name}`} id={j.name} title={j.name} sub={`${j.kind}, ${j.namespace}`}
     cells={[[t("Schedule"), j.schedule ? <code key="s">{j.schedule}</code> : "—"], [t("Last run"), j.last_run ? <Ago key="r" at={j.last_run} /> : "—"], [t("Last success"), j.last_success ? <Ago key="o" at={j.last_success} /> : "—"],
       [t("State"), j.failed ? <Fragment key="f"><span className="ops-critical"><span aria-hidden="true">▲ </span>{t("Failed")}</span>{j.reason && <small className="ui-block">{j.reason}</small>}</Fragment> : j.suspended ? t("Paused") : j.active ? t("Running") : t("OK")]]} />)}</Table>;
 }
@@ -139,13 +139,13 @@ function Page_() {
   const silent = data ? data.nodes.filter(n => n.source !== "kubelet").map(n => n.name) : [];
   return <>
     <header className="ops-heading"><div><h1>{t("Resources")}</h1><p>{t("What the whole cluster has, how much is used and what runs out first. Measured every minute.")}</p></div></header>
-    {clusters.length > 1 && <div className="ui-filters"><label>{t("Cluster")}<select value={cluster} onChange={e => { setOpen(""); setCluster(e.target.value); }}>{clusters.map(c => <option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}</select></label></div>}
+    {clusters.length > 1 && <div className="ui-filters"><label>{t("Cluster")}<select value={cluster} onChange={e => { setOpen(""); setCluster(e.target.value); }}>{clusters.map(c => <option key={c.id} value={c.id}>{c.display_name}, {c.environment}</option>)}</select></label></div>}
     <ErrorNote text={error || clusterError} />
     {!data ? !error && !clusterError && <p role="status">{t("Loading…")}</p> : <>
       {data.stale && <p className="ops-callout" role="status">{t("These figures are old. The collector may have stopped.")} <Ago at={data.at} /></p>}
       {problem && <p className="ops-callout" role="status">{t(problem)}{silent.length > 0 && <> {t("Nodes")}: {silent.slice(0, 10).join(", ")}{silent.length > 10 && ` +${silent.length - 10}`}</>}</p>}
       <Summary data={data} />
-      {data.findings.length > 0 && <section className="ops-panel"><h2>{t("Needs attention")}</h2><ul className="ui-findings">{data.findings.slice(0, 20).map(i => <li key={`${i.check}/${i.namespace}/${i.target}/${i.facts.resource ?? i.facts.condition ?? ""}`}><Severity value={i.level} /><div><b>{i.check === "cluster_full" ? t(i.target === "cpu" ? "CPU" : "Memory") : i.target}</b> <small>{t(`check:${i.check}`)}{i.namespace && ` · ${i.namespace}`}</small><p>{explain(i)}</p></div></li>)}</ul></section>}
+      {data.findings.length > 0 && <section className="ops-panel"><h2>{t("Needs attention")}</h2><ul className="ui-findings">{data.findings.slice(0, 20).map(i => <li key={`${i.check}/${i.namespace}/${i.target}/${i.facts.resource ?? i.facts.condition ?? ""}`}><Severity value={i.level} /><div><b>{i.check === "cluster_full" ? t(i.target === "cpu" ? "CPU" : "Memory") : i.target}</b> <small>{t(`check:${i.check}`)}{i.namespace && `, ${i.namespace}`}</small><p>{explain(i)}</p></div></li>)}</ul></section>}
       <section className="ops-panel">
         <div className="ui-chips" role="group" aria-label={t("Show")}>{TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => { setOpen(""); setTab(name); }}>{t(TAB_TEXT[name])} <small>{data[name].length}</small></button>)}</div>
         {data[tab].length > 8 && <div className="ui-filters"><label className="ui-grow">{t("Search")}<input type="search" maxLength={200} autoComplete="off" value={find} onChange={e => setFind(e.target.value)} /></label></div>}

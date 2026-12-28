@@ -75,9 +75,9 @@ function Incidents({ me }: { me: Me }) {
           </button>)}
           {!page.items.length && <Empty title={view === "active" && !q && !namespace && !severity ? t("No open incidents.") : t("Nothing matches these filters.")} />}
           {page.total > page.limit && <div className="history-pagination">
-            <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - page.limit))}>← {t("Previous")}</button>
+            <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - page.limit))}>{t("Previous")}</button>
             <span>{page.offset + 1}–{page.offset + page.items.length} / {page.total}</span>
-            <button disabled={page.next_offset === null} onClick={() => setOffset(page.next_offset ?? 0)}>{t("Next")} →</button></div>}
+            <button disabled={page.next_offset === null} onClick={() => setOffset(page.next_offset ?? 0)}>{t("Next")}</button></div>}
         </>}
       </section>
       {selected ? <Detail key={selected} id={selected} me={me} onOpen={select} onBack={() => select("")} onChanged={() => setReload(n => n + 1)} />

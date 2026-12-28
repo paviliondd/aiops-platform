@@ -26,7 +26,7 @@ case ${1:-} in
     docker rm -f $N-web >/dev/null 2>&1 || true
     docker run -d --rm --name $N-web --network container:$N-api -v "$dev:/w" -v "$ROOT/apps/web/app:/w/app:ro" -v "$ROOT/apps/web/lib:/w/lib:ro" -v "$ROOT/.local/web/node_modules:/w/node_modules:ro" \
       -e NEXT_TELEMETRY_DISABLED=1 -w /w node:22-alpine npx next dev -p 3000 >/dev/null
-    for _ in $(seq 40); do [[ $(docker logs $N-web 2>&1) == *Ready* ]] && { echo ready; exit 0; }; sleep 1; done
+    for _ in $(seq 40); do [[ $(docker logs $N-web 2>&1) == *Ready* ]] && { docker exec $N-web sh -c "for p in now runtime-config.js service-health; do wget -qO /dev/null http://localhost:3000/\$p; done"; echo ready; exit 0; }; sleep 1; done
     docker logs --tail 15 $N-web; exit 1;;
   shot)
     shift; docker image inspect $N-shot >/dev/null 2>&1 || docker build -q -t $N-shot scripts/dev/preview >/dev/null

@@ -67,7 +67,7 @@ function ContactForm({ contact, delivery, onSaved }: { contact: Contact; deliver
     <label>Email<input type="email" value={v.email} onChange={e => setV({ ...v, email: e.target.value.trim() })} />{!delivery.email && <small>{t("The server has no email account yet.")}</small>}</label>
     <label>{t("Phone, with country code")}<input type="tel" pattern="\+[1-9][0-9]{7,14}" placeholder="+84…" value={v.phone} onChange={e => setV({ ...v, phone: e.target.value.trim() })} />{!delivery.phone && <small>{t("Calls need a Twilio account on the server.")}</small>}</label>
     <ErrorNote text={error} />{result && <p role="status">{result}</p>}
-    <div className="ui-actions"><button className="ops-button" disabled={!!busy}>{t("Save")}</button><button type="button" className="ui-button" disabled={!!busy || !delivery.enabled} onClick={() => run("test", async () => { const r = await postJson<{ results: { kind: string; status: string }[] }>(`/api/oncall/contacts/${encodeURIComponent(contact.username)}/test`, {}); setResult(r.results.map(x => `${t(`contact:${x.kind}`)}: ${t(`delivery:${x.status}`)}`).join(" · ") || t("Nothing to test yet.")); })}>{t("Send me a test")}</button></div></form>;
+    <div className="ui-actions"><button className="ops-button" disabled={!!busy}>{t("Save")}</button><button type="button" className="ui-button" disabled={!!busy || !delivery.enabled} onClick={() => run("test", async () => { const r = await postJson<{ results: { kind: string; status: string }[] }>(`/api/oncall/contacts/${encodeURIComponent(contact.username)}/test`, {}); setResult(r.results.map(x => `${t(`contact:${x.kind}`)}: ${t(`delivery:${x.status}`)}`).join(", ") || t("Nothing to test yet.")); })}>{t("Send me a test")}</button></div></form>;
 }
 
 function OnCall({ me }: { me: Me }) {
@@ -83,7 +83,7 @@ function OnCall({ me }: { me: Me }) {
     {unreachable.length > 0 && <p className="ops-callout">{t("No contact details for: {names}. They cannot be paged.", { names: unreachable.join(", ") })}</p>}
     {edit && <ScheduleForm key={edit === "new" ? "new" : edit.id} start={edit === "new" ? null : edit} onDone={saved => { setEdit(null); if (saved) void reload(); }} />}
     {data.schedules.map(s => <section className="ops-panel" key={s.id}><h2>{s.name}</h2>
-      <p><strong>{s.now.username}</strong> {t("until {time}", { time: day(s.now.end) })}{s.now.override && <small> · {t("covering for {name}", { name: s.now.replaces ?? "" })}</small>}</p>
+      <p><strong>{s.now.username}</strong> {t("until {time}", { time: day(s.now.end) })}{s.now.override && <small>, {t("covering for {name}", { name: s.now.replaces ?? "" })}</small>}</p>
       <ol className="ui-shifts">{s.upcoming.map((u, i) => <li key={u.start} aria-current={i === 0 ? "true" : undefined}><b>{u.username}</b><small>{day(u.start)}</small></li>)}</ol>
       {s.overrides.filter(o => Date.parse(o.end) > Date.now()).map(o => <div className="ui-line" key={o.id}><small>{t("{name} covers from {from} to {to}", { name: o.username, from: when(o.start), to: when(o.end) })}</small>{atLeast(me.role, "operator") && <button className="ui-link" disabled={!!busy} onClick={() => run("remove", async () => { await postJson(`/api/oncall/schedules/${s.id}/overrides/${o.id}/delete`, {}); await reload(); })}>{t("Remove")}</button>}</div>)}
       <p className="ops-subtle">{t("Hand-over at {time}, {zone}", { time: s.handover, zone: s.timezone })}</p>

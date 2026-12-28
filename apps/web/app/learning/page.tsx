@@ -23,7 +23,7 @@ function Learning({ me }: { me: Me }) {
     <section className="ops-panel"><h2>{t("Mode")}</h2><div className="ui-modes">{["training", "shadow", "detect"].map(m => <label key={m} className={v.mode === m ? "active" : ""}><input type="radio" name="mode" disabled={!admin || !!busy} checked={v.mode === m} onChange={() => save({ ...data.settings, mode: m })} /><strong>{t(`mode:${m}`)}</strong><span>{t(`mode-help:${m}`)}</span></label>)}</div>
       <p className="ops-subtle">{t("{known} of {n} error patterns are usual by now.", { known: data.patterns.known, n: data.patterns.sampled })}</p></section>
     <section className="ops-panel"><h2>{data.settings.mode === "detect" ? t("Reported recently") : t("Would have been reported")}</h2>
-      {data.detections.map(d => <div className="ui-line ui-line-top" key={d.id}><div><strong>{d.workload.split("/")[1]}</strong> <small>{d.namespace} · {t(`verdict:${d.verdict}`)} · <Ago at={d.last_at} /></small>
+      {data.detections.map(d => <div className="ui-line ui-line-top" key={d.id}><div><strong>{d.workload.split("/")[1]}</strong> <small>{d.namespace}, {t(`verdict:${d.verdict}`)}, <Ago at={d.last_at} /></small>
         <a className="ui-row" href={`/logs?pattern=${d.pattern_id}`}><code>{d.template}</code></a>
         <small>{d.verdict === "spike" ? t("{n} lines in 10 minutes, usually {usual}", { n: d.peak, usual: d.usual ?? 0 }) : t("{n} lines in 10 minutes, never seen before", { n: d.peak })}</small></div>
         {atLeast(me.role, "operator") && d.verdict === "new" && <button className="ui-button" disabled={!!busy} onClick={() => run(d.id, async () => { await postJson(`/api/error-logs/${d.pattern_id}/learning`, { decision: "known" }); await reload(); })}>{t("This is usual")}</button>}</div>)}

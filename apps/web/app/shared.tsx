@@ -80,8 +80,8 @@ export function changeText(c: Change): string {
   return `${t(`change:${c.change}`)}: ${before} → ${cut > 0 ? after.slice(after.lastIndexOf(":")) : after}`;
 }
 export function ChangeRow({ change: c, lead }: { change: Change; lead?: string }) {
-  return <li className="ui-change"><small>{lead ?? <Ago at={c.at} />}</small><div><b>{c.workload.split("/")[1]}</b> <small>{c.workload.split("/")[0]} · {c.namespace}</small>
-    <p>{changeText(c)}{c.by && <small> · {c.by}</small>}{c.automatic && <small> · {t("by the autoscaler")}</small>}</p></div></li>;
+  return <li className="ui-change"><small>{lead ?? <Ago at={c.at} />}</small><div><b>{c.workload.split("/")[1]}</b> <small>{c.workload.split("/")[0]}, {c.namespace}</small>
+    <p>{changeText(c)}{c.by && <small>, {c.by}</small>}{c.automatic && <small>, {t("by the autoscaler")}</small>}</p></div></li>;
 }
 
 /** Problems of nodes belong to no namespace. */
@@ -135,7 +135,7 @@ export function ScopeFilter({ clusters, cluster, namespace, onChange, disabled, 
   return <>
     {(clusters.length > 1 || required || external) && <label>{t("Cluster")}<select value={cluster} disabled={disabled} onChange={e => onChange(e.target.value, "")}>
       <option value="">{required ? t("Select a cluster") : t("All clusters")}</option>
-      {clusters.map(c => <option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}{external && <option value="external">{t("Other systems")}</option>}</select></label>}
+      {clusters.map(c => <option key={c.id} value={c.id}>{c.display_name}, {c.environment}</option>)}{external && <option value="external">{t("Other systems")}</option>}</select></label>}
     <label>{t("Namespace")}<select value={namespace} disabled={disabled} onChange={e => onChange(cluster, e.target.value)}>
       <option value="">{required ? t("Select a namespace") : t("All namespaces")}</option>
       {names.map(ns => <option key={ns}>{ns}</option>)}</select></label>

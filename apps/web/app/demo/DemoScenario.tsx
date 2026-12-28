@@ -16,7 +16,7 @@ function Scenario() {
         <h1>{t("Sample incident")}</h1>
         <p>{t("Practice investigating a Kubernetes startup failure with synthetic data.")}</p>
       </div>
-      <a className="ops-link" href="/now">{t("Open live Overview ↗")}</a>
+      <a className="ops-link" href="/now">{t("Open live Overview")}</a>
     </header>
     <section className="ops-panel" aria-labelledby="demo-workload">
       <div className="ops-eyebrow">{t("DEMO CLUSTER / SHOP")}</div>

@@ -1,32 +1,85 @@
 "use client";
+import { useEffect, useState } from "react";
+import { getJson, postJson } from "../../lib/auth";
 import { t } from "../../lib/i18n";
-import {useEffect,useState} from "react";
+import { atLeast, Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import {apiFetch,errorText} from "../../lib/auth";
-import {atLeast,Me} from "../../lib/useMe";
+import { Empty, ErrorNote, ScopeFilter, useClusters, useLoad, useRun } from "../shared";
 
-type Cluster={id:string;display_name:string;environment:string;namespaces:string[];execution_configured:boolean};
-type Pod={metadata:{name:string};spec:{containers:{name:string;image:string}[]};status:{phase?:string;containerStatuses?:{ready:boolean;restartCount:number;state?:{waiting?:{reason?:string};terminated?:{reason?:string}}}[]}};
-type Incident={id:string;pod:string;cluster_id:string;namespace:string;signals:string[];analysis_status:string;occurrences:number;evidence:unknown;plan:unknown};
-function Connected({me}:{me:Me}) {
- const [clusters,setClusters]=useState<Cluster[]>([]),[cluster,setCluster]=useState(""),[namespace,setNamespace]=useState("");
- const [pods,setPods]=useState<Pod[]>([]),[incidents,setIncidents]=useState<Incident[]>([]),[chosen,setChosen]=useState<Incident|null>(null);
- const [err,setErr]=useState(""),[busy,setBusy]=useState(false),[logs,setLogs]=useState<string|null>(null),[message,setMessage]=useState("");
- const [target,setTarget]=useState(""),[replicas,setReplicas]=useState(2),[actionType,setActionType]=useState("scale"),[revision,setRevision]=useState(1);
- const current=clusters.find(c=>c.id===cluster);
- async function request(path:string,method:"GET"|"POST"="GET",body?:unknown){const r=await apiFetch(path,method,body);if(r.status>=400)throw new Error(errorText(r.status,r.body));return r.body;}
- async function task(fn:()=>Promise<void>){setBusy(true);setErr("");setMessage("");try{await fn();}catch(e){setErr(e instanceof Error?e.message:t("Request failed"));}finally{setBusy(false);}}
- useEffect(()=>{let active=true;request("/api/clusters").then(b=>{if(active)setClusters((b as {items:Cluster[]}).items);}).catch(e=>{if(active)setErr(String(e));});return()=>{active=false;};},[]);
- function chooseCluster(id:string){setCluster(id);setNamespace(clusters.find(c=>c.id===id)?.namespaces[0]??"");setPods([]);setIncidents([]);setChosen(null);setLogs(null);setMessage("");}
- async function refresh(){const [p,i]=await Promise.all([request(`/api/clusters/${cluster}/pods?namespace=${encodeURIComponent(namespace)}`),request(`/api/incidents?${new URLSearchParams({cluster_id:cluster,namespace})}`)]);setPods((p as {items:Pod[]}).items);setIncidents((i as {items:Incident[]}).items.filter(x=>x.cluster_id===cluster&&x.namespace===namespace));setChosen(null);setLogs(null);}
- return <><div className="ops-notice">{t("View configured clusters and namespaces available to your account.")}</div>
- <div className="ops-filters"><select aria-label={t("Cluster")} value={cluster} disabled={busy} onChange={e=>chooseCluster(e.target.value)}><option value="">{t("Select a cluster")}</option>{clusters.map(c=><option key={c.id} value={c.id}>{c.display_name} · {c.environment}</option>)}</select><select aria-label={t("Namespace")} value={namespace} disabled={busy||!current} onChange={e=>{setNamespace(e.target.value);setPods([]);setIncidents([]);setChosen(null);setLogs(null);}}>{current?.namespaces.map(ns=><option key={ns}>{ns}</option>)}</select><button className="ops-button" disabled={busy||!cluster} onClick={()=>task(refresh)}>{t("Load data")}</button>{atLeast(me.role,"operator")&&<button className="ops-button" disabled={busy||!cluster} onClick={()=>task(async()=>{await request(`/api/clusters/${cluster}/collect?namespace=${encodeURIComponent(namespace)}`,"POST",{});await refresh();setMessage(t("Incidents collected and deduplicated."));})}>{t("Collect incidents")}</button>}</div>
- {clusters.length===0&&!err&&<section className="ops-panel"><h2>{t("No accessible clusters")}</h2><p className="ops-copy">{t("An administrator can configure cluster access, TLS, short-lived credentials, and namespace permissions.")}</p></section>}
- {busy&&<p role="status">{t("Working…")}</p>}{err&&<p role="alert" style={{color:"var(--bad)"}}>{err}</p>}{message&&<p role="status">{message}</p>}
- <div className="ops-investigation"><section className="ops-panel"><div className="ops-panel-title">{t("Pods")}{" "}<span>{pods.length}</span></div>{pods.map(p=><article key={p.metadata.name} style={{borderBottom:"1px solid var(--line)",padding:"15px 0"}}><h3 style={{fontSize:14}}>{p.metadata.name}</h3><p className="ops-subtle">{p.status.containerStatuses?.map(c=>c.state?.waiting?.reason??c.state?.terminated?.reason??(c.ready?t("Ready"):t("Not ready"))).join(" · ")||p.status.phase||t("Unknown")}{" "}{t("· restarts")}{" "}{p.status.containerStatuses?.reduce((n,c)=>n+c.restartCount,0)??0}</p>{p.spec.containers.map(c=><div key={c.name} style={{marginBottom:8}}><span className="ops-subtle">{c.name} </span>{[false,true].map(previous=><button key={String(previous)} disabled={busy} onClick={()=>task(async()=>{const data=await request(`/api/clusters/${cluster}/logs?${new URLSearchParams({namespace,pod:p.metadata.name,container:c.name,previous:String(previous)})}`);setLogs((data as {text:string}).text);})}>{previous?t("Previous container logs"):t("Current container logs")}</button>)}</div>)}</article>)}{!pods.length&&<p className="ops-copy">{t("Select a cluster and load pods.")}</p>}</section>
- <section className="ops-panel"><div className="ops-panel-title">{t("Incident queue")}{" "}<span>{incidents.length}</span></div>{incidents.map(i=><button key={i.id} className="ops-incident" onClick={()=>setChosen(i)}><h3>{i.pod}</h3><p>{i.signals.join(" · ")}</p><small>{i.analysis_status} · {i.occurrences}{" "}{t("observations")}</small></button>)}{!incidents.length&&<p className="ops-copy">{t("No incidents loaded or detected.")}</p>}{chosen&&<><h3>{chosen.pod}</h3><details open><summary>{t("Redacted evidence")}</summary><pre className="ops-code" style={{whiteSpace:"pre-wrap",maxHeight:400,overflow:"auto"}}>{JSON.stringify(chosen.evidence,null,2)}</pre></details><pre className="ops-code" style={{whiteSpace:"pre-wrap"}}>{chosen.plan?JSON.stringify(chosen.plan,null,2):t("No AI analysis yet.")}</pre>{atLeast(me.role,"operator")&&<button className="ops-button" disabled={busy||chosen.analysis_status!=="not_started"} onClick={()=>task(async()=>{const updated=await request(`/api/incidents/${chosen.id}/analyze`,"POST",{});setChosen(updated as Incident);setIncidents(items=>items.map(i=>i.id===chosen.id?updated as Incident:i));})}>{t("Run AI analysis")}</button>}</>}</section></div>
- {logs!==null&&<section className="ops-panel"><div className="ops-panel-title">{t("Logs · up to 200 lines or 24 KB")}{" "}<button onClick={()=>setLogs(null)}>{t("Close")}</button></div><pre className="ops-code" style={{whiteSpace:"pre-wrap",maxHeight:400,overflow:"auto"}}>{logs||t("No log lines for this query.")}</pre></section>}
- {atLeast(me.role,"operator")&&cluster&&<section className="ops-panel"><h2>{t("Preview a change")}</h2>{!current?.execution_configured&&<p className="ops-callout">{t("This cluster is read-only. An administrator must configure the executor and sandbox to enable previews.")}</p>}<p className="ops-copy">{t("Preview a scale, restart, or Deployment revision rollback. A sandbox dry run and diff are bound to the approval. Rollback previews show hashes, images, and resources.")}</p><div className="ops-filters"><select aria-label={t("Change type")} value={actionType} disabled={busy} onChange={e=>setActionType(e.target.value)}><option value="scale">{t("Scale Deployment")}</option><option value="rollout_restart">{t("Restart Deployment")}</option><option value="rollout_undo">{t("Undo Deployment revision")}</option></select><input aria-label={t("Deployment name")} placeholder={t("Deployment name")} value={target} onChange={e=>setTarget(e.target.value)}/>{actionType==="rollout_undo"&&<input aria-label={t("Target revision")} type="number" min={1} max={100000} value={revision} onChange={e=>setRevision(Number(e.target.value))}/>} {actionType==="scale"&&<input aria-label={t("Replica count")} type="number" min={0} max={100} value={replicas} onChange={e=>setReplicas(Number(e.target.value))}/>}<button className="ops-button" disabled={busy||!target||!namespace||!current?.execution_configured} onClick={()=>task(async()=>{const a=await request(`/api/clusters/${cluster}/proposals`,"POST",{...(chosen?{incident_id:chosen.id}:{}),action:{type:actionType,kind:"Deployment",namespace,name:target,...(actionType==="scale"?{replicas}:actionType==="rollout_undo"?{to_revision:revision}:{})}});setMessage(`Approval request created ${(a as {id:string}).id}. Open Approvals to review the diff.`);})}>{t("Preview and request approval")}</button></div><a className="ops-link" href="/approvals">{t("Open Approvals ↗")}</a></section>}
- </>;
+type ContainerState = { ready: boolean; restartCount: number; state?: { waiting?: { reason?: string }; terminated?: { reason?: string } } };
+type Pod = { metadata: { name: string }; spec: { containers: { name: string; image: string }[] }; status: { phase?: string; containerStatuses?: ContainerState[] } };
+
+const restarts = (p: Pod) => p.status.containerStatuses?.reduce((n, c) => n + c.restartCount, 0) ?? 0;
+const healthy = (p: Pod) => p.status.phase === "Succeeded" || (!!p.status.containerStatuses?.length && p.status.containerStatuses.every(c => c.ready));
+function condition(p: Pod): string {
+  const reasons = (p.status.containerStatuses ?? []).filter(c => !c.ready).map(c => c.state?.waiting?.reason ?? c.state?.terminated?.reason).filter(Boolean);
+  return [...new Set(reasons)].join(", ") || (healthy(p) ? t("Ready") : p.status.phase === "Running" ? t("Not ready") : p.status.phase ?? t("Unknown"));
 }
-export default function Clusters(){return <main className="ops-workspace"><div className="ops-eyebrow">{t("LIVE OPERATIONS / KUBERNETES")}</div><h1>{t("Clusters & incidents")}</h1><Gate min="viewer">{me=><Connected me={me}/>}</Gate></main>;}
+
+function Logs({ cluster, namespace, pod }: { cluster: string; namespace: string; pod: Pod }) {
+  const names = pod.spec.containers.map(c => c.name);
+  const [container, setContainer] = useState(names[0]), [previous, setPrevious] = useState(false);
+  const { data, error, reload } = useLoad<{ text: string }>(`/api/clusters/${cluster}/logs?${new URLSearchParams({ namespace, pod: pod.metadata.name, container, previous: String(previous) })}`, 3600);
+  return <section className="ops-panel">
+    <header className="detail-head"><h2>{pod.metadata.name}</h2><p>{t("{state}, restarted {n} times", { state: condition(pod), n: restarts(pod) })}</p></header>
+    <div className="ui-filters">
+      {names.length > 1 && <label>{t("Container")}<select value={container} onChange={e => setContainer(e.target.value)}>{names.map(n => <option key={n}>{n}</option>)}</select></label>}
+      <label>{t("Which run")}<select value={String(previous)} onChange={e => setPrevious(e.target.value === "true")}><option value="false">{t("The current run")}</option><option value="true">{t("The run before the last restart")}</option></select></label>
+      <button className="ui-button" onClick={() => void reload()}>{t("Read again")}</button>
+    </div>
+    <ErrorNote text={error} />
+    {data ? data.text ? <pre className="ops-code log-text" tabIndex={0}>{data.text}</pre> : <Empty title={t("This container has not written any log.")} /> : !error && <p role="status">{t("Loading…")}</p>}
+    <p className="ops-subtle">{t("The last 200 lines, up to 24 KB. Secrets are hidden.")}</p>
+  </section>;
+}
+
+function ChangeForm({ cluster, namespace, allowed }: { cluster: string; namespace: string; allowed: boolean }) {
+  const [type, setType] = useState("scale"), [name, setName] = useState(""), [number, setNumber] = useState(2), [created, setCreated] = useState(false);
+  const { busy, error, run } = useRun();
+  const extra = type === "scale" ? { replicas: number } : type === "rollout_undo" ? { to_revision: number } : {};
+  return <details className="ops-panel"><summary>{t("Change a Deployment by hand")}</summary>
+    {!allowed ? <p className="ops-copy">{t("Changes are off for this cluster. Turn them on with ./install.sh fixes on.")}</p> : <form className="ui-filters" onSubmit={e => {
+      e.preventDefault(); setCreated(false);
+      void run("send", () => postJson(`/api/clusters/${cluster}/proposals`, { action: { type, kind: "Deployment", namespace, name: name.trim(), ...extra } })).then(setCreated);
+    }}>
+      <label>{t("Change type")}<select value={type} onChange={e => setType(e.target.value)}><option value="scale">{t("Scale Deployment")}</option><option value="rollout_restart">{t("Restart Deployment")}</option><option value="rollout_undo">{t("Undo Deployment revision")}</option></select></label>
+      <label>{t("Deployment name")}<input required value={name} onChange={e => setName(e.target.value)} /></label>
+      {type !== "rollout_restart" && <label>{type === "scale" ? t("Replica count") : t("Target revision")}<input type="number" min={type === "scale" ? 0 : 1} max={type === "scale" ? 100 : 100000} value={number} onChange={e => setNumber(Number(e.target.value))} /></label>}
+      <button className="ui-button" disabled={!!busy}>{busy ? t("Working…") : t("Ask for approval")}</button>
+    </form>}
+    <ErrorNote text={error} />{created && <p role="status">{t("Request created.")} <a href="/approvals">{t("Open Approvals")}</a></p>}
+  </details>;
+}
+
+function Pods({ me }: { me: Me }) {
+  const { clusters, error: listError } = useClusters();
+  const [scope, setScope] = useState({ cluster: "", namespace: "" }), [picked, setPicked] = useState(""), [collected, setCollected] = useState(false);
+  const { busy, error: collectError, run } = useRun();
+  useEffect(() => {
+    // Start on the namespace from the link, or on the first one, so the page never opens empty.
+    if (scope.cluster || !clusters.length) return;
+    const asked = new URLSearchParams(location.search), found = clusters.find(c => c.id === asked.get("cluster")) ?? clusters[0];
+    setScope({ cluster: found.id, namespace: found.namespaces.find(n => n === asked.get("namespace")) ?? found.namespaces[0] ?? "" });
+    setPicked(asked.get("pod") ?? "");
+  }, [clusters, scope.cluster]);
+  const { cluster, namespace } = scope, ready = cluster && namespace;
+  const { data, error, reload } = useLoad<{ items: Pod[] }>(ready ? `/api/clusters/${cluster}/pods?namespace=${encodeURIComponent(namespace)}` : "", 30);
+  const pods = [...data?.items ?? []].sort((a, b) => Number(healthy(a)) - Number(healthy(b)) || a.metadata.name.localeCompare(b.metadata.name));
+  const pod = pods.find(p => p.metadata.name === picked) ?? pods[0];
+  return <>
+    <header className="ops-heading"><div><h1>{t("Pods and logs")}</h1><p>{t("Pods that are not ready come first. Pick one to read its log.")}</p></div>
+      {atLeast(me.role, "operator") && ready && <button className="ui-button" disabled={!!busy} onClick={() => { setCollected(false); void run("collect", () => postJson(`/api/clusters/${cluster}/collect?namespace=${encodeURIComponent(namespace)}`, {})).then(done => { setCollected(done); void reload(); }); }}>{busy ? t("Working…") : t("Check for problems now")}</button>}</header>
+    <div className="ui-filters"><ScopeFilter clusters={clusters} cluster={cluster} namespace={namespace} required onChange={(c, n) => { setScope({ cluster: c, namespace: n || (clusters.find(x => x.id === c)?.namespaces[0] ?? "") }); setPicked(""); setCollected(false); }} /></div>
+    <ErrorNote text={listError || error || collectError} />
+    {collected && <p role="status">{t("Checked. New problems are listed under Incidents.")} <a href="/incidents">{t("Open Incidents")}</a></p>}
+    {ready && !data && !error && <p role="status">{t("Loading…")}</p>}
+    {data && !pods.length && <Empty title={t("This namespace has no pods.")} />}
+    {pod && <div className="ui-split"><div className="ui-list ui-list-short" role="group" aria-label={t("Pods")}>{pods.map(p => <button key={p.metadata.name} className="ui-row" aria-pressed={p === pod} onClick={() => setPicked(p.metadata.name)}>
+      <span className="ui-row-top"><strong>{p.metadata.name}</strong></span>
+      <span className={healthy(p) ? "coverage-ok" : "coverage-missing"}>{condition(p)}</span>{restarts(p) > 0 && <small>{t("Restarted {n} times", { n: restarts(p) })}</small>}</button>)}</div>
+      <Logs key={`${cluster}/${namespace}/${pod.metadata.name}`} cluster={cluster} namespace={namespace} pod={pod} /></div>}
+    {atLeast(me.role, "operator") && ready && <ChangeForm cluster={cluster} namespace={namespace} allowed={!!clusters.find(c => c.id === cluster)?.execution_configured} />}
+  </>;
+}
+
+export default function Page() { return <main className="ops-workspace"><Gate min="viewer">{me => <Pods me={me} />}</Gate></main>; }

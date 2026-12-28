@@ -227,3 +227,11 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 
 - **Đo trên cụm kubeadm thật** bằng `scripts/dev/fault_lab.py`. Tìm và sửa 11 lỗi, trong đó nhóm sự cố khó tăng từ 2/9 lên 8/9. Số liệu và giới hạn: [FAULT-LAB.md](FAULT-LAB.md).
 - **Chưa làm:** đo chất lượng phân tích của AI trên cụm này, vì chưa có khóa nhà cung cấp.
+
+## 28/12/2026: bốn bước Phát hiện, Phân tích, Xử lý, Kiểm định
+
+- **Phát hiện:** sự cố kéo theo được gom dưới sự cố gốc (theo dòng lỗi, cấu hình gọi nhau, node) và chỉ gửi một tin nhắn.
+- **Phân tích:** năm phép kiểm tra không tốn tiền AI. Kết luận AI không có trích dẫn kiểm chứng được thì bị loại, không đi tiếp vào hỏi đáp, pull request, quyết định hay báo cáo.
+- **Xử lý và kiểm định:** duyệt thay đổi là duyệt cả bước hoàn tác; theo dõi 10 phút, không khỏe thì tự hoàn tác. Một bản ghi hỏng không còn làm dừng việc theo dõi các thay đổi khác.
+- **Giao diện:** làm lại quanh đường bốn bước. Mô tả: [FOUR-STAGES.md](FOUR-STAGES.md).
+- **Chưa làm:** duyệt ngay trong tin nhắn chat, thu thập trace.

@@ -1,18 +1,35 @@
 "use client";
+import { useEffect, useState } from "react";
+import { postJson } from "../../lib/auth";
 import { t } from "../../lib/i18n";
-import {useEffect,useState} from "react";
 import Gate from "../Gate";
-import {apiFetch,errorText} from "../../lib/auth";
-type Target={id:string;cluster_id:string;kind:string;namespace:string;name:string};
-function GitOps(){
- const [targets,setTargets]=useState<Target[]>([]),[chosen,setChosen]=useState(""),[incident,setIncident]=useState(""),[replicas,setReplicas]=useState(2),[busy,setBusy]=useState(false),[error,setError]=useState(""),[result,setResult]=useState("");
- useEffect(()=>{let active=true;const hash=window.location.hash.slice(1);if(/^[a-f0-9-]{36}$/.test(hash))setIncident(hash);apiFetch("/api/gitops/targets").then(r=>{if(!active)return;if(r.status!==200)throw new Error(errorText(r.status,r.body));setTargets((r.body as {items:Target[]}).items);}).catch(e=>{if(active)setError(String(e));});return()=>{active=false;};},[]);
- async function propose(){const target=targets.find(t=>t.id===chosen);if(!target)return;setBusy(true);setError("");setResult("");try{const response=await apiFetch(`/api/gitops/targets/${target.id}/proposals`,"POST",{incident_id:incident,action:{type:"scale",kind:target.kind,namespace:target.namespace,name:target.name,replicas}});if(response.status!==201)throw new Error(errorText(response.status,response.body));setResult((response.body as {id:string}).id);}catch(e){setError(String(e));}finally{setBusy(false);}}
- return <><header className="ops-heading"><div><div className="ops-eyebrow">{t("CHANGE CONTROL / GITOPS")}</div><h1>{t("Review in Git. Apply deliberately.")}</h1><p>{t("Propose a manifest change on a separate branch and link the pull request to an incident and approval.")}</p></div><span className="ops-preview">{t("Approval required")}</span></header>
- <section className="ops-panel"><h2>{t("Propose a GitOps PR")}</h2><p className="ops-copy">{t("Use the UI to preview scaling or the API to preview resource patches. Select an allowed Deployment manifest in JSON or single-document YAML.")}</p>
- {!targets.length&&<p className="ops-callout">{t("No GitOps targets are available. An administrator can configure the repository, base branch, manifest path, and credentials on the server.")}</p>}
- <div className="ops-filters"><select aria-label={t("GitOps target")} disabled={busy} value={chosen} onChange={e=>setChosen(e.target.value)}><option value="">{t("Select a target")}</option>{targets.map(t=><option key={t.id} value={t.id}>{t.cluster_id} / {t.namespace} / {t.name}</option>)}</select><input aria-label={t("Incident ID")} placeholder={t("Incident ID")} value={incident} maxLength={100} onChange={e=>setIncident(e.target.value)}/><input aria-label={t("GitOps replica count")} type="number" min={0} max={100} value={replicas} onChange={e=>setReplicas(Number(e.target.value))}/><button className="ops-button" disabled={busy||!chosen||!incident} onClick={propose}>{t("Preview and request PR")}</button></div>
- {error&&<p role="alert" className="ops-callout">{error}</p>}{result&&<p role="status">{t("Approval request created")}{" "}{result}. <a href="/approvals">{t("Review approval ↗")}</a></p>}
- <p className="ops-subtle">{t("After approval, the server commits the approved change to a separate branch and opens a PR. If the result is unknown, check the repository before retrying.")}</p></section></>;
+import { Empty, ErrorNote, place, useLoad, useRun } from "../shared";
+
+type Target = { id: string; cluster_id: string; kind: string; namespace: string; name: string };
+type Incident = { id: string; namespace: string; workload: { kind: string; name: string }; signals: string[] };
+
+function GitOps() {
+  const { data, error: listError } = useLoad<{ items: Target[] }>("/api/gitops/targets", 300);
+  const { data: incidents } = useLoad<{ items: Incident[] }>("/api/incidents?status=open&limit=50", 60);
+  const [chosen, setChosen] = useState(""), [incident, setIncident] = useState(""), [replicas, setReplicas] = useState(2), [created, setCreated] = useState(false);
+  const { busy, error, run } = useRun();
+  useEffect(() => { const hash = location.hash.slice(1); if (/^[a-f0-9-]{36}$/.test(hash)) setIncident(hash); }, []);
+  const target = data?.items.find(x => x.id === chosen), rows = incidents?.items ?? [];
+  return <>
+    <header className="ops-heading"><div><h1>{t("Changes through Git")}</h1><p>{t("AIOps opens a pull request instead of changing the cluster. Your GitOps tool applies it after the merge.")}</p></div></header>
+    <ErrorNote text={listError} />
+    {data && !data.items.length && <section className="ops-panel"><Empty title={t("No repository is connected yet.")}>{t("An administrator adds the repository, branch, manifest path and credentials on the server.")}</Empty></section>}
+    {!!data?.items.length && <section className="ops-panel"><h2>{t("Propose a new replica count")}</h2><form className="ui-form" onSubmit={e => {
+      e.preventDefault(); if (!target) return; setCreated(false);
+      void run("send", () => postJson(`/api/gitops/targets/${target.id}/proposals`, { incident_id: incident, action: { type: "scale", kind: target.kind, namespace: target.namespace, name: target.name, replicas } })).then(setCreated);
+    }}>
+      <label>{t("Workload")}<select required value={chosen} onChange={e => setChosen(e.target.value)}><option value="">{t("Select a target")}</option>{data.items.map(x => <option key={x.id} value={x.id}>{x.name}, {x.namespace} ({x.cluster_id})</option>)}</select></label>
+      <label>{t("Incident")}<select required value={incident} onChange={e => setIncident(e.target.value)}><option value="">{t("Choose an open incident")}</option>
+        {incident && !rows.some(i => i.id === incident) && <option value={incident}>{incident.slice(0, 8)}</option>}{rows.map(i => <option key={i.id} value={i.id}>{i.workload.name}, {place(i.namespace)}: {i.signals.join(", ")}</option>)}</select></label>
+      <label>{t("Replica count")}<input type="number" min={0} max={100} value={replicas} onChange={e => setReplicas(Number(e.target.value))} /></label>
+      <div className="ui-actions"><button className="ops-button" disabled={!!busy}>{busy ? t("Working…") : t("Ask for approval")}</button></div></form>
+      <ErrorNote text={error} />{created && <p role="status">{t("Request created.")} <a href="/approvals">{t("Open Approvals")}</a></p>}
+      <p className="ops-subtle">{t("After approval, the change is committed to its own branch and a pull request is opened. If the result is unknown, check the repository before trying again.")}</p></section>}
+  </>;
 }
-export default function Page(){return <main className="ops-workspace"><Gate min="operator">{()=> <GitOps/>}</Gate></main>;}
+export default function Page() { return <main className="ops-workspace"><Gate min="operator">{() => <GitOps />}</Gate></main>; }
