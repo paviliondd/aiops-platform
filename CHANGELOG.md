@@ -2,6 +2,21 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.7.0](https://github.com/paviliondd/aiops-platform/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+
+### Features
+
+* explain node and disk incidents and answer questions about resources ([b996a64](https://github.com/paviliondd/aiops-platform/commit/b996a642b180f37c3667933d39ba92b56add5ae5))
+* open AIOps like a hosting panel and watch every cluster resource ([fdf8d4a](https://github.com/paviliondd/aiops-platform/commit/fdf8d4a02ffb61c6f981ff5aeb10b7eb5413eedb))
+
+
+### Fixes
+
+* explain faults that a real three-node cluster showed were missed ([8e61fc6](https://github.com/paviliondd/aiops-platform/commit/8e61fc6b2ac7a42315da1d87c33fc8655e97ebe8))
+* **installer:** keep the new version when an upgrade stores its address ([14c811d](https://github.com/paviliondd/aiops-platform/commit/14c811d5cf41e80bdc77eced28be9be81a9cd613))
+* name a blocked kubelet port as the reason when the firewall drops packets silently ([7c9a4e8](https://github.com/paviliondd/aiops-platform/commit/7c9a4e86926c1c505f773ee2fa374f2b2bef0def))
+
 ## [0.6.0](https://github.com/paviliondd/aiops-platform/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 
