@@ -233,5 +233,7 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - **Phát hiện:** sự cố kéo theo được gom dưới sự cố gốc (theo dòng lỗi, cấu hình gọi nhau, node) và chỉ gửi một tin nhắn.
 - **Phân tích:** năm phép kiểm tra không tốn tiền AI. Kết luận AI không có trích dẫn kiểm chứng được thì bị loại, không đi tiếp vào hỏi đáp, pull request, quyết định hay báo cáo.
 - **Xử lý và kiểm định:** duyệt thay đổi là duyệt cả bước hoàn tác; theo dõi 10 phút, không khỏe thì tự hoàn tác. Một bản ghi hỏng không còn làm dừng việc theo dõi các thay đổi khác.
+- **Thử thật việc tự hoàn tác** trên cụm kind bằng `scripts/dev/undo_lab.py`: giảm giới hạn bộ nhớ làm container bị tắt và quay về phiên bản hỏng đều được AIOps tự trả lại sau 3 lần kiểm tra; thay đổi tốt giữ nguyên sau 10 phút. Người yêu cầu tự duyệt bị từ chối.
+- **Thử thật việc gom sự cố** trên cụm kubeadm 3 node: database hỏng kéo hai dịch vụ hỏng theo hiện thành một vấn đề, đúng thủ phạm; lỗi không liên quan vẫn đứng riêng.
 - **Giao diện:** làm lại quanh đường bốn bước. Mô tả: [FOUR-STAGES.md](FOUR-STAGES.md).
 - **Chưa làm:** duyệt ngay trong tin nhắn chat, thu thập trace.
