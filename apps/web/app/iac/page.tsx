@@ -85,8 +85,7 @@ function Generator() {
   });
 
   return <>
-    <h1>{t("Create infrastructure")}</h1>
-    <p className="ops-intro">{t("Describe what you need. You get complete Terraform with private networking, encryption and minimal permissions. Nothing is created in your cloud until you approve it in your own pipeline.")}</p>
+    <header className="ops-heading"><div><h1>{t("Create infrastructure")}</h1><p>{t("Describe what you need. You get complete Terraform with private networking, encryption and minimal permissions. Nothing is created in your cloud until you approve it in your own pipeline.")}</p></div></header>
     <form className="ops-panel iac-ask" onSubmit={submit}>
       <label htmlFor="iac-request">{t("What do you need?")}</label>
       <textarea id="iac-request" rows={3} maxLength={2000} required minLength={3} value={request} onChange={e => setRequest(e.target.value)} placeholder={pick(EXAMPLES[0])}
