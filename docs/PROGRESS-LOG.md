@@ -237,3 +237,12 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - **Thử thật việc gom sự cố** trên cụm kubeadm 3 node: database hỏng kéo hai dịch vụ hỏng theo hiện thành một vấn đề, đúng thủ phạm; lỗi không liên quan vẫn đứng riêng.
 - **Giao diện:** làm lại quanh đường bốn bước. Mô tả: [FOUR-STAGES.md](FOUR-STAGES.md).
 - **Chưa làm:** duyệt ngay trong tin nhắn chat, thu thập trace.
+
+## 29/12/2026: lấp những chỗ thua Versus Incident
+
+- **Cơ sở dữ liệu:** bộ thu thập không còn ghi lại mọi sự cố ở mỗi lượt quét. Đo trên Postgres tạm, 200 sự cố đã đóng và 20 đang mở, quét mỗi 5 giây: từ khoảng 36 GB xuống 0,28 GB dữ liệu ghi mỗi ngày, mỗi lượt từ 288 ms xuống 15 ms. Sự cố đã đóng quá 365 ngày được xóa, trừ sự cố đã có bài học.
+- **Phân tích:** thay đổi trước sự cố được xếp theo quan hệ với workload hỏng. Trang sự cố có thêm request bị lỗi khi có Tempo hoặc Jaeger.
+- **Phát hiện:** trang AWS chỉ đọc, trang Độ phủ dữ liệu, cảnh báo khi một pod khác hẳn pod cùng loại hoặc bản mới tệ hơn bản cũ.
+- **Sửa lỗi:** không đọc được HPA thì không còn đổ việc đổi số pod cho người.
+- **Bàn giao:** quyết định, bản đồ mã nguồn và việc nên làm tiếp nằm ở [HANDOVER-AI.md](HANDOVER-AI.md).
+- **Chưa kiểm chứng:** AWS thật, Tempo và Jaeger thật, chất lượng AI, tỷ lệ báo nhầm của phần so sánh.

@@ -13,6 +13,8 @@
 - [Kubernetes, RBAC và token ngắn hạn](CONNECT-NEW-K8S-CLUSTER.md)
 - [Nhận cảnh báo từ Grafana, Sentry, CloudWatch…](ALERT-SOURCES.md)
 - [Đọc log từ Loki, Elasticsearch, Splunk…](LOG-SOURCES.md)
+- [Xem request hỏng ở đâu, từ Tempo hoặc Jaeger](TRACES.md)
+- [Theo dõi tài khoản AWS, chỉ đọc](AWS.md)
 - [AWS Billing View, STS và Cost Explorer](CONNECT-AWS-FINOPS.md)
 
 ## Sử dụng và vận hành
@@ -33,4 +35,5 @@
 
 - [Đánh phiên bản và phát hành](RELEASING.md)
 - [Harness cho AI coding agent](AGENT-HARNESS.md)
+- [Bàn giao cho người hoặc AI phát triển tiếp](HANDOVER-AI.md)
 - [So sánh với Versus Incident](VERSUS-COMPARISON.md)

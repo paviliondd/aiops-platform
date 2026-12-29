@@ -16,7 +16,15 @@ Tab **Kết nối** vẽ đường đi từ tên miền, qua Service, tới work
 
 ## Dòng thời gian thay đổi
 
-Ghi lại phiên bản mới, đổi số pod, đổi tài nguyên, đổi cấu hình, tạo và xóa workload, đặt cạnh sự cố cùng thời gian. Trong mỗi sự cố, mục **Thay đổi ngay trước sự cố** liệt kê thay đổi trong hai giờ trước đó. AI cũng nhận danh sách này khi phân tích.
+Ghi lại phiên bản mới, đổi số pod, đổi tài nguyên, đổi cấu hình, tạo và xóa workload, đặt cạnh sự cố cùng thời gian. Trong mỗi sự cố, mục **Thay đổi ngay trước sự cố** xếp hạng các thay đổi trong hai giờ trước đó:
+
+| Nhãn | Nghĩa là |
+|---|---|
+| Nhiều khả năng là nguyên nhân | Đụng đúng workload hỏng, ConfigMap nó đọc hoặc thứ nó phụ thuộc, ngay trước khi hỏng, và hơn hẳn các thay đổi khác |
+| Có thể là nguyên nhân | Có liên quan, nhưng còn thay đổi khác giải thích được ngang vậy |
+| Chưa thấy liên quan | Chỉ là xảy ra gần đó |
+
+Việc autoscaler tự đổi số pod không bị nghi ngờ. AI nhận các thay đổi có liên quan khi phân tích, chỉ gồm tên, loại và thời điểm. Đây là manh mối, không phải bằng chứng.
 
 Giá trị biến môi trường không được lưu; hệ thống chỉ biết cấu hình đã đổi. Theo dõi ConfigMap cần cấp thêm quyền: `./install.sh install --watch-configmaps`.
 
@@ -37,6 +45,7 @@ Cách dùng: để **Chạy thử** vài ngày, xem danh sách. Lỗi nào chấ
 Hỏi bằng lời, ví dụ "có gì thay đổi trước sự cố gần nhất?". AI tự chọn dữ liệu cần đọc, tối đa sáu lượt cho một câu hỏi. Mở **Dữ liệu đã dùng** để xem đúng những gì AI đã đọc.
 
 - Chỉ đọc. Không có công cụ nào thay đổi được cụm.
+- AI xem được cả phần nào chưa đọc được, để không nói "mọi thứ ổn" khi thật ra chưa biết.
 - AI chỉ thấy những gì người hỏi được xem.
 - Câu trả lời không dẫn được dữ liệu nào sẽ có nhãn "chưa đủ dữ liệu".
 - Cần quyền vận hành, và đã [kết nối AI](AI-ANALYSIS.md).

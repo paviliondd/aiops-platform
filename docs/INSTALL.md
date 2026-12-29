@@ -79,6 +79,7 @@ Muốn xem trước mà không thay đổi gì:
 | Ingress | Liệt kê IngressClass để dùng với `expose` |
 | Prometheus | Tìm Service quen thuộc trong cụm, hoặc nhận qua `--prometheus` |
 | OpenShift | Bỏ UID cố định để theo SCC của cụm |
+| Nguồn ngoài cụm | Không tự dò. Khai báo bằng tệp: [log](LOG-SOURCES.md) `--log-sources`, [trace](TRACES.md) `--trace-sources`, [AWS](AWS.md) `--aws` |
 | Bản cài trước | Nâng cấp tại chỗ. Bản cài không do script tạo thì không bị ghi đè |
 
 Mỗi thay đổi được cài thử thật trên GitHub: máy Ubuntu 22.04 và 24.04 trống (amd64 và arm64) với k3s, cụm kind không có lưu trữ, và bản Docker Compose trên cả hai kiến trúc. Mỗi bản phát hành và mỗi tuần còn được cài lại bằng image công khai trên máy không có Docker. Các loại cụm khác được nhận dạng bằng quy tắc và kiểm thử, chưa cài thử thật.

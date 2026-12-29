@@ -53,6 +53,8 @@ For a remote cluster without access to the published images, use your own regist
 
 AIOps reads pods, logs, events, workloads, nodes, volumes, quotas and jobs, and never reads Secrets. Node figures come from each kubelet (port 10250) through an account of its own that may only read `nodes/stats` and cannot run commands. It cannot change anything until you run `fixes on`; after that each change still needs an approval by a second person, and two people when the environment is `production`. Use `--watch shop,api` to limit it to some namespaces.
 
+Sources outside the cluster are declared in JSON files: logs with `--log-sources`, traces from Tempo or Jaeger with `--trace-sources`, AWS accounts (read only) with `--aws`. The fields are listed in [LOG-SOURCES](LOG-SOURCES.md), [TRACES](TRACES.md) and [AWS](AWS.md). The page **Data coverage** shows what AIOps cannot read and the smallest permission that would change it.
+
 To see it work on a real failure in its own namespace:
 
 ```bash

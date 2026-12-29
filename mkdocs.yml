@@ -27,6 +27,8 @@ nav:
       - Kubernetes: CONNECT-NEW-K8S-CLUSTER.md
       - Nhận cảnh báo từ hệ thống khác: ALERT-SOURCES.md
       - Đọc log từ hệ thống khác: LOG-SOURCES.md
+      - Xem trace từ Tempo, Jaeger: TRACES.md
+      - Theo dõi tài khoản AWS: AWS.md
       - AWS FinOps: CONNECT-AWS-FINOPS.md
   - Sử dụng:
       - AI phân tích và đề xuất: AI-ANALYSIS.md
@@ -43,6 +45,7 @@ nav:
   - Dự án:
       - Đánh phiên bản và phát hành: RELEASING.md
       - Harness cho AI coding agent: AGENT-HARNESS.md
+      - Bàn giao để phát triển tiếp: HANDOVER-AI.md
       - So sánh với Versus Incident: VERSUS-COMPARISON.md
 validation:
   nav:
