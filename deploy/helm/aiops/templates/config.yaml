@@ -23,9 +23,15 @@ data:
   LOG_RETENTION_DAYS: {{ .Values.collector.logRetentionDays | quote }}
   AUTO_RESOLVE_MINUTES: {{ .Values.collector.autoResolveMinutes | quote }}
   LOG_SOURCES: {{ .Values.logSources | toJson | quote }}
+  TRACE_SOURCES: {{ .Values.traceSources | toJson | quote }}
+  AWS_ACCOUNTS: {{ .Values.aws.accounts | toJson | quote }}
+  AWS_TOKEN_FILE: {{ ternary "/run/aiops/aws-token" "" .Values.aws.webIdentity | quote }}
+  AWS_SCAN_SECONDS: {{ .Values.aws.scanSeconds | quote }}
+  AWS_OPEN_INCIDENTS: {{ .Values.aws.openIncidents | quote }}
   WATCH_CONFIGMAPS: {{ .Values.collector.watchConfigMaps | quote }}
   INVENTORY_SECONDS: {{ .Values.collector.inventorySeconds | quote }}
   WARNING_SCAN_SECONDS: {{ .Values.collector.warningScanSeconds | quote }}
+  INCIDENT_RETENTION_DAYS: {{ .Values.collector.incidentRetentionDays | quote }}
   TELEMETRY_RETENTION_DAYS: {{ .Values.collector.telemetryRetentionDays | quote }}
   POD_USAGE_HOURS: {{ .Values.collector.podUsageHours | quote }}
   NOTIFY_RESOLVED: {{ .Values.notifications.sendResolved | quote }}

@@ -12,7 +12,7 @@ const daily: Item[] = [{ href: "/now", label: "Overview" }, { href: "/incidents"
 const groups: { id: string; label: string; items: Item[] }[] = [
   { id: "detect", label: "Detect", items: [
     { href: "/services", label: "Services" }, { href: "/resources", label: "Resources" }, { href: "/usage", label: "CPU & memory" }, { href: "/logs", label: "Error logs" },
-    { href: "/warnings", label: "Early warnings" }, { href: "/slo", label: "SLOs" }] },
+    { href: "/warnings", label: "Early warnings" }, { href: "/slo", label: "SLOs" }, { href: "/aws", label: "AWS" }, { href: "/coverage", label: "Coverage" }] },
   { id: "analyze", label: "Analyze", items: [
     { href: "/changes", label: "Change timeline" }, { href: "/clusters", label: "Pods & logs" }, { href: "/explorer", label: "Workloads" }, { href: "/memory", label: "Lessons learned" }] },
   { id: "resolve", label: "Resolve", items: [

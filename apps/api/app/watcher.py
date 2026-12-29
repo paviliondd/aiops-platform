@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import correlate, digest, foresight, inventory, learning, logsources, oncall, resources, slo
+from . import aws_watch, correlate, digest, foresight, inventory, learning, logsources, oncall, resources, slo, traces
 from .analyzer import analyze_incidents
 from .clusters import CLUSTER_WIDE, EXTERNAL, ClusterError, KubeReader, namespace_directory, namespaces_of
 from .config import settings
@@ -132,12 +132,12 @@ def scan_inventory(registry, documents, telemetry, failures, reader_factory=Kube
     return totals
 
 
-def scan_warnings(service, registry, documents, telemetry, reader_factory=KubeReader, now=None):
+def scan_warnings(service, registry, documents, telemetry, reader_factory=KubeReader, now=None, logs=None):
     now = now or datetime.now(timezone.utc)
     config, totals = foresight.load(documents), {"items": 0, "high": 0, "incidents": 0}
     for cfg in registry.clusters.values():
         found = inventory.snapshots(documents, {cfg.id: set(namespaces_of(cfg))})
-        result = foresight.scan(reader_factory(cfg), found, telemetry, config, now, measured=documents.get(resources.KIND, cfg.id))
+        result = foresight.scan(reader_factory(cfg), found, telemetry, config, now, measured=documents.get(resources.KIND, cfg.id), logs=logs)
         documents.put(foresight.KIND, cfg.id, result)
         totals["items"] += len(result["items"]); totals["high"] += sum(i["level"] == "high" for i in result["items"])
         if config.open_incidents: totals["incidents"] += foresight.open_incidents(result, service, now)
@@ -158,8 +158,12 @@ def scan_sources(sources, logs, failures):
     return totals
 
 
-def prune(documents, telemetry, now=None):
+def prune(documents, telemetry, now=None, incidents=None):
     now = now or datetime.now(timezone.utc)
+    if incidents is not None and settings.incident_retention_days:
+        # A lesson points at the incident it was learned from, so that one stays.
+        taught = {lesson["incident_id"] for _, lesson in documents.list("lesson", 100000) if lesson.get("incident_id")}
+        incidents.prune(now - timedelta(days=settings.incident_retention_days), taught)
     telemetry.prune(now - timedelta(days=settings.telemetry_retention_days))
     telemetry.prune_pod_usage(now - timedelta(hours=settings.pod_usage_hours))
     for kind, days in ((learning.KIND, 7), ("silence", 31), ("noise", 90), ("chat", 180), (inventory.KIND, 7)):
@@ -217,23 +221,37 @@ def main():
         totals = scan_logs(service, scanner, get_registry(), settings.log_spike_threshold, documents=documents)
         if time.monotonic() - last_prune[0] > 3600 or not last_prune[0]:
             totals["pruned"] = logs.prune(datetime.now(timezone.utc) - timedelta(days=settings.log_retention_days))
-            prune(documents, telemetry)
+            prune(documents, telemetry, incidents=service.store)
             last_prune[0] = time.monotonic()
         return totals
 
     def analysis():
         done = analyze_incidents(service.store, audit, get_llm_gateway(), language=settings.default_language,
-                                 max_attempts=settings.auto_analyze_max_attempts, documents=documents)
+                                 max_attempts=settings.auto_analyze_max_attempts, documents=documents, telemetry=telemetry, trace_sources=tracing)
         return {"analyzed": len(done), "llm_available": get_llm_gateway().available()}
 
     def reliability():
         sent = digest.run_scheduled(service.store, documents, service.notifier, audit)
         return {**slo.run(documents, get_registry(), telemetry, service), "report_sent": sent}
 
+    accounts, tracing = aws_watch.load_accounts(settings.aws_accounts), traces.load_sources(settings.trace_sources)
+
+    def trace_check():
+        states = {s.id: traces.reachable(s) for s in tracing}
+        documents.put("status", "traces", {"at": datetime.now(timezone.utc).isoformat(), "states": states})
+        return {"sources": len(states), "failed": [k for k, v in states.items() if v != "available"]}
+
+    def cloud():
+        return aws_watch.scan(accounts, documents, telemetry, service, token_file=settings.aws_token_file, incidents=settings.aws_open_incidents)
+
     jobs = [every(stop, settings.watcher_poll_seconds, "collector", pods, audit, status),
             every(stop, settings.inventory_seconds, "inventory", lambda: scan_inventory(get_registry(), documents, telemetry, inventory_failures, rates=rates, service=service), audit, status),
             every(stop, 60, "reliability", reliability, audit, status),
-            every(stop, settings.warning_scan_seconds, "early-warning", lambda: scan_warnings(service, get_registry(), documents, telemetry), audit, status)]
+            every(stop, settings.warning_scan_seconds, "early-warning", lambda: scan_warnings(service, get_registry(), documents, telemetry, logs=logs), audit, status)]
+    if tracing:
+        jobs.append(every(stop, 300, "traces", trace_check, audit, status))
+    if accounts:
+        jobs.append(every(stop, settings.aws_scan_seconds, "aws-watch", cloud, audit, status))
     if sources:
         jobs.append(every(stop, settings.log_scan_seconds, "log-sources", lambda: scan_sources(sources, logs, source_failures), audit, status))
     if settings.log_scan_enabled:

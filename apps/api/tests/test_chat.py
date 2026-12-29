@@ -7,6 +7,7 @@ import pytest
 from app import deps, main
 from app.chat import MAX_STEPS, Toolbox, ask, parse
 from app.clusters import ClusterError
+from app.config import settings
 from app.llm import LLMError
 
 from .fakes import api, auth, cluster, deployment, documents, problem, registry_for, service, telemetry, used
@@ -48,6 +49,22 @@ def test_every_tool_runs_and_is_limited_to_the_callers_scope(cluster, incident_s
         try: hidden = json.dumps(theirs.run(name, args.get(name, {})), default=str)
         except ClusterError: continue
         assert not any(word in hidden for word in ("web", "shop", "SLO-A", row["id"])), name
+
+
+def test_the_assistant_knows_what_is_unread_and_sees_aws_only_with_every_cluster(cluster, incident_store, log_store, documents, telemetry, monkeypatch):
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(settings, "aws_accounts", json.dumps([{"id": "prod", "account_id": "111122223333", "regions": ["ap-southeast-1"], "role_arn": "arn:aws:iam::111122223333:role/r"}]))
+    finding = {"rule": "database_down", "level": "high", "type": "database", "resource": "orders", "name": "orders", "region": "ap-southeast-1", "breaks": True, "facts": {}}
+    documents.put("aws", "prod", {"id": "prod", "at": now.isoformat(), "read_at": now.isoformat(), "error": None, "coverage": {"ap-southeast-1/databases": "available", "ap-southeast-1/alarms": "aws_access_denied"}, "findings": [finding]})
+    telemetry.add_changes([{"id": "a", "cluster_id": "aws:prod", "namespace": "ap-southeast-1", "workload": "rds/orders", "at": now, "change": "aws", "details": [{"container": "", "before": "", "after": "ModifyDBInstance"}], "by": "minh"}])
+    mine, theirs = (toolbox(cluster, incident_store, log_store, documents, telemetry, u) for u in (OPERATOR, OUTSIDER))
+    seen = mine.run("aws_problems", {})
+    assert seen["accounts"][0]["unread"] == ["ap-southeast-1/alarms"] and seen["accounts"][0]["problems"][0]["name"] == "orders"
+    assert [(c["event"], c["resource"], c["by"]) for c in seen["changes"]] == [("ModifyDBInstance", "rds/orders", "minh")]
+    gaps = mine.run("data_coverage", {})["items"]
+    assert ("workloads", "not_read") in {(i["what"], i["reason"]) for i in gaps} and ("aws", "partial") in {(i["what"], i["state"]) for i in gaps}
+    with pytest.raises(ClusterError, match="aws_needs_every_cluster"): theirs.run("aws_problems", {})
+    assert theirs.run("data_coverage", {})["items"] == []
 
 
 @pytest.mark.parametrize("tool", ["delete_pod", "run", "_reader", "__init__", "scale"])

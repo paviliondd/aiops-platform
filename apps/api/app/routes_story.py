@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 
-from . import correlate, experience, viewpoints
+from . import correlate, experience, suspects, viewpoints
 from .auth import User, require_role
 from .clusters import EXTERNAL, visible_scopes
 from .deps import get_documents, get_log_store, get_telemetry
@@ -14,7 +14,7 @@ from .inventory import snapshots
 from .routes_clusters import get_incident_store, get_registry, incident
 from .routes_execution import get_execution_service
 from .routes_services import active_incidents
-from .services import heatmap, suspects
+from .services import heatmap
 
 router = APIRouter(prefix="/api", tags=["incidents"])
 
@@ -39,9 +39,9 @@ def story(incident_id: str, user: User = Depends(require_role("viewer")), regist
     active, found = active_incidents(store, scopes), snapshots(documents, scopes)
     # A closed incident is compared with what was open while it was, which is no longer known, so it stands alone.
     together = correlate.related(active, found).get(row["id"]) if row["status"] != "resolved" else None
-    opened, changes, usage = _time(row.get("opened_at") or row["first_seen"]), None, []
+    opened, usage = _time(row.get("opened_at") or row["first_seen"]), []
+    changes = suspects.of_incident(row, scopes, telemetry, found, correlate.origin_of(together, row), documents)
     if row["cluster_id"] != EXTERNAL:
-        changes = suspects(telemetry.changes({row["cluster_id"]: {row["namespace"]}}, since=opened - timedelta(hours=2), until=opened + timedelta(minutes=2), limit=100), opened)
         usage = telemetry.pod_usage(row["cluster_id"], row["namespace"], opened - timedelta(hours=1), opened + timedelta(minutes=10), row["workload"]["kind"] + "/" + row["workload"]["name"])
     change = viewpoints.change_of(row, service.approvals.store.list(200), service.store.get)
     return {"stage": viewpoints.stage(row, change), "related": together or {"origin": None, "affected": []}, "change": change,

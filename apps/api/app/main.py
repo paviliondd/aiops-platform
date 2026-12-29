@@ -20,6 +20,7 @@ from .routes_llm import router as llm_router
 from .routes_secure import router as secure_router
 from .routes_execution import router as execution_router
 from .routes_explorer import router as explorer_router
+from .routes_coverage import router as coverage_router
 from .routes_clusters import router as clusters_router
 from .routes_tools import router as tools_router
 from .routes_postmortem import router as postmortem_router
@@ -107,7 +108,7 @@ app.include_router(ops_router)
 app.include_router(logs_router)
 app.include_router(story_router)
 app.include_router(local_auth_router)
-for extra in (intake_router, services_router, reliability_router, response_router, chat_router, memory_router):
+for extra in (intake_router, services_router, reliability_router, response_router, chat_router, memory_router, coverage_router):
     app.include_router(extra)
 
 

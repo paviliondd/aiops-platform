@@ -19,6 +19,9 @@ function describe(i: Item): string {
   if (i.check === "deprecated_api") return t("Something still calls this API. Kubernetes {version} removes it.", { version: f.removed_in });
   if (i.check === "service_empty") return t("No pod carries the labels this Service looks for, so every call to it fails.");
   if (i.check === "memory_limit") return t("{container} used {n}% of its memory limit. Suggested limit: {limit}.", { container: f.container, n: f.used_percent, limit: f.suggested_limit });
+  if (i.check === "pod_differs") return t(f.metric === "cpu" ? "Pod {pod} uses {own} CPU cores. Its {twins} twins use about {usual}." : "Pod {pod} uses {own} of memory. Its {twins} twins use about {usual}.", f);
+  if (i.check === "release_heavier") return t(f.metric === "cpu" ? "Since the release {hours} hours ago, each pod uses {after} CPU cores instead of {before}." : "Since the release {hours} hours ago, each pod uses {after} of memory instead of {before}.", f);
+  if (i.check === "release_errors") return t("Since the release {hours} hours ago, there are {after} error lines an hour instead of {before}.", f);
   return t("The autoscaler reached its maximum of {n} pods and cannot add more.", { n: f.max });
 }
 

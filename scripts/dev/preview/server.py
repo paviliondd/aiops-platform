@@ -25,10 +25,11 @@ with psycopg.connect(URL, autocommit=True) as c:
     c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     c.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-from app import db, experience, inventory, main, resources, routes_clusters  # noqa: E402
+from app import aws_watch, db, experience, foresight, inventory, main, resources, routes_clusters, traces  # noqa: E402
 from app.analyzer import recognise  # noqa: E402
 from app.approvals import ApprovalService, PostgresApprovalStore  # noqa: E402
 from app.clusters import KubeReader  # noqa: E402
+from app.config import settings  # noqa: E402
 from app.audit import AuditService, InMemoryAuditStore  # noqa: E402
 from app.documents import PostgresDocuments  # noqa: E402
 from app.execution import PostgresExecutionStore  # noqa: E402
@@ -184,5 +185,44 @@ class SampleCluster(KubeReader):
 
 
 routes_clusters.KubeReader = SampleCluster
+
+# What cannot be read, an AWS account next to the cluster, warnings from comparisons, and the way of failed requests.
+snap = documents.get(inventory.KIND, "prod/shop")
+documents.put(inventory.KIND, "prod/shop", {**snap, "coverage": {"services": "available", "ingresses": "available", "autoscalers": "kubernetes_request_denied", "configmaps": "available"}})
+documents.put(resources.KIND, "prod", {**measured, "coverage": {"nodes": "available", "stats": "partial", "stats_reason": "node_unreachable", "volumes": "available", "quotas": "available", "jobs": "kubernetes_request_denied"}})
+ACCOUNT = {"id": "production", "account_id": "111122223333", "regions": ["ap-southeast-1", "us-east-1"], "role_arn": "arn:aws:iam::111122223333:role/aiops-reader"}
+settings.aws_accounts, settings.trace_sources = json.dumps([ACCOUNT]), json.dumps([{"id": "tempo", "type": "tempo", "url": "http://tempo.monitoring.svc:3200"}])
+documents.put("status", "traces", {"at": now.isoformat(), "states": {"tempo": "available"}})
+
+
+def aws(kind, key, state, name=None, **facts): return {"type": kind, "id": key, "region": "ap-southeast-1", "name": name or key, "state": state, "links": [], "facts": facts}
+
+
+def trouble(rule, level, r, **facts): return {"id": rule, "rule": rule, "level": level, "type": r["type"], "resource": r["id"], "name": r["name"], "region": r["region"], "breaks": level == "high", "facts": facts}
+
+
+THINGS = [aws("ec2", "i-0a1b2c3d4e5f60718", "running", "worker-1", size="m7g.large", public=True), aws("eks", "shop", "active"), aws("load_balancer", "shop-web", "active", public=True), aws("rds", "orders", "storage-full", size="db.r7g.large", engine="postgres 16.4"),
+          aws("target_group", "shop-web-8080", "unhealthy"), aws("volume", "vol-0f9e8d7c6b5a43210", "available", size_gb=200)]
+documents.put(aws_watch.KIND, "production", {"id": "production", "account_id": "111122223333", "at": now.isoformat(), "read_at": now.isoformat(), "error": None, "truncated": False, "resources": THINGS,
+    "coverage": {f"{r}/{p}": "aws_access_denied" if p == "changes" and r == "us-east-1" else "available" for r in ACCOUNT["regions"] for p in aws_watch.PARTS},
+    "findings": [trouble("database_down", "high", THINGS[3], state="storage-full"), trouble("targets_all_down", "high", THINGS[4], unhealthy=2), trouble("open_to_internet", "high", THINGS[0], ports="22 (SSH)"),
+                 {**trouble("database_no_backup", "medium", THINGS[3]), "stale_since": (now - timedelta(hours=3)).isoformat()}, trouble("volume_unused", "low", THINGS[5], size_gb=200)]})
+telemetry.add_changes([{"id": f"aws{i}", "cluster_id": "aws:production", "namespace": "ap-southeast-1", "workload": w, "change": "aws", "at": now - timedelta(minutes=m), "by": "deploy-bot", "touched": [w.split("/")[1]],
+                        "details": [{"field": "event", "container": None, "before": None, "after": e}]} for i, (w, m, e) in enumerate((("ec2/i-0a1b2c3d4e5f60718", 74, "ModifyInstanceAttribute"), ("rds/orders", 300, "ModifyDBInstance")))])
+telemetry.add_changes([{"id": f"lead{i}", "cluster_id": "prod", "namespace": "shop", "workload": w, "change": c, "at": now - timedelta(minutes=m), "by": "minh", "details": [{"field": f, "container": n, "before": b, "after": a}]} for i, (w, c, m, f, n, b, a) in enumerate((
+    ("StatefulSet/orders-db", "resources", 77, "limits.memory", "orders-db", "512Mi", "256Mi"), ("Deployment/web", "image", 80, "image", "web", "shop/web:1.4.1", "shop/web:1.4.2")))])
+documents.put(foresight.KIND, "prod", {"cluster_id": "prod", "at": now.isoformat(), "version": "v1.37.0", "unreachable_hosts": [], "coverage": {"volumes": "available", "deprecated_api": "prometheus_not_configured", "certificates": "not_installed"}, "items": [
+    foresight._item("pod_differs", "medium", ("prod", "shop"), "search-5c4-aa1", None, pod="search-5c4-aa1", metric="memory", own="1.4Gi", usual="420Mi", twins=3),
+    foresight._item("release_heavier", "medium", ("prod", "shop"), "Deployment/catalog", None, metric="cpu", before="0.21", after="0.48", hours=3.2),
+    foresight._item("release_errors", "medium", ("prod", "shop"), "Deployment/checkout", None, before=1.2, after=64.0, hours=1.1)]})
+
+
+def failed_request(n, *path, operation="INSERT orders", message="connection refused"):
+    return {"id": f"{n:032x}", "at": (now - timedelta(minutes=70 - n)).isoformat(), "entry": "POST /checkout", "entry_service": path[0], "duration_ms": 312.0, "broke_in": path[-1], "operation": operation, "message": message,
+            "path": list(path), "spans": 14, "link": "https://grafana.example.com/explore"}
+
+
+FAILED = [failed_request(i, "web", "checkout", "orders", "orders-db") for i in range(3)]
+traces.around = lambda row, *_: {"state": "ready", "source": "tempo", "items": FAILED, "read": 3, "broke_in": [{"service": "orders-db", "operation": "INSERT orders", "count": 3}]} if row["workload"]["name"] == "orders" else {"state": "ready", "items": [], "broke_in": []}
 print("incident", current["id"], flush=True)
 uvicorn.run(main.app, host="0.0.0.0", port=8000, log_level="warning")

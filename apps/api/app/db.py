@@ -272,6 +272,13 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
         ALTER TABLE pod_usage ADD COLUMN network_samples INTEGER NOT NULL DEFAULT 0,
             ADD COLUMN rx_sum DOUBLE PRECISION, ADD COLUMN tx_sum DOUBLE PRECISION, ADD COLUMN storage_max DOUBLE PRECISION;
     """),
+    (8, "indexes for the incidents that are still open", """
+        -- The collector reads these every few seconds. Closed incidents stay out, so old ones cost nothing.
+        CREATE INDEX incidents_watched_idx ON incidents ((document->>'cluster_id'), (document->>'namespace'))
+            WHERE (COALESCE(document->>'status','open')<>'resolved' OR document->'observation'->>'state'='observed');
+        CREATE INDEX incidents_active_idx ON incidents ((document->>'last_seen') DESC)
+            WHERE COALESCE(document->>'status','open')<>'resolved';
+    """),
 )
 
 

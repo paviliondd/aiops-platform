@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
+from . import correlate, suspects
 from .auth import User, require_role
 from .clusters import visible_scopes
 from .deps import get_audit_service, get_documents, get_log_store, get_telemetry
@@ -16,7 +17,7 @@ from .learning import HISTORY, KIND as DETECTION, SETTINGS, AgentSettings, basel
 from .logscan import pattern_view
 from .routes_clusters import get_incident_store, get_registry, incident
 from .routes_logs import scoped
-from .services import change_view, heatmap, suspects, topology
+from .services import change_view, heatmap, topology
 from .version import VERSION
 
 router = APIRouter(prefix="/api", tags=["services"])
@@ -81,12 +82,12 @@ def changes(cluster_id: str | None = None, namespace: str | None = None, workloa
 
 
 @router.get("/incidents/{incident_id}/suspects")
-def incident_suspects(incident_id: str, user: User = Depends(require_role("viewer")), registry=Depends(get_registry), store=Depends(get_incident_store), telemetry=Depends(get_telemetry)):
-    """Changes in the same namespace shortly before the incident opened."""
+def incident_suspects(incident_id: str, user: User = Depends(require_role("viewer")), registry=Depends(get_registry), store=Depends(get_incident_store), telemetry=Depends(get_telemetry), documents=Depends(get_documents)):
+    """Changes shortly before the incident opened, most likely cause first."""
     row = incident(incident_id, user, registry, store)
-    opened = _time(row.get("opened_at") or row["first_seen"])
-    rows = telemetry.changes({row["cluster_id"]: {row["namespace"]}}, since=opened - timedelta(hours=2), until=opened + timedelta(minutes=2), limit=100)
-    return {"items": suspects(rows, opened)}
+    scopes = visible_scopes(registry, user); found = snapshots(documents, scopes)
+    links = correlate.related(active_incidents(store, scopes), found).get(row["id"]) if row["status"] != "resolved" else None
+    return {"items": suspects.of_incident(row, scopes, telemetry, found, correlate.origin_of(links, row), documents) or []}
 
 
 @router.get("/agent")

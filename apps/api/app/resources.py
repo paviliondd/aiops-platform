@@ -98,7 +98,8 @@ def node_row(node, stats, fallback, reserved, rate) -> dict:
     pids, running = s.get("rlimit") or {}, (reserved or {}).get("pods")
     gpus = [{"name": k, "total": v, "allocatable": allocatable.get(k), "used": (reserved or {}).get(k, 0.0) if reserved is not None else None} for k, v in sorted(capacity.items()) if v and is_gpu(k)]
     swap = (s.get("swap") or {}).get("swapUsageBytes")
-    return {"name": meta["name"], "ready": conditions.get("Ready") == "True", "since": next((c.get("lastTransitionTime") for c in status.get("conditions") or [] if c["type"] == "Ready"), None),
+    machine = re.search(r"^aws:///.*/(i-[0-9a-f]+)$", str(spec.get("providerID", "")))
+    return {"name": meta["name"], "instance": machine[1] if machine else None, "ready": conditions.get("Ready") == "True", "since": next((c.get("lastTransitionTime") for c in status.get("conditions") or [] if c["type"] == "Ready"), None),
             "pressures": [p for p in PRESSURES if conditions.get(p) == "True"], "cordoned": bool(spec.get("unschedulable")),
             "roles": sorted(k.split("/", 1)[1] for k in labels if k.startswith("node-role.kubernetes.io/") and k.split("/", 1)[1]),
             "zone": labels.get("topology.kubernetes.io/zone"), "machine": labels.get("node.kubernetes.io/instance-type"), "created_at": meta.get("creationTimestamp"),
@@ -197,7 +198,7 @@ def collect(reader, namespaces, rates: Rates, now=None) -> tuple[dict, dict]:
 
     def attempt(what, read, default):
         try: found = read()
-        except ClusterError as error: coverage.setdefault(what, error.code); return default
+        except ClusterError as error: coverage.setdefault(what, "not_installed" if error.missing else error.code); return default
         coverage.setdefault(what, "available"); return found
     nodes = attempt("nodes", reader.nodes, [])
     everything = attempt("requests", reader.all_pods, None) if nodes else None

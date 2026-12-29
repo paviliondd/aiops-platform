@@ -52,8 +52,10 @@ def _state(row, evidence):
 def _changes(row, found):
     if found is None: return _look("changes", "no_data", fact="no_history")
     if not found: return _look("changes", "clear", fact="nothing_changed")
-    c = found[0]
-    return _look("changes", "suspect" if c["minutes_before"] <= 30 else "clear", fact="changed_before", minutes=max(0, c["minutes_before"]), change=c["change"], workload=c["workload"], count=len(found))
+    c, facts = found[0], {}
+    if c["confidence"] == "weak": return _look("changes", "clear", fact="only_unrelated", count=len(found))
+    facts = {"minutes": max(0, c["minutes_before"]), "change": c["change"], "workload": c["workload"].split("/")[1], "confidence": c["confidence"], "count": len(found)}
+    return _look("changes", "suspect", fact="changed_before" if c["relation"] == "same" else "changed_" + c["relation"], **facts)
 
 
 def _dependencies(row, snapshots, related, services):

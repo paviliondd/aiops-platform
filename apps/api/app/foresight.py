@@ -13,7 +13,7 @@ from aiops_actions import content_hash
 from cryptography import x509
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import prom, resources
+from . import compare, prom, resources
 from .capacity import memory_text
 from .clusters import ClusterError, namespaces_of
 from .incidents import EARLY, new_incident
@@ -66,7 +66,7 @@ def certificate_items(scope, target, end, now, warn_days, source):
 
 
 def scan_certificates(reader, namespaces, inventories, settings, now, probe):
-    items, errors = [], []
+    items, errors, states = [], [], set()
     hosts = {}
     for s in inventories:
         for i in s["ingresses"]:
@@ -79,13 +79,14 @@ def scan_certificates(reader, namespaces, inventories, settings, now, probe):
     seen = {i["target"] for i in items}
     for ns in namespaces:
         try: certificates = reader.optional(ns, "certificates")
-        except ClusterError: continue  # cert-manager is not installed, or reading it was not granted
+        except ClusterError as error: states.add("not_installed" if error.missing else error.code); continue
+        states.add("available")
         for c in certificates:
             end = c.get("status", {}).get("notAfter")
             if not end or seen & set(c.get("spec", {}).get("dnsNames") or []): continue
             # cert-manager renews on its own, normally 30 days ahead; this close to the end the renewal is failing.
             items += certificate_items((reader.cfg.id, ns), c["metadata"]["name"], datetime.fromisoformat(end.replace("Z", "+00:00")), now, min(14, settings.certificate_days), "cert-manager")
-    return items, errors
+    return items, errors, "available" if states <= {"available"} else next(iter(sorted(states - {"available"}))) if "available" not in states else "partial"
 
 
 def scan_volumes(cfg, namespaces, transport=None):
@@ -146,10 +147,10 @@ def scan_limits(inventories, usage):
     return items
 
 
-def scan(reader, inventories, telemetry, settings, now=None, probe=certificate_end, transport=None, measured=None) -> dict:
+def scan(reader, inventories, telemetry, settings, now=None, probe=certificate_end, transport=None, measured=None, logs=None) -> dict:
     now, cfg = now or datetime.now(timezone.utc), reader.cfg
     namespaces = namespaces_of(cfg)
-    items, unreachable = scan_certificates(reader, namespaces, inventories, settings, now, probe)
+    items, unreachable, certificate_state = scan_certificates(reader, namespaces, inventories, settings, now, probe)
     volumes, volume_state = scan_volumes(cfg, namespaces, transport) if namespaces else ([], "no_data")
     if measured is not None and now - datetime.fromisoformat(measured["at"]) < timedelta(minutes=10):
         found = [_item(i["check"], i["level"], (cfg.id, i["namespace"]), i["target"], None, **i["facts"]) for i in resources.judge(measured, resources.trends(telemetry, cfg.id, now), now)]
@@ -162,9 +163,11 @@ def scan(reader, inventories, telemetry, settings, now=None, probe=certificate_e
     except ClusterError: version = ""
     items += scan_version(cfg, version, now) + scan_deprecated(cfg, transport)
     items += scan_limits(inventories, telemetry.usage({cfg.id: set(namespaces)}, now - timedelta(hours=6)))
+    items += [_item(f["check"], "medium", (cfg.id, f["namespace"]), f["target"], None, **f["facts"]) | {"id": content_hash([f["check"], cfg.id, f["namespace"], f["target"], f["facts"].get("metric", "")])[:32]}
+              for f in compare.scan(cfg.id, inventories, telemetry, logs, now)]
     items.sort(key=lambda i: (i["level"] != "high", i["deadline"] or "9999", i["target"]))
     return {"cluster_id": cfg.id, "at": now.isoformat(), "version": version, "items": items[:500], "unreachable_hosts": unreachable[:50],
-            "coverage": {"volumes": volume_state, "deprecated_api": "available" if cfg.prometheus_url else "prometheus_not_configured"}}
+            "coverage": {"certificates": certificate_state, "volumes": volume_state, "deprecated_api": "available" if cfg.prometheus_url else "prometheus_not_configured"}}
 
 
 INCIDENT_KIND = {"certificate": "Certificate", "volume": "PersistentVolumeClaim", "volume_unbound": "PersistentVolumeClaim",

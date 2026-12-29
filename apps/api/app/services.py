@@ -77,11 +77,3 @@ def topology(snapshot, states) -> dict:
 
 def change_view(row) -> dict:
     return {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items()}
-
-
-def suspects(changes, opened) -> list[dict]:
-    """Changes shortly before a problem, closest first. Timing is a lead, not proof.
-
-    A change is recorded up to a minute after it happened, so one recorded just after the problem may still be the cause."""
-    near = [c for c in changes if timedelta(seconds=-90) <= opened - c["at"] <= timedelta(hours=2) and not c.get("automatic")]
-    return [{**change_view(c), "minutes_before": round((opened - c["at"]).total_seconds() / 60)} for c in sorted(near, key=lambda c: abs(opened - c["at"]))[:5]]

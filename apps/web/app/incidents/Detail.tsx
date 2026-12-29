@@ -4,7 +4,7 @@ import { getJson, postJson } from "../../lib/auth";
 import { duration, getLang, t, when } from "../../lib/i18n";
 import { incidentHref } from "../../lib/scope-link";
 import { atLeast, type Me } from "../../lib/useMe";
-import { place, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
+import { Ago, place, ChangeRow, ErrorNote, Severity, Status, useLoad, usePolling, type Change } from "../shared";
 import { AiPlan, AskAi, Checks, RuleDiagnosis, type Diagnosis, type Plan } from "./Analysis";
 import { lookText, type Look, type Story } from "../../lib/story";
 import { StoryTrack } from "../Track";
@@ -47,11 +47,23 @@ function LookFacts({ looks }: { looks: Look[] }) {
     <dt>{t(`look-name:${l.look}`)}</dt><dd>{l.fact === "line_explains" ? <code>{lookText(l)}</code> : lookText(l)}</dd></div>)}</dl></section>;
 }
 
+type Suspect = Change & { relation: string; via: string | null; confidence: "likely" | "possible" | "weak" };
 function Suspects({ id }: { id: string }) {
-  const { data } = useLoad<{ items: Change[] }>(`/api/incidents/${id}/suspects`, 120);
+  const { data } = useLoad<{ items: Suspect[] }>(`/api/incidents/${id}/suspects`, 120);
   if (!data?.items.length) return null;
-  return <div><h3>{t("Changed shortly before")}</h3><ul className="ui-changes">{data.items.map(c => <ChangeRow key={c.id} change={c}
-    lead={c.minutes_before === undefined ? undefined : c.minutes_before > 0 ? t("{n} min before", { n: c.minutes_before }) : t("at the same time")} />)}</ul></div>;
+  return <div><h3>{t("Changed shortly before")}</h3><p className="ops-subtle">{t("Ranked by how each change relates to this workload, then by time. A lead, not proof.")}</p><ul className="ui-changes">{data.items.map(c => <ChangeRow key={c.id} change={c}
+    lead={c.minutes_before === undefined ? undefined : c.minutes_before > 0 ? t("{n} min before", { n: c.minutes_before }) : t("at the same time")}>
+    <p className={`suspect suspect-${c.confidence}`}><b>{t(`confidence:${c.confidence}`)}</b> {t(`relation:${c.relation}`, { via: c.via ?? "" })}</p></ChangeRow>)}</ul></div>;
+}
+
+type Failed = { id: string; at: string; entry: string; broke_in: string; operation: string; message: string; path: string[]; link: string | null };
+function FailedRequests({ id }: { id: string }) {
+  const { data } = useLoad<{ state: string; items: Failed[]; broke_in: { service: string; operation: string; count: number }[] }>(`/api/incidents/${id}/traces`, 300);
+  if (!data || data.state === "not_configured") return null;
+  return <section><h3>{t("Failed requests")}</h3>{data.state !== "ready" ? <p className="ops-subtle">{t(`why:${data.state}`)}</p> : !data.items.length ? <p className="ops-subtle">{t("No failed request was recorded around this time.")}</p> : <>
+    <p>{t("Most requests broke in {service}, at {operation}.", data.broke_in[0])}</p><ul className="trace-list">{data.items.slice(0, 5).map(r => <li key={r.id}><small><Ago at={r.at} /></small><div>
+      <ol className="trace-path" aria-label={t("The way of the request")}>{r.path.map((s, i) => <li key={i} className={i === r.path.length - 1 ? "broke" : undefined}>{s}</li>)}</ol>
+      <p>{r.entry}{r.message && <>: <code>{r.message}</code></>}</p>{r.link && <a className="ops-link" href={r.link} target="_blank" rel="noreferrer">{t("Open the trace")}</a>}</div></li>)}</ul></>}</section>;
 }
 
 export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: string; me: Me; onChanged: () => void; onBack: () => void; onOpen: (id: string) => void }) {
@@ -126,6 +138,7 @@ export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: stri
       <SeenBefore key={`seen-${row.id}-${!!story?.lesson_draft}`} incident={row} me={me} draft={story?.lesson_draft} />
       {story && <LookFacts looks={story.looks} />}
       <Suspects id={row.id} />
+      <FailedRequests key={`traces-${row.id}`} id={row.id} />
       <UsageAround key={`usage-${row.id}`} incident={row} />
       <Checks diagnosis={row.diagnosis} />
       {operator && <AskAi incidentId={row.id} />}

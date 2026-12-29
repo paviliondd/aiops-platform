@@ -15,7 +15,11 @@
 {{- range $account := (ternary (list "aiops-reader" "aiops-executor") (list "aiops-reader") .Values.executor.enabled) }}
 apiVersion: v1
 kind: ServiceAccount
-metadata: {{- include "aiops.meta" (dict "ctx" $ "name" $account) | nindent 2 }}
+metadata:
+  {{- include "aiops.meta" (dict "ctx" $ "name" $account) | nindent 2 }}
+  {{- if and (eq $account "aiops-reader") $.Values.readerServiceAccountAnnotations }}
+  annotations: {{- toYaml $.Values.readerServiceAccountAnnotations | nindent 4 }}
+  {{- end }}
 automountServiceAccountToken: false
 ---
 {{- end }}

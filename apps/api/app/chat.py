@@ -14,8 +14,9 @@ from typing import Any
 from aiops_scrubber import scrub_text
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import oncall, resources
-from .clusters import ClusterError, KubeReader, visible_scopes
+from . import aws_watch, coverage, oncall, resources
+from .clusters import EXTERNAL, ClusterError, KubeReader, visible_scopes
+from .config import settings
 from .incident_history import IncidentQuery, conclusion
 from .inventory import snapshots
 from .llm import LLMError
@@ -53,6 +54,8 @@ class Toolbox:
         "slo_status": "SLOs, error budget used and burn rate. No arguments.",
         "resources": "Nodes, volumes, quotas and jobs of a cluster with CPU, memory, disk and network use, and what runs out first. Arguments: cluster_id?.",
         "early_warnings": "Expiring certificates, filling volumes, Kubernetes version and limits almost reached. No arguments.",
+        "data_coverage": "What AIOps cannot read or reads only in part, and why. Check it before saying that nothing is wrong. No arguments.",
+        "aws_problems": "Problems, unread parts and changes of the last 24 hours in the watched AWS accounts. No arguments.",
         "on_call": "Who is on duty now. No arguments.",
         "pods": "Live pods of a namespace. Arguments: cluster_id?, namespace.",
         "pod_logs": "The last log lines of one container. Arguments: cluster_id?, namespace, pod, container.",
@@ -113,6 +116,19 @@ class Toolbox:
 
     def _slo_status(self): return {"items": [{**{k: d["spec"][k] for k in ("name", "namespace", "workload", "target", "window_days")}, "status": d.get("status")} for d in self._slos()[:30]]}
     def _early_warnings(self): return {"items": self._warnings()[:40]}
+    def _data_coverage(self):
+        found = coverage.report(coverage.items_for(self.scopes, self.registry, self.documents, None, self.now), self.now)
+        return {"counts": found["counts"], "items": [{k: i[k] for k in ("what", "cluster_id", "state", "reason", "namespace_count", "at")} for i in found["items"] if i["state"] in ("gap", "partial")][:40]}
+
+    def _aws_problems(self):
+        if EXTERNAL not in self.scopes: raise ClusterError("aws_needs_every_cluster", 403)
+        accounts = aws_watch.load_accounts(settings.aws_accounts)
+        docs = [d for a in accounts if (d := self.documents.get(aws_watch.KIND, a.id))]
+        changed = self.telemetry.changes({f"aws:{a.id}": set(a.regions) for a in accounts}, since=self.now - timedelta(hours=24), limit=20) if accounts else []
+        return {"accounts": [{"id": d["id"], "read_at": d["read_at"], "error": d["error"], "unread": sorted(k for k, c in d["coverage"].items() if c != "available")[:20],
+                              "problems": [{k: f[k] for k in ("rule", "level", "type", "name", "region", "facts")} for f in d["findings"][:25]]} for d in docs],
+                "changes": [{"at": c["at"].isoformat(), "resource": c["workload"], "region": c["namespace"], "event": c["details"][0]["after"], "by": c["by"]} for c in changed]}
+
     def _resources(self, cluster_id=None):
         items = []
         for name in sorted(self.scopes) if not cluster_id else [cluster_id] if cluster_id in self.scopes else []:

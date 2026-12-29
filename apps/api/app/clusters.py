@@ -358,7 +358,7 @@ ALERT_SOURCES = ("grafana", "sentry", "cloudwatch", "fluentbit", "webhook")
 
 def external_sources() -> set[str]:
     from .config import settings
-    try: return {*ALERT_SOURCES, *(str(s.get("id", "")) for s in json.loads(settings.log_sources))}
+    try: return {*ALERT_SOURCES, *(str(s.get("id", "")) for s in json.loads(settings.log_sources)), *(["aws"] if json.loads(settings.aws_accounts) else [])}
     except (ValueError, AttributeError): return set(ALERT_SOURCES)
 
 
