@@ -1,6 +1,10 @@
 # Dịch vụ, thay đổi, phát hiện lỗi và hỏi đáp
 
+Trang này nói về bốn mục: **Dịch vụ**, **Dòng thời gian thay đổi**, **Phát hiện lỗi** và **Hỏi AIOps**.
+
 ## Dịch vụ
+
+![Trang Dịch vụ](images/services.png)
 
 Mỗi ô là một dịch vụ, xếp theo mức độ cần chú ý.
 
@@ -15,6 +19,8 @@ Mỗi ô là một dịch vụ, xếp theo mức độ cần chú ý.
 Tab **Kết nối** vẽ đường đi từ tên miền, qua Service, tới workload. Đường đứt màu đỏ là Ingress trỏ tới Service không tồn tại. Bản đồ này lấy từ khai báo trong Kubernetes, không đo lưu lượng thật giữa các dịch vụ.
 
 ## Dòng thời gian thay đổi
+
+![Dòng thời gian thay đổi](images/changes.png)
 
 Ghi lại phiên bản mới, đổi số pod, đổi tài nguyên, đổi cấu hình, tạo và xóa workload, đặt cạnh sự cố cùng thời gian. Trong mỗi sự cố, mục **Thay đổi ngay trước sự cố** xếp hạng các thay đổi trong hai giờ trước đó:
 

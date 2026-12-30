@@ -290,7 +290,7 @@ class PostgresUsageStore:
         # Session-level advisory lock spans separately committed usage records.
         # It serializes billing decisions across all API/worker processes.
         # Connection close releases the lock even after errors.
-        with db.connect(self._url) as connection:
+        with db.dedicated(self._url) as connection:
             connection.autocommit = True
             connection.execute("SELECT pg_advisory_lock(727019)")
             try:

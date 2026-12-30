@@ -1,6 +1,6 @@
 # SLO, cảnh báo sớm và tối ưu tài nguyên
 
-Ba trang: **SLO** và **Cảnh báo sớm** ở nhóm Phát hiện, **Tối ưu tài nguyên** ở nhóm Cải thiện. Cả ba chỉ đọc dữ liệu; riêng việc đổi CPU và bộ nhớ phải qua phê duyệt.
+Trang này nói về các mục **SLO**, **Cảnh báo sớm**, **Độ phủ dữ liệu**, **Tài nguyên**, **CPU và RAM** ở nhóm Phát hiện, và **Tối ưu tài nguyên** ở nhóm Cải thiện. Tất cả chỉ đọc dữ liệu; riêng việc đổi CPU và bộ nhớ phải qua phê duyệt.
 
 ## SLO và hạn mức lỗi
 
@@ -51,7 +51,9 @@ Chạy mỗi 10 phút.
 
 Ba dòng cuối so sánh số đo AIOps đã lưu, không huấn luyện gì. Chênh lệch nhỏ bị bỏ qua dù tỷ lệ lớn (dưới 0,1 nhân CPU, 100 MiB, 20 dòng lỗi). Bản mới được xét từ 45 phút tới 24 giờ sau khi phát hành. Trong tuần đầu sau khi cài, chưa có số liệu tuần trước nên bản phát hành ngày thứ Hai dễ bị báo nhầm hơn.
 
-### Độ phủ dữ liệu
+## Độ phủ dữ liệu
+
+![Trang Độ phủ dữ liệu](images/coverage.png)
 
 Trang **Độ phủ dữ liệu** liệt kê từng nguồn AIOps cần đọc: đã đọc, đọc được một phần, chưa đọc được, hay chưa bật. Mỗi dòng nói rõ thiếu nguồn đó thì mất gì. Khi Kubernetes từ chối, trang đưa đúng quyền nhỏ nhất cần thêm. Hãy xem trang này trước khi tin rằng cụm không có lỗi.
 
@@ -75,6 +77,8 @@ Nút **Yêu cầu thay đổi** gửi một yêu cầu duyệt, kèm bản xem t
 Hệ thống không đề xuất giới hạn CPU, vì giới hạn CPU làm chậm ứng dụng ngay cả khi node còn rảnh.
 
 ## Trang Tài nguyên
+
+![Trang Tài nguyên](images/resources.png)
 
 Cho biết cả cụm có gì, đã dùng bao nhiêu và thứ gì sẽ hết trước. Bấm tên node hoặc ổ đĩa để xem biểu đồ 6, 24 hoặc 48 giờ.
 
@@ -103,6 +107,8 @@ Cho biết cả cụm có gì, đã dùng bao nhiêu và thứ gì sẽ hết tr
 - Dữ liệu giữ cùng thời hạn với dữ liệu từng pod.
 
 ## Biểu đồ CPU và RAM theo pod
+
+![Trang CPU và RAM](images/usage.png)
 
 Trang **CPU và RAM** vẽ mức dùng của từng pod trong 1, 6, 24 hoặc 48 giờ, kèm đường limit và request. Pod gần chạm limit nhất nằm trên cùng. Bấm tên pod để xem biểu đồ lớn; rê chuột hoặc dùng phím mũi tên để đọc từng giá trị. Mỗi sự cố cũng có biểu đồ của workload quanh lúc bắt đầu.
 

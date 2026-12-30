@@ -4,7 +4,7 @@ images:
   api: aiops-api:local
   web: aiops-web:local
   postgres: pgvector/pgvector:pg16
-  opa: openpolicyagent/opa:1.0.0-static
+  opa: openpolicyagent/opa:1.23.3-static
   pullPolicy: IfNotPresent
   # Name of an existing docker-registry Secret, for private registries.
   pullSecret: ""
@@ -101,6 +101,8 @@ backup:
   enabled: true
   schedule: "30 2 * * *"
   keep: 14
+  # People are told when the newest good backup is older than this. Raise it with a rarer schedule; 0 never tells.
+  maxAgeHours: 30
   size: 5Gi
 
 ingress:

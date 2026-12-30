@@ -1,10 +1,12 @@
 # Một sự cố đi qua bốn chặng
 
+![Bốn chặng trên trang chi tiết sự cố](images/incident.png)
+
 Mọi sự cố trong AIOps nằm trên cùng một đường: **Phát hiện → Phân tích → Xử lý → Kiểm định**. Trang Tổng quan, danh sách sự cố và trang chi tiết đều vẽ đường này, nên nhìn là biết việc đang kẹt ở đâu.
 
 ## 1. Phát hiện: nhiều cảnh báo, một vấn đề
 
-Khi cơ sở dữ liệu dừng, mọi service gọi đến nó cùng lỗi. AIOps xếp các sự cố đó dưới sự cố gốc và chỉ gửi **một** tin nhắn.
+Khi database dừng, mọi service gọi đến nó cùng lỗi. AIOps xếp các sự cố đó dưới sự cố gốc và chỉ gửi **một** tin nhắn.
 
 Hai sự cố chỉ được nối khi có bằng chứng về quan hệ:
 
@@ -19,7 +21,7 @@ Hai sự cố chỉ được nối khi có bằng chứng về quan hệ:
 - Từ biến môi trường, AIOps chỉ lưu tên service. Giá trị, mật khẩu và chuỗi kết nối không được lưu.
 - Nếu gốc đã xử lý xong 5 phút mà service kia vẫn lỗi, nó tự gửi tin nhắn riêng.
 
-Tắt việc gom tin nhắn ở **Cài đặt → Nhiễu cảnh báo**.
+Tắt việc gom tin nhắn ở **Cài đặt → Cảnh báo lặp**.
 
 ## 2. Phân tích: năm hướng kiểm tra, rồi mới tới AI
 
@@ -56,7 +58,8 @@ Khởi động lại không đổi giá trị nào nên không có gì để ho�
 
 Khi thay đổi giữ được, AIOps soạn sẵn bài học (nguyên nhân và cách sửa) để bạn kiểm tra rồi lưu. Lần sau gặp lỗi giống, bài học hiện ra ngay. Bản nháp báo cáo sau sự cố ghi đủ cả bốn chặng.
 
-## Điều chưa làm
+## Giới hạn cần biết
 
-- Duyệt ngay trong ứng dụng chat. Tin nhắn hiện dẫn tới trang duyệt.
-- Tự thu thập trace. AIOps đọc trace từ [Tempo hoặc Jaeger](TRACES.md) bạn đã có; quan hệ giữa các service vẫn lấy từ dòng lỗi và cấu hình.
+- Quan hệ giữa các service lấy từ dòng lỗi và cấu hình, không đo lưu lượng mạng. AIOps đọc trace từ [Tempo hoặc Jaeger](TRACES.md) bạn đã có, không tự thu thập.
+- Tin nhắn dẫn tới trang duyệt. Duyệt ngay trong ứng dụng chat cần [bot trung gian](ON-CALL.md#duyet-tu-ung-dung-chat) của bạn.
+- Workload do GitOps quản lý được sửa qua [pull request](GITOPS.md).

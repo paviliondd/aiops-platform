@@ -1,15 +1,15 @@
-# AI phân tích log và đề xuất xử lý
+# AI phân tích và đề xuất xử lý
 
 AIOps tự làm bốn việc với mỗi lỗi: **lưu lại, gom nhóm, tìm nguyên nhân, đề xuất cách xử lý**. Mọi thay đổi lên cụm vẫn phải được người có quyền duyệt.
 
 ## Log lỗi được lưu thế nào
 
 1. Bộ thu thập đọc log mới của các pod đang theo dõi, mặc định mỗi 60 giây. Pod vừa khởi động lại thì đọc thêm log của lần chạy trước.
-2. Chỉ dòng lỗi và stack trace được giữ. Mật khẩu, token và khóa bị che **trước** khi ghi vào cơ sở dữ liệu.
+2. Chỉ dòng lỗi và stack trace được giữ. Mật khẩu, token và khóa bị che **trước** khi ghi vào database.
 3. Số, mã định danh và địa chỉ được thay bằng ký hiệu chung, nên cùng một lỗi lặp 10.000 lần chỉ là một dòng, kèm số lần, lần đầu, lần cuối và biểu đồ theo giờ.
 4. Lỗi tăng đột biến, hoặc lỗi nghiêm trọng mới xuất hiện, sẽ mở sự cố.
 
-Xem ở mục **Log lỗi**. Lỗi đã biết và chấp nhận được thì bấm **Tắt báo mẫu này**. Log lỗi được giữ 30 ngày; đổi bằng `LOG_RETENTION_DAYS`. Đây là kho lỗi, không thay thế Loki hay Elasticsearch lưu toàn bộ log.
+Xem ở mục **Log lỗi**. Lỗi đã biết và chấp nhận được thì bấm **Tắt báo mẫu này**. Log lỗi được giữ 30 ngày; đổi bằng `collector.logRetentionDays`. Đây là kho lỗi, không thay thế Loki hay Elasticsearch lưu toàn bộ log.
 
 ## Hai lớp phân tích
 
@@ -54,9 +54,9 @@ Mức trần mặc định là **5 USD mỗi ngày**. Khi chạm trần, hệ th
 
 ### Gửi ít token hơn cho cùng một bằng chứng
 
-- Dòng log lặp lại chỉ khác thời gian, mã định danh hay bộ đếm được gom lại: giữ nguyên văn hai dòng đầu và dòng cuối, kèm số dòng đã lược. Dòng có mã trạng thái, mã thoát hay địa chỉ IP khác thì luôn được giữ. Bản lưu trong cơ sở dữ liệu không đổi, nên trích dẫn vẫn được đối chiếu với log đầy đủ.
-- Đo trên log mẫu tự tạo: log kiểm tra sức khỏe lẫn lỗi kết nối giảm 85%, stack trace lặp giảm 93%, log ngắn không đổi. Log của bạn sẽ cho con số khác.
-- Với model có suy luận, thêm `"effort": "low"`, `"medium"` hoặc `"high"` vào từng mục của `LLM_PROVIDERS`. Mức thấp dùng ít token đầu ra hơn nhưng có thể kém chính xác hơn, nên chạy `scripts/evaluate_ai.py` trước và sau khi đổi. Bỏ trống thì giữ mặc định của nhà cung cấp. Chỉ khai báo khi model hỗ trợ, nếu không nhà cung cấp sẽ từ chối yêu cầu.
+- Dòng log lặp lại chỉ khác thời gian, mã định danh hay bộ đếm được gom lại: giữ nguyên văn hai dòng đầu và dòng cuối, kèm số dòng đã lược. Dòng có mã trạng thái, mã thoát hay địa chỉ IP khác thì luôn được giữ. Bản lưu trong database không đổi, nên trích dẫn vẫn được đối chiếu với log đầy đủ.
+- Đo trên log mẫu: log kiểm tra sức khỏe lẫn lỗi kết nối giảm 85%, stack trace lặp giảm 93%, log ngắn không đổi. Log của bạn sẽ cho con số khác.
+- Với model có suy luận, thêm `"effort": "low"`, `"medium"` hoặc `"high"` vào từng mục của [`llm.providers`](CONFIGURATION.md#ai-va-thong-bao). Mức thấp dùng ít token đầu ra hơn nhưng có thể kém chính xác hơn, nên chạy [bài đo chất lượng](#o-chat-luong) trước và sau khi đổi. Bỏ trống thì giữ mặc định của nhà cung cấp. Chỉ khai báo khi model hỗ trợ, nếu không nhà cung cấp sẽ từ chối yêu cầu.
 
 ### Chọn model theo chi phí
 
@@ -80,10 +80,9 @@ Trang **Báo cáo** có bài đo **Chất lượng chẩn đoán** trên các ca
 
 Khi AI chẩn đoán sai một sự cố thật:
 
-1. Ghi nguyên nhân thật vào **Diễn biến và ghi chú** của sự cố.
-2. Thêm một ca vào `apps/api/app/rca_cases.py` với tín hiệu, log đã che và nguyên nhân đúng.
-3. Nếu lỗi có dấu hiệu rõ ràng, thêm luật vào `apps/api/app/knowledge.py`, kèm một test đúng và một test không được khớp.
-4. Chạy lại bài đo.
+1. Bấm **Xác nhận nguyên nhân** trong sự cố, ghi nguyên nhân thật và cho biết AI đã sai.
+2. Lần sau gặp lỗi giống, [bài học](LEARNING.md) đó được đưa cho cả người xử lý và AI.
+3. Với lỗi phổ biến mà bộ luật chưa nhận ra, hãy [đóng góp](https://github.com/paviliondd/aiops-platform/blob/main/CONTRIBUTING.md) một ca mẫu kèm log đã che.
 
 ## Khi AI không chạy
 

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import foresight, oncall, posture, rca_cases
+from . import foresight, oncall, posture, rca_cases, selfwatch
 from .approvals import ApprovalService
 from .audit import AuditService
 from .auth import User, require_role
@@ -183,7 +183,7 @@ def run_ai_evaluation_suite(
         "note": "Synthetic labelled cases kept in the repository. Use this to catch regressions, not as field accuracy.",
         "iac_pass_rate": round(valid / len(template_results), 3) if template_results else None,
         "templates_evaluated": len(template_results),
-        "reject_feedback_samples": sum(1 for row in approvals.list(limit=200) if row.status == "rejected"),
+        "reject_feedback_samples": approvals.counts().get("rejected", 0),
         "results": template_results,
     }
     audit.record(user.username, "ops.ai_eval_completed", "ai-eval-suite",
@@ -208,7 +208,6 @@ def get_platform_telemetry(
     status_store=Depends(get_status_store),
 ) -> dict:
     """Worker heartbeats and dependency checks."""
-    app_rows = approvals.list(limit=200)
     beats = status_store.all()
     workers = heartbeat_view(beats)
     components = {name: worker_state(beats, name) for name in ("collector", "log-scanner", "auto-analyst")}
@@ -219,8 +218,8 @@ def get_platform_telemetry(
         "components": components,
         "workers": workers,
         "clusters_registered": len(registry.clusters),
-        "incidents_active": len(incidents.active()),
-        "approvals_pending": sum(1 for r in app_rows if r.status == "pending"),
+        "incidents_active": sum(incidents.active_counts().values()),
+        "approvals_pending": approvals.counts().get("pending", 0),
         "llm_available": gateway.available(),
         "alerts": {f"{name.replace('-', '_')}_alert_firing": None if state == "unknown" else state == "down" for name, state in components.items()},
     }
@@ -233,13 +232,12 @@ def prometheus_metrics(
     status_store=Depends(get_status_store),
 ) -> str:
     """Prometheus scrape endpoint. Aggregate counts only: no names, no namespaces."""
-    active = incidents.active()
-    app_rows = approvals.list(limit=200)
+    active = incidents.active_counts()
     lines = ["# HELP aiops_incidents_active Incidents that are not resolved", "# TYPE aiops_incidents_active gauge"]
-    lines += [f'aiops_incidents_active{{severity="{s}",status="{t}"}} {sum(r["severity"] == s and r["status"] == t for r in active)}'
+    lines += [f'aiops_incidents_active{{severity="{s}",status="{t}"}} {active.get((s, t), 0)}'
               for s in ("critical", "warning") for t in ("open", "acknowledged")]
     lines += ["# HELP aiops_approvals_pending Approval requests waiting for a decision", "# TYPE aiops_approvals_pending gauge",
-              f"aiops_approvals_pending {sum(r.status == 'pending' for r in app_rows)}",
+              f"aiops_approvals_pending {approvals.counts().get('pending', 0)}",
               "# HELP aiops_worker_heartbeat_age_seconds Seconds since a background worker last finished a cycle",
               "# TYPE aiops_worker_heartbeat_age_seconds gauge"]
     # A worker that never reported has no series, so absent() can alert on it.
@@ -254,11 +252,6 @@ def cluster_posture(cluster_id: str, namespace: str, user: User = Depends(requir
     reader = reader_for(cluster_id, user, registry)
     audit.record(user.username, "cluster.posture_read", cluster_id, {"namespace": namespace})
     return checked(lambda: (reader.namespace(namespace), posture.scan(reader, namespace))[1])
-
-
-def resolved_since(incidents, scopes, since) -> int:
-    page = incidents.search(scopes, IncidentQuery(status="resolved", limit=100))["items"]
-    return sum((r["resolved_at"] or "") >= since.isoformat() for r in page)
 
 
 @router.get("/api/overview")
@@ -286,15 +279,15 @@ def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_
         "slos_at_risk": at_risk[:10], "warnings": {"high": levels.count("high"), "medium": levels.count("medium")},
         "clusters": [c.public() for c in registry.clusters.values() if c.visible_to(user)],
         "incidents": {"active": active["total"], "critical": sum(r["severity"] == "critical" for r in rows), "unacknowledged": sum(r["status"] == "open" for r in rows),
-                      "problems": problems["problems"], "stages": {**problems["counts"], "done": resolved_since(incidents, scopes, since)},
+                      "problems": problems["problems"], "stages": {**problems["counts"], "done": incidents.resolved_count(scopes, since)},
                       "items": [{k: r[k] for k in ("id", "cluster_id", "namespace", "pod", "workload", "signals", "severity", "status", "assignee",
                                                    "first_seen", "last_seen", "occurrences", "analysis_status")}
                                 | {"title": ((r.get("diagnosis") or {}).get("findings") or [{}])[0].get("title"), "observation": r["observation"]["state"],
                                    "stage": problems["stages"][r["id"]], "opened_at": r.get("opened_at"), "affected": (problems["related"].get(r["id"]) or {"affected": []})["affected"]}
                                 for r in rows[:8]]},
-        "approvals_pending": sum(1 for r in approvals.list(limit=200) if r.status == "pending") if user.role in ("approver", "admin") else None,
+        "approvals_pending": approvals.counts().get("pending", 0) if user.role in ("approver", "admin") else None,
         "error_logs": {"patterns_24h": pattern_total, "items": [pattern_view(p) | {"analysis": None} for p in patterns]},
-        "workers": {name: worker_state(beats, name) for name in ("collector", "log-scanner", "auto-analyst")},
+        "workers": {name: worker_state(beats, name) for name in ("collector", "log-scanner", "auto-analyst")} | {"backup": selfwatch.stored_backup_state(beats, documents, now)},
         "llm_configured": bool(gateway.providers), "llm_available": gateway.available(), "llm_refusal": gateway.refusal(),
     }
 

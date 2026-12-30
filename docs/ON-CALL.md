@@ -1,4 +1,6 @@
-# Trực sự cố, kênh cảnh báo và giảm nhiễu
+# Trực và kênh cảnh báo
+
+Trang này hướng dẫn gửi cảnh báo tới đúng người, đúng lúc và không thừa.
 
 ## Bật kênh
 
@@ -32,7 +34,7 @@ Bật ở cuối trang: mỗi ngày hoặc mỗi thứ Hai, vào giờ bạn ch�
 
 ## Lịch trực
 
-1. Mở **Trực sự cố**, bấm **Lịch trực mới**. Nhập tên đăng nhập theo thứ tự trực, độ dài ca và giờ đổi ca.
+1. Mở **Xử lý → Trực**, bấm **Lịch trực mới**. Nhập tên đăng nhập theo thứ tự trực, độ dài ca và giờ đổi ca.
 2. Mỗi người tự nhập Telegram, email hoặc số điện thoại ở mục **Cách liên hệ với tôi**, rồi bấm **Gửi thử cho tôi**. Chỉ người đó và quản trị viên xem được.
 3. Ở mục **Thứ tự gọi**, thêm từng bước. Ví dụ:
 
@@ -42,14 +44,33 @@ Bật ở cuối trang: mỗi ngày hoặc mỗi thứ Hai, vào giờ bạn ch�
 | 2 | 10 phút | trưởng nhóm |
 | 3 | 20 phút | PagerDuty |
 
-Hệ thống ngừng gọi ngay khi có người bấm **Tôi xử lý**, hoặc khi sự cố đóng. Đổi ca đột xuất thì dùng **Có người trực thay**; ai đổi cũng được ghi vào nhật ký kiểm toán.
+Hệ thống ngừng gọi ngay khi có người bấm **Tôi nhận xử lý**, hoặc khi sự cố đóng. Đổi ca đột xuất thì dùng **Có người trực thay**; ai đổi cũng được ghi vào **Nhật ký audit**.
 
 Thử với Telegram cần người nhận nhắn tin cho bot trước, vì Telegram không cho bot nhắn trước.
 
 ## Giảm nhiễu
+
+Thiết lập ở **Cài đặt → Cảnh báo lặp**.
 
 - **Tắt lúc bảo trì**: chọn cụm, namespace hoặc một dịch vụ, và thời gian. Tắt cả cụm cần quyền người duyệt. Tối đa 30 ngày.
 - **Cảnh báo lặp lại**: mặc định chỉ đếm, chưa giữ lại gì. Xem số lần lặp trước, rồi quản trị viên bật giới hạn số tin mỗi ngày.
 - Từng cảnh báo có thể đánh dấu **Đây là cảnh báo rác** hoặc **Luôn gửi**.
 
 Sự cố nghiêm trọng không bao giờ bị giữ lại vì lặp. Mọi sự cố bị giữ tin vẫn được ghi và vẫn hiện trên giao diện.
+
+## AIOps tự báo khi có phần ngừng chạy
+
+Khi bộ thu thập, việc quét log, việc tự phân tích hoặc sao lưu dừng quá lâu, API gửi một tin tới các kênh nhắn tin, và một tin nữa khi đã chạy lại. Nếu cả API cũng dừng thì không còn ai gửi tin, nên hãy theo dõi thêm [từ Prometheus](OPERATIONS-RUNBOOK.md#theo-doi-aiops-bang-prometheus).
+
+## Duyệt từ ứng dụng chat
+
+AIOps nhận quyết định từ một bot trung gian do bạn tự viết; dự án chưa kèm bot này. Vai trò không bao giờ lấy từ nội dung tin nhắn. Quản trị viên khai báo trước người dùng chat nào ứng với tài khoản nào:
+
+```yaml
+chatopsIdentities:
+  "slack:U012ABCDEF": {username: lan, role: approver}
+```
+
+- Thêm đoạn trên vào [values của chart](CONFIGURATION.md#cach-oi-mot-thiet-lap), và khóa ký từ 16 ký tự vào `CHATOPS_SIGNING_SECRET` trong Secret `aiops-integrations`.
+- Bot gửi `POST /api/integrations/chatops/decision` với hai header `X-ChatOps-Timestamp` (giây Unix) và `X-ChatOps-Signature: sha256=HMAC`. HMAC-SHA256 tính trên `timestamp + "." + body`.
+- Yêu cầu cũ hơn 5 phút, chữ ký sai hoặc người dùng chưa khai báo đều bị từ chối và ghi audit. Người gửi vẫn không được tự duyệt.

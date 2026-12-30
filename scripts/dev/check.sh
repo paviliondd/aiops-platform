@@ -21,7 +21,7 @@ elif [ "${suites[0]}" = all ]; then suites=(api pg web docs chart); fi
 
 copy='mkdir /w && cd /src && tar --exclude=node_modules --exclude=.git --exclude=.local --exclude=.next --exclude="*.zip" -cf - . | tar -xf - -C /w && cd /w'
 image() { # rebuilt only when the requirements change
-  local tag; tag=aiops-check:$(cat apps/api/requirements.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
+  local tag; tag=aiops-check:$(cat apps/api/requirements*.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
   docker image inspect "$tag" >/dev/null 2>&1 || docker build -q -t "$tag" -f scripts/dev/Dockerfile . >/dev/null || return 1
   echo "$tag"
 }
@@ -56,11 +56,13 @@ run_pg() {
   docker rm -f "$net" >/dev/null; docker network rm "$net" >/dev/null; return $code
 }
 run_web() {
-  node 'npx tsc --noEmit' >"$LOGS/web.tsc" 2>&1 & local a=$! code=0
+  alone 'npx tsc --noEmit' >"$LOGS/web.tsc" 2>&1 & local a=$! code=0
   node 'node --test tests/*.test.cjs' >"$LOGS/web.test" 2>&1 || code=1
   wait $a || code=1; cat "$LOGS/web.tsc" "$LOGS/web.test"; return $code
 }
-run_build() { node 'npx next build'; }
+# Both read and write .next, so only one of them runs at a time.
+alone() { ( flock 9; node "$1" ) 9>"$LOGS/.next.lock"; }
+run_build() { alone 'npx next build'; }
 run_docs() { docker run --rm -v "$ROOT:/d:ro" python:3.12-slim sh -c 'cp -r /d/docs /d/mkdocs.yml /d/scripts /d/docs-requirements.txt /tmp && cd /tmp && pip -q install --root-user-action=ignore -r docs-requirements.txt && python -m mkdocs build --strict -d /tmp/site'; }
 run_chart() { HELM="docker run --rm -v $ROOT:$ROOT:ro alpine/helm:3.16.4" scripts/dev/check_chart.sh; }
 

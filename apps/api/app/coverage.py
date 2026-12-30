@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from . import aws_watch, foresight, inventory, resources, traces
+from . import aws_watch, foresight, inventory, resources, selfwatch, traces
 from .clusters import CLUSTER_WIDE as ALL_NAMESPACES
 from .clusters import EXTERNAL
 from .config import settings
@@ -113,6 +113,13 @@ def of_aws(accounts, documents) -> list[dict]:
     return items
 
 
+def of_backup(heartbeats, documents, now) -> list[dict]:
+    state, last = selfwatch.stored_backup_state(heartbeats, documents, now), next((r for r in heartbeats if r["id"] == "backup"), None)
+    if state == "unknown": return []  # the first night has not come yet
+    code = {"off": "not_configured", "up": "available"}.get(state) or ("no_new_backup" if last else "no_backup_yet")
+    return [_item("backup", code, at=last["at"].isoformat() if last else None)]
+
+
 def items_for(scopes, registry, documents, heartbeats, now) -> list[dict]:
     """Everything one person may see. scopes comes from visible_scopes."""
     items = []
@@ -121,7 +128,7 @@ def items_for(scopes, registry, documents, heartbeats, now) -> list[dict]:
     # These belong to no cluster, so only people who may see every cluster see them.
     if EXTERNAL in scopes:
         items += of_traces(traces.load_sources(settings.trace_sources), documents.get("status", "traces")) + of_aws(aws_watch.load_accounts(settings.aws_accounts), documents)
-        if heartbeats is not None: items += of_logs(heartbeats)
+        if heartbeats is not None: items += of_logs(heartbeats) + of_backup(heartbeats, documents, now)
     return items
 
 

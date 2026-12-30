@@ -33,6 +33,16 @@ class Load:
         return (1 + (s.peak - 1) * x) / s.peak * s.day[d] * s.hour[h] * (s.week if d.weekday() > 4 else 1)
 
 
+def hourly(rows):
+    """What usage_samples keeps for 35 days: the busiest pod, per hour. Single pods are gone after two days."""
+    steps, hours = {}, {}
+    for r in rows: steps.setdefault(r["bucket"], []).append(r)
+    for t, pods in steps.items():
+        h = hours.setdefault(c.hour_of(t), {"hour": c.hour_of(t), "container": "app", "samples": 0, "cpu_sum": 0, "memory_max": 0})
+        h["samples"] += 1; h["cpu_sum"] += max(p["cpu_sum"] for p in pods); h["memory_max"] = max(h["memory_max"], *(p["memory_max"] for p in pods))
+    return list(hours.values())
+
+
 def one(args):
     """One release: which warnings came up at any of seven looks in its first hours."""
     seed, weekday, heavier, more = args
@@ -56,13 +66,15 @@ def one(args):
             t += S
         return out
     six = timedelta(hours=7)
-    old = usage(at - six, at, 0) + usage(at - D, at - D + six, 0) + usage(at - 7 * D, at - 7 * D + six, 0)
+    old = usage(at - six, at, 0) + usage(at - D, at - D + six, 0)
+    week = usage(at - 7 * D - timedelta(hours=1), at - 7 * D + six, 0)
     new = usage(at, at + six, 1)
     es = errs(at - six, at, 0) + errs(at - D, at - D + six, 0) + errs(at - 7 * D, at - 7 * D + six, 0) + errs(at, at + six, 1)
     hit = {"cpu": 0, "memory": 0, "errors": 0}
     for h in (1, 1.5, 2, 3, 4, 5, 6.5):
         now = at + timedelta(hours=h)
-        for f in c.release(old + [x for x in new if x["bucket"] < now], at, now): hit[f["metric"]] = 1
+        ran = [x for x in new if x["bucket"] < now]
+        for f in c.release(old + ran, at, now, hourly(week + ran)): hit[f["metric"]] = 1
         if c.errors([e for e in es if e[0] < now], at, now): hit["errors"] = 1
     return hit
 

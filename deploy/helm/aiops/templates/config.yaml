@@ -34,6 +34,7 @@ data:
   INCIDENT_RETENTION_DAYS: {{ .Values.collector.incidentRetentionDays | quote }}
   TELEMETRY_RETENTION_DAYS: {{ .Values.collector.telemetryRetentionDays | quote }}
   POD_USAGE_HOURS: {{ .Values.collector.podUsageHours | quote }}
+  BACKUP_MAX_AGE_HOURS: {{ ternary .Values.backup.maxAgeHours 0 .Values.backup.enabled | quote }}
   NOTIFY_RESOLVED: {{ .Values.notifications.sendResolved | quote }}
   ESCALATE_MINUTES: {{ .Values.collector.escalateMinutes | quote }}
 ---

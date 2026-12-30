@@ -1,0 +1,4 @@
+/* The theme keeps every table cell on one line, which cuts long sentences off. */
+.wy-table-responsive table td, .wy-table-responsive table th, .rst-content table.docutils td, .rst-content table td, .rst-content table th { white-space: normal; }
+.wy-table-responsive table td code, .rst-content table td code { white-space: normal; overflow-wrap: anywhere; }
+.rst-content img { border-radius: 6px; }

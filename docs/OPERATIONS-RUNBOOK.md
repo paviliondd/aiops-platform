@@ -2,22 +2,23 @@
 
 Dành cho người trực. Mỗi mục đi theo thứ tự: nhận biết, kiểm tra, xử lý, xác nhận.
 
-## Xử lý một sự cố trong AIOps
+## Xử lý một sự cố
 
-1. Mở **Sự cố**. Danh sách xếp theo mức nghiêm trọng. Bấm **Tôi nhận xử lý** để đồng đội biết bạn đang làm; việc này cũng dừng nhắc lại.
-2. Đọc **Nguyên nhân** và bằng chứng. Mở **Log lỗi** và **Diễn biến** nếu chưa chắc.
-3. Kiểm tra mục thay đổi gần đây. Sự cố xuất hiện ngay sau một lần triển khai thì quay về bản trước thường là cách nhanh nhất.
-4. Chọn cách xử lý. Khi có mục **Thay đổi được đề xuất**, bấm **Xem trước và gửi duyệt**; người khác duyệt trong vòng 10 phút.
-5. AIOps chạy đúng nội dung đã duyệt, theo dõi tiếp và báo kết quả.
-6. Sự cố tự đóng khi workload ổn định 10 phút. Bấm **Xuất báo cáo** để họp rút kinh nghiệm.
+1. Mở **Sự cố**. Danh sách xếp theo mức nghiêm trọng, lỗi kéo theo nằm dưới lỗi gốc. Bấm **Tôi nhận xử lý** để đồng đội biết bạn đang làm; việc này cũng dừng nhắc lại.
+2. Đọc **Chẩn đoán**. Nếu trang bảo xử lý một dịch vụ khác trước, hãy mở dịch vụ đó.
+3. Xem **Thay đổi ngay trước sự cố**. Sự cố xuất hiện ngay sau một lần triển khai thì quay về bản trước thường là cách nhanh nhất.
+4. Chưa chắc thì mở **Bằng chứng** và **Diễn biến và ghi chú**.
+5. Gửi yêu cầu thay đổi, để nguyên ô tự hoàn tác. Người khác duyệt trong vòng 10 phút.
+6. Theo dõi chặng **Kiểm định**. Sự cố tự đóng khi workload ổn định 10 phút.
+7. Bấm **Xác nhận nguyên nhân** để lưu bài học, rồi **Xuất báo cáo** để họp rút kinh nghiệm.
 
 Sự cố nghiêm trọng chưa ai nhận sau 15 phút sẽ được gửi lại qua kênh thông báo.
 
-## Lỗi thường gặp
+## Lỗi thường gặp của ứng dụng
 
 ### CrashLoopBackOff
 
-Container khởi động rồi thoát. Xem log của lần chạy trước:
+Container khởi động rồi thoát. Xem log của lần chạy trước ở **Phân tích → Pod và log**, hoặc:
 
 ```bash
 kubectl -n NAMESPACE logs POD --previous --tail=100
@@ -32,7 +33,7 @@ kubectl -n NAMESPACE logs POD --previous --tail=100
 
 ### OOMKilled
 
-Kiểm tra mức dùng thật trước khi tăng giới hạn. Bộ nhớ tăng đều theo thời gian là rò rỉ, tăng giới hạn chỉ trì hoãn. Tăng đột ngột theo tải thì nâng giới hạn hoặc thêm bản sao.
+Kiểm tra mức dùng thật ở **CPU và RAM** trước khi tăng giới hạn. Bộ nhớ tăng đều theo thời gian là rò rỉ, tăng giới hạn chỉ trì hoãn. Tăng đột ngột theo tải thì nâng giới hạn hoặc thêm bản sao.
 
 ### ImagePullBackOff
 
@@ -56,7 +57,7 @@ Kiểm tra dung lượng đĩa, bộ nhớ và kubelet. `cordon` để ngừng x
 
 ## AIOps có vấn đề
 
-### Kiểm tra chung
+Hai lệnh đầu tiên. `status` cho biết phần nào đang chạy, `doctor` tìm lỗi thường gặp và chỉ cách sửa.
 
 ```bash
 ./install.sh status
@@ -66,25 +67,33 @@ Kiểm tra dung lượng đĩa, bộ nhớ và kubelet. `cordon` để ngừng x
 ./install.sh doctor
 ```
 
-### Không thấy sự cố mới
+### Có phần ngừng chạy
 
-Trang **Tổng quan** cho biết lần thu thập gần nhất. Quá 5 phút thì xem log bộ thu thập:
+Bạn nhận tin "AIOps: có phần ngừng chạy", hoặc trang **Tổng quan** ghi bộ thu thập không báo về. Trong lúc đó sự cố mới có thể không được phát hiện.
 
-```bash
-kubectl -n aiops logs deploy/aiops-collector --tail=100
-```
+| Phần | Xem log |
+|---|---|
+| Bộ thu thập, quét log, tự phân tích | `kubectl -n aiops logs deploy/aiops-collector --tail=100` |
+| API | `kubectl -n aiops logs deploy/aiops-api -c aiops-api --tail=100` |
+| Bộ chạy thay đổi | `kubectl -n aiops logs deploy/aiops-executor --tail=100` |
+| Sao lưu | [Khi bản sao lưu bị lỗi](BACKUP.md#khi-ban-sao-luu-bi-loi) |
 
 Lỗi 403 nghĩa là thiếu quyền ở namespace đó. Lỗi kết nối nghĩa là API server của cụm không trả lời. Bộ thu thập treo hơn 10 phút sẽ tự khởi động lại.
 
+### Không thấy sự cố mới
+
+Mở **Độ phủ dữ liệu**. Nguồn nào ở mục **Không đọc được** thì AIOps không thấy lỗi ở đó; trang đưa sẵn quyền cần thêm.
+
 ### Không gửi được thông báo
 
-Trang **Thông báo** hiện các kênh đang lỗi. Thông báo chưa gửi được giữ lại và thử lại sau. Kiểm tra khóa bằng cách chạy lại `./install.sh notify`.
+Trang **Cảnh báo & kênh gửi** hiện các kênh đang lỗi và có nút gửi thử. Nhập lại khóa bằng `./install.sh notify`. Nếu chỉ một dịch vụ im lặng, xem **Cảnh báo lặp** có đang tắt nó không.
 
 ### Yêu cầu đã duyệt nhưng không chạy
 
 - Quá 10 phút thì yêu cầu hết hạn: tạo lại.
 - Workload đã đổi sau khi duyệt thì hệ thống từ chối: xem lại nội dung mới rồi tạo lại.
-- Chưa bật thực thi: `./install.sh fixes on`.
+- Chưa bật quyền thay đổi: `./install.sh fixes on`.
+- Workload do GitOps quản lý thì phải sửa trong repository. Xem [GitOps](GITOPS.md).
 
 ### Mất quyền quản trị
 
@@ -94,43 +103,46 @@ Xem mật khẩu quản trị ban đầu:
 ./install.sh password
 ```
 
-Nếu mật khẩu đã đổi và không còn quản trị viên nào vào được, tạo mật khẩu ngẫu nhiên mới cho tài khoản quản trị. Các phiên đăng nhập cũ hết hiệu lực:
+Nếu mật khẩu đã đổi và không còn quản trị viên nào vào được, tạo mật khẩu ngẫu nhiên mới. Các phiên đăng nhập cũ hết hiệu lực:
 
 ```bash
 ./install.sh password --reset
 ```
 
-Bản cài dùng Keycloak hoặc OIDC khác thì đặt lại mật khẩu ở hệ thống đó.
+Bản cài dùng hệ thống đăng nhập OIDC thì đặt lại mật khẩu ở hệ thống đó.
 
-## Sao lưu và khôi phục
+## Việc định kỳ
 
-Bản cài bằng script sao lưu mỗi ngày vào ổ riêng `aiops-backup` và giữ 14 bản. Ổ này vẫn nằm trong cụm, nên hãy sao chép ra ngoài định kỳ.
+| Khi nào | Việc |
+|---|---|
+| Mỗi tuần | Xem **Độ phủ dữ liệu** và **Cảnh báo sớm** |
+| Mỗi tuần | [Chép một bản sao lưu ra ngoài cụm](BACKUP.md#chep-mot-ban-ra-ngoai-cum) |
+| Mỗi tháng | Rà lại **Tài khoản**, khóa người đã nghỉ. Xem chi phí ở **Nhà cung cấp AI** |
+| Mỗi tháng | Nâng cấp lên bản mới. Chỉ bản mới nhất nhận bản vá |
+| Mỗi quý | Tập khôi phục trên cụm thử. Kiểm tra chuỗi **Nhật ký audit** |
 
-Sao lưu ngay:
+## Theo dõi AIOps bằng Prometheus
 
-```bash
-./install.sh backup
+API mở `/metrics` ở cổng 8000 của Service `aiops-api`, chỉ gồm số đếm tổng, không có tên hay namespace. NetworkPolicy của chart cho phép pod có nhãn `app.kubernetes.io/name: prometheus`.
+
+| Chỉ số | Ý nghĩa |
+|---|---|
+| `aiops_incidents_active{severity,status}` | Sự cố chưa đóng |
+| `aiops_approvals_pending` | Yêu cầu đang chờ duyệt |
+| `aiops_worker_heartbeat_age_seconds{worker}` | Số giây từ lần chạy xong gần nhất của từng phần |
+
+Quy tắc nên có, để biết cả khi toàn bộ AIOps dừng:
+
+```yaml
+groups:
+  - name: aiops
+    rules:
+      - alert: AIOpsCollectorStopped
+        expr: aiops_worker_heartbeat_age_seconds{worker="collector"} > 300 or absent(aiops_worker_heartbeat_age_seconds{worker="collector"})
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "AIOps không còn phát hiện sự cố"}
 ```
-
-Khôi phục **ghi đè toàn bộ dữ liệu hiện tại**. Dừng ứng dụng trước:
-
-```bash
-kubectl -n aiops scale deploy/aiops-api deploy/aiops-collector --replicas=0
-```
-
-Nạp bản sao lưu từ máy của bạn:
-
-```bash
-kubectl -n aiops exec -i aiops-postgres-0 -- pg_restore -U aiops -d aiops --clean --if-exists --single-transaction < aiops.dump
-```
-
-Chạy lại ứng dụng:
-
-```bash
-kubectl -n aiops scale deploy/aiops-api deploy/aiops-collector --replicas=1
-```
-
-Kiểm tra: đăng nhập được, danh sách sự cố đúng ngày sao lưu, và trang **Nhật ký audit** báo chuỗi nguyên vẹn. Hãy tập khôi phục mỗi quý một lần trên cụm thử.
 
 ## Mẫu báo cáo sau sự cố
 

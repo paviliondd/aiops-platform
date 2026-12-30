@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     telemetry_retention_days: int = Field(default=35, ge=2, le=400)
     incident_retention_days: int = Field(default=365, ge=0, le=3650)  # counted from the day it was resolved; 0 keeps everything
     notify_resolved: bool = True
+    self_watch_enabled: bool = True  # the API reports a collector that went quiet; see selfwatch.py
+    # A good backup older than this is reported; 0: backups are not made by the chart.
+    backup_max_age_hours: int = Field(default=0, ge=0, le=8784)
 
     # temporal: durable workflow. inline: the API executes, the collector verifies after 180 seconds.
     execution_backend: Literal["temporal", "inline"] = "temporal"

@@ -2,7 +2,7 @@
 
 Cụm Kubernetes thường hỏng vì thứ nằm ngoài cụm: database đầy ổ đĩa, load balancer không còn máy nào khỏe, chứng chỉ sắp hết hạn. Trang **AWS** đọc những thứ đó mỗi 10 phút, chỉ đọc, và đặt cạnh sự cố của cụm.
 
-Trang này khác với [chi phí AWS](CONNECT-AWS-FINOPS.md). Hai phần dùng role riêng và bật tắt độc lập.
+Trang này khác với [chi phí AWS](FINOPS.md). Hai phần dùng role riêng và bật tắt độc lập.
 
 ## Bật trong ba bước
 

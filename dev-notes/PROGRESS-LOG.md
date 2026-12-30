@@ -257,9 +257,19 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 
   | | Trước | Sau |
   |---|---|---|
-  | Tốn CPU hơn, phát hành thứ Hai | 14,7% | 1,3% |
-  | Tốn CPU hơn, thứ Ba tới thứ Sáu | 3,0% | 1,0% |
-  | Nhiều lỗi hơn | khoảng 13% | 1,0% |
+  | Tốn CPU hơn, phát hành thứ Hai | 14,7% | 1,5% |
+  | Tốn CPU hơn, thứ Ba tới thứ Sáu | 3,0% | 0,5% |
+  | Nhiều lỗi hơn | khoảng 13% | 0,2% |
 
-  Cái giá: bản thật sự tốn CPU gấp 1,6 được phát hiện 51% thay vì 64%, lỗi gấp 5 được phát hiện 65% thay vì 78%. Bản tốn CPU gấp 2 vẫn được phát hiện 87 tới 89%.
-- **Chưa làm:** chưa gộp, chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.
+  Cái giá: bản thật sự tốn CPU gấp 1,6 được phát hiện 51% thay vì 64%, lỗi gấp 5 được phát hiện 65% thay vì 78%. Bản tốn CPU gấp 2 vẫn được phát hiện 86 tới 89% vào ngày thường. Tuần trước đọc từ số liệu theo giờ (`usage_samples`), vì số liệu từng pod chỉ giữ 48 giờ.
+- **Rà soát toàn dự án:** 15 điểm yếu kèm bằng chứng và cách sửa ở [WEAKNESSES.md](WEAKNESSES.md). Đáng lo nhất: bộ thu thập chết thì không ai được báo, và mỗi câu hỏi tới Postgres lại mở một kết nối mới.
+- **Chưa làm:** chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.
+
+## 30/12/2026: sửa điểm yếu và viết lại tài liệu
+
+- Sửa sao lưu hằng đêm bị hỏng trên cụm có áp dụng NetworkPolicy. Thêm `backup --to` và `restore`; CI chạy trọn vòng.
+- API tự báo khi bộ thu thập, việc quét hoặc sao lưu ngừng.
+- Dùng lại kết nối database, đếm chính xác, đọc các namespace song song. Content-Security-Policy. Image không còn lỗ hổng mức cao đã có bản vá, quét hằng tuần.
+- Giấy phép MIT, CONTRIBUTING, SECURITY.
+- `docs/` viết lại thành tài liệu chính thức, chỉ nói về AIOps, có ảnh giao diện mới. Ghi chú phát triển và báo cáo cũ chuyển sang `dev-notes/`; bỏ các trang so sánh sản phẩm khác.
+- Chưa làm: chưa gộp vào `main`, chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.

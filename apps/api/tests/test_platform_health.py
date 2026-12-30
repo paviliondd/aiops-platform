@@ -92,7 +92,7 @@ def test_overview_and_metrics_report_measurements(tmp_path):
     client = TestClient(main.app)
     body = client.get("/api/overview", headers=bearer(make_token(["viewer"]))).json()
     assert body["incidents"]["critical"] == 1 and body["incidents"]["items"][0]["title"]["vi"] and body["approvals_pending"] is None
-    assert body["workers"] == {"collector": "up", "log-scanner": "unknown", "auto-analyst": "unknown"} and body["llm_configured"] is False
+    assert body["workers"] == {"collector": "up", "log-scanner": "unknown", "auto-analyst": "unknown", "backup": "off"} and body["llm_configured"] is False
     assert body["services"]["degraded"] == 1 and body["oncall"] == [] and body["slos_at_risk"] == [] and body["warnings"] == {"high": 0, "medium": 0}
     assert client.get("/api/overview", headers=bearer(make_token(["viewer"], username="outsider"))).json()["incidents"]["active"] == 0
     metrics = client.get("/metrics").text
@@ -239,3 +239,48 @@ def test_plain_http_prometheus_only_inside_the_cluster(tmp_path, url, valid):
     if valid: ClusterConfig(**data)
     else:
         with pytest.raises(ValueError): ClusterConfig(**data)
+
+
+def test_counts_do_not_stop_at_a_page(backend):
+    from app.approvals import PostgresApprovalStore
+    from app.incidents import PostgresIncidentStore
+    from .fakes import problem
+    from .test_approvals import RESTART
+    store = MemoryIncidentStore() if backend == "memory" else PostgresIncidentStore(TEST_DB_URL)
+    now = datetime.now(timezone.utc)
+    for i in range(150): store.record({**problem(f"done-{i}"), "status": "resolved", "resolved_at": now.isoformat()})
+    store.record({**problem("old"), "status": "resolved", "resolved_at": (now - timedelta(days=2)).isoformat()})
+    store.record({**problem("hidden", namespace="secret"), "status": "resolved", "resolved_at": now.isoformat()})
+    store.record(problem("open")); store.record(problem("mild", severity="warning"))
+    since = now - timedelta(hours=24)
+    assert store.resolved_count({"local": {"shop"}}, since) == 150 and store.resolved_count({}, since) == 0
+    assert store.active_counts() == {("critical", "open"): 1, ("warning", "open"): 1}
+
+    clock = [now]
+    approvals = ApprovalService(InMemoryApprovalStore() if backend == "memory" else PostgresApprovalStore(TEST_DB_URL), AuditService(InMemoryAuditStore()),
+                                lambda *_: Decision(True, []), clock=lambda: clock[0])
+    def ask(): return approvals.create(requested_by="operator1", role="operator", environment="staging", actions=[RESTART])
+    ask(); clock[0] = now + timedelta(minutes=5)
+    for _ in range(205): approvals.reject(ask().id, user="approver1", role="approver", reason="no")
+    counts = approvals.counts()
+    assert counts["pending"] == 1 and sum(counts.values()) == 206
+    clock[0] = now + timedelta(minutes=11)
+    assert approvals.counts().get("pending", 0) == 0 and approvals.counts()["expired"] == 1
+
+
+def test_a_hanging_namespace_does_not_hold_up_the_others(tmp_path):
+    import threading
+    names, done, release = tuple(f"ns-{i:02}" for i in range(40)), [], threading.Event()
+    reg = Registry(json.dumps([config(tmp_path).model_copy(update={"namespaces": names}).model_dump(mode="json")]))
+    class R:
+        def __init__(self, cfg): self.cfg = cfg
+        def pods(self, ns):
+            if ns != "ns-00": done.append(ns); len(done) == 39 and release.set(); return []
+            if not release.wait(20): raise AssertionError("the others waited for this one")
+            raise ClusterError("kubernetes_unavailable", 502)
+        def namespace(self, ns): pass
+    audit = AuditService(InMemoryAuditStore())
+    status = watcher.scan_pods(IncidentService(MemoryIncidentStore(), audit), reg, watcher.FailureLog(audit), R)
+    assert status == {"local": {"namespaces": 40, "failed": 1}} and [e.details for e in audit.list()] and len(done) == 39
+    done.clear(); release.clear()
+    assert watcher.scan_logs(None, LogScanner(MemoryLogStore()), reg, 5, R)["failed_namespaces"] == 1

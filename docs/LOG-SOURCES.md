@@ -38,4 +38,4 @@ read -rs KEY && kubectl -n aiops patch secret aiops-integrations -p "{\"stringDa
 
 CloudWatch dùng danh tính của pod (IRSA hoặc Pod Identity) với quyền `logs:FilterLogEvents` trên đúng log group; không có access key nào được lưu.
 
-Mỗi lượt đọc tối đa 1.000 dòng một nguồn và tiếp tục từ chỗ đã dừng. Nguồn nào lỗi thì các nguồn khác vẫn chạy; lỗi được ghi vào nhật ký kiểm toán và chỉ số `aiops_worker_heartbeat_age_seconds{worker="log-sources"}`.
+Mỗi lượt đọc tối đa 1.000 dòng một nguồn và tiếp tục từ chỗ đã dừng. Nguồn nào lỗi thì các nguồn khác vẫn chạy; lỗi được ghi vào nhật ký audit và chỉ số `aiops_worker_heartbeat_age_seconds{worker="log-sources"}`.

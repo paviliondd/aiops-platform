@@ -121,6 +121,7 @@ spec:
     spec:
       backoffLimit: 1
       activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 604800 # also cleans up after ./install.sh backup
       template:
         metadata:
           labels:
@@ -139,6 +140,8 @@ spec:
               args:
                 - |
                   set -o pipefail
+                  # Networks that enforce policies let a new pod in only after a few seconds.
+                  for _ in $(seq 60); do pg_isready -q -h aiops-postgres && break; sleep 1; done
                   file=/backup/aiops-$(date -u +%Y%m%dT%H%M%SZ).dump
                   pg_dump -h aiops-postgres -U aiops -d aiops -Fc -f "$file.part"
                   # A dump that cannot be listed cannot be restored.
@@ -146,6 +149,8 @@ spec:
                   mv "$file.part" "$file"
                   ls -1t /backup/aiops-*.dump | tail -n +{{ add1 .Values.backup.keep }} | xargs -r rm --
                   ls -lh "$file"
+                  # The API reads this line and says so when no new one arrives. The backup is good either way.
+                  psql -h aiops-postgres -U aiops -d aiops -qc "INSERT INTO collector_status (id, at, document) VALUES ('backup', now(), jsonb_build_object('every_seconds', {{ mul .Values.backup.maxAgeHours 1200 }}, 'bytes', $(stat -c %s "$file"), 'kept', $(ls -1 /backup/aiops-*.dump | wc -l))) ON CONFLICT (id) DO UPDATE SET at=EXCLUDED.at, document=EXCLUDED.document" || echo "the backup is good, but its time was not recorded"
               env:
                 - name: PGPASSWORD
                   valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: POSTGRES_PASSWORD}}

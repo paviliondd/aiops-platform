@@ -41,10 +41,10 @@ class MemoryTelemetry:
                 now["samples"] += 1; now["cpu_sum"] += r["cpu"]
                 now["cpu_max"], now["memory_max"] = max(now["cpu_max"], r["cpu"]), max(now["memory_max"], r["memory"])
 
-    def usage(self, allowed, since):
+    def usage(self, allowed, since, workload=None):
         with self.lock:
             return [{"cluster_id": k[0], "namespace": k[1], "workload": k[2], "container": k[3], "hour": k[4], **v}
-                    for k, v in sorted(self.usage_.items()) if k[1] in allowed.get(k[0], ()) and k[4] >= since]
+                    for k, v in sorted(self.usage_.items()) if k[1] in allowed.get(k[0], ()) and k[4] >= since and workload in (None, k[2])]
 
     def add_pod_usage(self, at, rows):
         with self.lock:
@@ -132,8 +132,9 @@ class PostgresTelemetry:
                           "cpu_sum=u.cpu_sum+EXCLUDED.cpu_sum, cpu_max=GREATEST(u.cpu_max, EXCLUDED.cpu_max), memory_max=GREATEST(u.memory_max, EXCLUDED.memory_max)",
                           (r["cluster_id"], r["namespace"], r["workload"], r["container"], hour_of(at), r["cpu"], r["cpu"], r["memory"]))
 
-    def usage(self, allowed, since):
+    def usage(self, allowed, since, workload=None):
         condition, params = self.scope(allowed)
+        if workload is not None: condition += " AND workload=%s"; params = [*params, workload]
         with self.conn() as c:
             return c.execute(f"SELECT * FROM usage_samples WHERE {condition} AND hour>=%s ORDER BY cluster_id, namespace, workload, container, hour", [*params, since]).fetchall()
 

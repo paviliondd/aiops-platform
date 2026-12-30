@@ -61,9 +61,19 @@ def test_downloads_are_pinned():
 
 
 def test_the_policy_image_runs_on_arm64():
-    # openpolicyagent/opa:1.0.0 exists for amd64 only; the -static tag exists for both.
-    for path in ("deploy/helm/aiops/values.yaml", "docker-compose.yml"):
-        assert re.findall(r"openpolicyagent/opa:(\S+)", (ROOT / path).read_text()) == ["1.0.0-static"], path
+    # Some releases exist for amd64 only without -static. Policies are tested with the version that is shipped.
+    shipped = re.findall(r"openpolicyagent/opa:(\S+)", (ROOT / "deploy/helm/aiops/values.yaml").read_text())
+    assert len(shipped) == 1 and shipped[0].endswith("-static")
+    for path in ("docker-compose.yml", "Makefile", ".github/workflows/ci.yml", "scripts/run_community_browser_lab.py", "scripts/render_minikube.py"):
+        assert re.findall(r"openpolicyagent/opa:([\w.-]+)", (ROOT / path).read_text()) == shipped, path
+
+
+def test_shipped_images_carry_no_test_tools_or_package_managers():
+    assert "pytest" not in (ROOT / "apps/api/requirements.txt").read_text()
+    web = (ROOT / "apps/web/Dockerfile").read_text().split("\nFROM ")[-1]
+    assert "rm -rf /usr/local/lib/node_modules" in web
+    for path in ("apps/api/Dockerfile", "apps/web/Dockerfile"):
+        assert all("@sha256:" in line for line in (ROOT / path).read_text().splitlines() if line.startswith("FROM ")), path
 
 
 def functions(*names):

@@ -17,7 +17,7 @@ RELEASE="aiops"
 NS="aiops"
 CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0 ; ADD_STORAGE=0 ; ADD_CLUSTER=0
 REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; LOAD_BALANCER=0 ; LOCAL_ONLY=0 ; PANEL_ADDRESS="" ; PULL_SECRET="" ; PROM_URL=""
-YES=0 ; DRY=0 ; DELETE_DATA=0 ; RESET=0 ; NEW_ENTRY=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
+YES=0 ; DRY=0 ; DELETE_DATA=0 ; RESET=0 ; NEW_ENTRY=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES="" ; DUMP=""
 AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; TRACE_SOURCES="" ; AWS_ACCOUNTS="" ; AWS_WEB=0 ; WATCH_CONFIGMAPS=0
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/aiops"
 TMP="$(mktemp -d)"
@@ -79,7 +79,8 @@ Lệnh
   fixes on|off   cho phép hoặc tắt việc thực thi thay đổi đã duyệt (mặc định: tắt)
   expose         đổi cách truy cập: cổng, tên miền, Load Balancer; --new-entry để đổi địa chỉ bí mật
   doctor         tìm lỗi thường gặp và cách sửa
-  backup         sao lưu database ngay
+  backup         sao lưu database ngay; --to TỆP để chép thêm một bản về máy này
+  restore        khôi phục từ một bản sao lưu; --from TỆP để dùng bản trên máy này
   uninstall      gỡ cài đặt (giữ dữ liệu, trừ khi thêm --delete-data)
 
 Tùy chọn
@@ -129,7 +130,8 @@ Commands
   fixes on|off   allow or stop running approved changes (default: off)
   expose         change the way in: port, domain name, load balancer; --new-entry for a new secret address
   doctor         find common problems and how to fix them
-  backup         back up the database now
+  backup         back up the database now; --to FILE also copies one to this machine
+  restore        restore a backup; --from FILE uses one from this machine
   uninstall      remove (keeps data unless --delete-data is given)
 
 Options
@@ -935,10 +937,57 @@ cmd_fixes() {
 }
 
 cmd_backup() {
-  installed; local job; job="aiops-backup-$(date +%Y%m%d%H%M%S)"
+  installed; local job state=""; job="aiops-backup-$(date +%Y%m%d%H%M%S)"
   kn create job --from=cronjob/aiops-backup "$job" >/dev/null || die "Chưa bật sao lưu." "Backups are not enabled."
-  kn wait --for=condition=complete "job/$job" --timeout=300s >/dev/null || { kn logs "job/$job" --tail 10; die "Sao lưu thất bại." "The backup failed."; }
-  ok "Đã sao lưu và kiểm tra đọc lại được. Bản sao nằm trong ổ aiops-backup của cụm; hãy chép thêm một bản ra ngoài." "Backed up and verified as readable. It is on the aiops-backup volume in this cluster; keep another copy elsewhere."
+  for _ in $(seq 150); do state=$(kn get job "$job" -o jsonpath='{.status.conditions[?(@.status=="True")].type}'); case "$state" in *Complete*|*Failed*) break ;; esac; sleep 2; done
+  case "$state" in *Complete*) ;; *) kn logs -l "job-name=$job" --tail 10 || true; die "Sao lưu thất bại." "The backup failed." ;; esac
+  if [ -z "$DUMP" ]; then ok "Đã sao lưu và kiểm tra đọc lại được. Bản sao nằm trong ổ aiops-backup của cụm; chép một bản về máy này bằng: ./install.sh backup --to TỆP" "Backed up and verified as readable. It is on the aiops-backup volume in this cluster; copy one to this machine with: ./install.sh backup --to FILE"; return; fi
+  [ ! -e "$DUMP" ] || die "Đã có tệp $DUMP. Hãy chọn tên khác." "$DUMP exists already. Choose another name."
+  kn exec aiops-postgres-0 -- pg_dump -U aiops -d aiops -Fc > "$DUMP.part" || { rm -f "$DUMP.part"; die "Không chép được về máy này." "Could not copy it to this machine."; }
+  # Read to the end: a copy that was cut short still has a complete table of contents.
+  kn exec -i aiops-postgres-0 -- pg_restore -f /dev/null < "$DUMP.part" || { rm -f "$DUMP.part"; die "Bản chép về bị hỏng." "The copy is damaged."; }
+  mv "$DUMP.part" "$DUMP"; ok "Đã sao lưu trong cụm và chép về $DUMP. Tệp này chứa mọi dữ liệu của AIOps, hãy giữ kín." "Backed up in the cluster and copied to $DUMP. The file holds all data of AIOps, so keep it private."
+}
+
+RESTORE_JOB="" ; STOPPED=""
+restore_tidy() { # also after an error or Ctrl+C: AIOps runs again and the helper is gone
+  local item; for item in $STOPPED; do kn scale "deploy/${item%=*}" --replicas="${item#*=}" >/dev/null 2>&1 || warn "Hãy tự chạy lại: kubectl -n $NS scale deploy/${item%=*} --replicas=${item#*=}" "Start it yourself: kubectl -n $NS scale deploy/${item%=*} --replicas=${item#*=}"; done
+  if [ -n "$RESTORE_JOB" ]; then kn delete job "$RESTORE_JOB" --wait=false >/dev/null 2>&1 || true; fi
+  STOPPED=""; RESTORE_JOB=""; rm -rf "$TMP"
+}
+cmd_restore() {
+  installed; local file names name n c=1 i keep; keep="before-restore-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  [ -z "$DUMP" ] || [ -s "$DUMP" ] || die "Không đọc được tệp $DUMP." "Cannot read $DUMP."
+  # The helper is the backup job with another command, so it has the same volume, password and restrictions.
+  RESTORE_JOB="aiops-restore-$(date +%Y%m%d%H%M%S)"; trap restore_tidy EXIT; trap 'exit 130' INT TERM
+  kn create job --from=cronjob/aiops-backup "$RESTORE_JOB" --dry-run=client -o json > "$TMP/job" 2>/dev/null || die "Chưa bật sao lưu." "Backups are not enabled."
+  k patch --local -f "$TMP/job" --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["for _ in $(seq 60); do pg_isready -q -h aiops-postgres && break; sleep 1; done; touch /tmp/ready; sleep 1700"]}]' -o json | kn create -f - >/dev/null
+  for i in 1 2 3 4 5 6; do kn wait --for=condition=Ready pod -l "job-name=$RESTORE_JOB" --timeout=120s >/dev/null 2>&1 && break; [ "$i" -lt 6 ] || die "Không mở được ổ sao lưu." "Could not open the backup volume."; sleep 3; done
+  inside() { kn exec -i "job/$RESTORE_JOB" -- bash -ceu "$1"; }
+  inside 'for _ in $(seq 70); do [ -e /tmp/ready ] && exit 0; sleep 1; done; exit 1' </dev/null || die "Không nối được tới database." "Could not reach the database."
+  if [ -n "$DUMP" ]; then file=/tmp/from-here.dump; name=$DUMP; inside "cat > $file" < "$DUMP"
+  else
+    names=$(inside 'cd /backup; ls -1t aiops-*.dump before-restore-*.dump 2>/dev/null || true' </dev/null); [ -n "$names" ] || die "Chưa có bản sao lưu nào." "There is no backup yet."
+    title "Bản sao lưu, mới nhất ở trên (giờ UTC)" "Backups, newest first (UTC)"
+    for n in $names; do printf '  %2d) %s\n' "$c" "$n"; c=$((c + 1)); done
+    ask n "Số" "Number" 1; case "$n" in *[!0-9]*|"") n=0 ;; esac
+    name=$(printf '%s\n' "$names" | sed -n "$((n > 0 ? n : 1000000))p"); [ -n "$name" ] || die "Không có số đó." "There is no such number."
+    file="/backup/$name"
+  fi
+  inside "pg_restore -f /dev/null $file && test \"\$(pg_restore --list $file | grep -c 'TABLE DATA')\" -ge 5" </dev/null >/dev/null || die "Bản này hỏng hoặc không phải của AIOps. Chưa thay đổi gì." "This one is damaged or not from AIOps. Nothing was changed."
+  warn "Toàn bộ dữ liệu hiện tại sẽ được thay bằng bản $name: sự cố, log, nhật ký, cả tài khoản và mật khẩu. AIOps ngừng trong lúc này." "All current data is replaced by $name: incidents, logs, the audit log, accounts and passwords too. AIOps stops meanwhile."
+  confirm "Khôi phục?" "Restore?" || exit 0
+  for n in aiops-api aiops-collector aiops-executor; do i=$(kn get deploy "$n" -o jsonpath='{.spec.replicas}' 2>/dev/null || true); [ "${i:-0}" = 0 ] || { STOPPED="$STOPPED $n=$i"; kn scale "deploy/$n" --replicas=0 >/dev/null; }; done
+  for n in $STOPPED; do kn wait --for=delete pod -l "app.kubernetes.io/name=${n%=*}" --timeout=120s >/dev/null 2>&1 || true; done
+  inside "pg_dump -h aiops-postgres -U aiops -d aiops -Fc -f /backup/$keep.part && mv /backup/$keep.part /backup/$keep" </dev/null || confirm "Không giữ lại được dữ liệu hiện tại. Vẫn khôi phục?" "The current data could not be kept. Restore anyway?" || exit 1
+  # One transaction: either everything is replaced or nothing.
+  inside "pg_restore -h aiops-postgres -U aiops -d aiops --clean --if-exists --single-transaction --exit-on-error $file" </dev/null || die "Khôi phục thất bại. Dữ liệu cũ còn nguyên." "The restore failed. The old data is untouched."
+  # The restored data may be older than the last backup; without this line AIOps would report that none is made.
+  inside "psql -h aiops-postgres -U aiops -d aiops -qc \"INSERT INTO collector_status (id, at, document) VALUES ('backup', now(), '{\\\"every_seconds\\\": 36000}') ON CONFLICT (id) DO UPDATE SET at=EXCLUDED.at\"" </dev/null >/dev/null 2>&1 || true
+  inside 'ls -1t /backup/before-restore-*.dump 2>/dev/null | tail -n +3 | xargs -r rm --' </dev/null || true
+  restore_tidy; TMP=$(mktemp -d); wait_ready || { explain_pods; die "Dữ liệu đã khôi phục nhưng AIOps chưa chạy lại." "The data is restored, but AIOps is not running yet."; }
+  ok "Đã khôi phục $name. Dữ liệu trước đó được giữ thành $keep trong ổ sao lưu." "Restored $name. The data from before is kept as $keep on the backup volume."
+  say "Mật khẩu giờ là mật khẩu vào lúc sao lưu. Nếu không vào được: ./install.sh password --reset" "Passwords are those from the time of the backup. If you cannot sign in: ./install.sh password --reset"
 }
 
 cmd_doctor() {
@@ -972,9 +1021,10 @@ menu() {
     say "  4) Kết nối AI            5) Nhận cảnh báo" "  4) Connect AI            5) Alerts"
     say "  6) Đặt lại mật khẩu      7) Bật/tắt thực thi thay đổi" "  6) Reset the password    7) Turn running changes on/off"
     say "  8) Tìm lỗi               9) Sao lưu ngay" "  8) Find problems         9) Back up now"
-    say "  0) Đổi cách truy cập     u) Gỡ cài đặt     q) Thoát" "  0) Change the way in     u) Uninstall      q) Quit"
+    say "  0) Đổi cách truy cập     r) Khôi phục bản sao lưu" "  0) Change the way in     r) Restore a backup"
+    say "  u) Gỡ cài đặt            q) Thoát" "  u) Uninstall             q) Quit"
     ask c "Chọn" "Choose" q
-    case "$c" in 1) c=install ;; 2) c=info ;; 3) c=status ;; 4) c=ai ;; 5) c=notify ;; 6) c="password --reset" ;; 0) c=expose ;; 7) if kn get deploy aiops-executor >/dev/null 2>&1; then c="fixes off"; else c="fixes on"; fi ;; 8) c=doctor ;; 9) c=backup ;; u) c=uninstall ;; q|"") return ;; *) continue ;; esac
+    case "$c" in 1) c=install ;; 2) c=info ;; 3) c=status ;; 4) c=ai ;; 5) c=notify ;; 6) c="password --reset" ;; 0) c=expose ;; 7) if kn get deploy aiops-executor >/dev/null 2>&1; then c="fixes off"; else c="fixes on"; fi ;; 8) c=doctor ;; 9) c=backup ;; r) c=restore ;; u) c=uninstall ;; q|"") return ;; *) continue ;; esac
     # Each choice runs on its own, so an error returns here instead of ending the menu.
     # shellcheck disable=SC2086
     AIOPS_LANG=$L "$BASH" "${BASH_SOURCE[0]}" $c --context "$CONTEXT" --namespace "$NS" || true
@@ -987,7 +1037,7 @@ COMMAND=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 cần một giá trị." "$1 needs a value."; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--panel-address|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--log-sources|--trace-sources|--aws|--lang) need "$@" ;;
+    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--panel-address|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--log-sources|--trace-sources|--aws|--lang|--from|--to) need "$@" ;;
   esac
   case "$1" in
     --context) CONTEXT=$2; shift ;; -n|--namespace) NS=$2; shift ;; --watch) NAMESPACES=$2; shift ;; --env) ENVIRONMENT=$2; shift ;; --name) CLUSTER_NAME=$2; shift ;; --id) CLUSTER_ID=$2; shift ;;
@@ -995,7 +1045,7 @@ while [ $# -gt 0 ]; do
     --panel-address) PANEL_ADDRESS=$2; shift ;; --load-balancer) LOAD_BALANCER=1 ;; --local-only) LOCAL_ONLY=1 ;; --new-entry) NEW_ENTRY=1 ;; --reset) RESET=1 ;;
     --prometheus) PROM_URL=$2; shift ;; --registry) REGISTRY=${2%/}; shift ;; --push) PUSH=1 ;; --tag) TAG=$2; shift ;; --pull-secret) PULL_SECRET=$2; shift ;; --build) BUILD=yes ;; --no-build) BUILD=no ;;
     --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
-    --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --trace-sources) TRACE_SOURCES=$2; shift ;; --aws) AWS_ACCOUNTS=$2; shift ;; --aws-web-identity) AWS_WEB=1 ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;;
+    --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --trace-sources) TRACE_SOURCES=$2; shift ;; --aws) AWS_ACCOUNTS=$2; shift ;; --aws-web-identity) AWS_WEB=1 ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;; --from|--to) DUMP=$2; shift ;;
     -y|--yes) YES=1 ;; --dry-run) DRY=1 ;; --delete-data) DELETE_DATA=1 ;; -h|--help|help) COMMAND=help ;; --version) echo "$VERSION"; exit 0 ;;
     on|off) FIXES=$1 ;;
     -*) die "Không có tùy chọn $1. Xem: ./install.sh help" "Unknown option $1. See: ./install.sh help" ;;
@@ -1016,6 +1066,6 @@ case "${COMMAND:-menu}" in
   menu) if tty; then need_cluster ask; menu; else usage; fi ;;
   install|upgrade) need_cluster "$([ "$DRY" = 1 ] || echo ask)"; cmd_install ;;
   detect) need_cluster; choose_context; detect; show_cluster ;;
-  status|info|open|password|ai|notify|webhook|fixes|expose|doctor|backup|uninstall) need_cluster; choose_context; detect; "cmd_$COMMAND" ;;
+  status|info|open|password|ai|notify|webhook|fixes|expose|doctor|backup|restore|uninstall) need_cluster; choose_context; detect; "cmd_$COMMAND" ;;
   *) die "Không có lệnh $COMMAND. Xem: ./install.sh help" "Unknown command $COMMAND. See: ./install.sh help" ;;
 esac

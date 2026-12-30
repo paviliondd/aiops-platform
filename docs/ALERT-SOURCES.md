@@ -12,19 +12,36 @@ Cảnh báo có đủ `namespace` và workload đang được theo dõi sẽ g�
 
 ## Địa chỉ
 
-`https://<tên miền>/api/integrations/webhook/<nguồn>`
+Các địa chỉ nhận cảnh báo không cần phần đuôi bí mật; mã truy cập bảo vệ chúng.
+
+`https://<địa chỉ AIOps>/api/integrations/webhook/<nguồn>`
 
 | Nguồn | Cách điền |
 |---|---|
 | `grafana` | Contact point loại Webhook. Authorization scheme `Bearer`, credentials là mã truy cập |
 | `sentry` | Internal Integration có webhook. Đặt Client Secret vào `SENTRY_WEBHOOK_SECRET`; Sentry tự ký từng tin |
-| `cloudwatch` | SNS topic → HTTPS subscription, dạng `https://aiops:<mã>@<tên miền>/...`. Đăng ký được xác nhận tự động |
+| `cloudwatch` | SNS topic → HTTPS subscription, dạng `https://aiops:<mã>@<địa chỉ AIOps>/...`. Đăng ký được xác nhận tự động |
 | `fluentbit` | Output `http`, `format json`, thêm `header X-AIOps-Token <mã>`. Chỉ dòng lỗi được giữ |
 | `webhook` | Hệ thống khác, theo mẫu bên dưới |
 
 SNS không gửi được header riêng nên phải để mã trong địa chỉ. Địa chỉ đó hiện trong AWS Console, hãy giới hạn người xem.
 
-Alertmanager dùng địa chỉ riêng `/api/integrations/alertmanager/webhook`, với khóa `ALERTMANAGER_WEBHOOK_SECRET` gửi dạng bearer token. `./install.sh webhook` tạo cả khóa này.
+## Alertmanager
+
+Alertmanager dùng địa chỉ và khóa riêng; `./install.sh webhook` in ra cả hai.
+
+```yaml
+receivers:
+  - name: aiops
+    webhook_configs:
+      - url: https://aiops.example.com/api/integrations/alertmanager/webhook
+        send_resolved: true
+        http_config:
+          authorization:
+            credentials: KHOA_IN_RA_TU_LENH_TREN
+```
+
+Cảnh báo cần nhãn `namespace` và một nhãn chỉ workload: `pod`, `deployment`, `statefulset`, `daemonset`, `cronjob`, `job_name` hoặc `service`. Cảnh báo về workload đã có sự cố thì được gộp vào sự cố đó. Khi theo dõi nhiều cụm, thêm nhãn `cluster` trùng mã cụm trong AIOps.
 
 ## Mẫu cho hệ thống khác
 

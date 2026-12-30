@@ -10,7 +10,7 @@ down() { docker rm -f $N-web $N-api $N-db >/dev/null 2>&1 || true; docker networ
 case ${1:-} in
   up)
     down; scripts/dev/check.sh build || exit 1
-    tag=aiops-check:$(cat apps/api/requirements.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
+    tag=aiops-check:$(cat apps/api/requirements*.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
     docker image inspect "$tag" >/dev/null 2>&1 || docker build -q -t "$tag" -f scripts/dev/Dockerfile . >/dev/null
     (umask 077; head -c 15 /dev/urandom | base64 | tr -d '+/=' >"$OUT/.password")
     docker network create $N >/dev/null
