@@ -36,4 +36,5 @@
 - [Đánh phiên bản và phát hành](RELEASING.md)
 - [Harness cho AI coding agent](AGENT-HARNESS.md)
 - [Bàn giao cho người hoặc AI phát triển tiếp](HANDOVER-AI.md)
+- [Điểm yếu và việc cần nâng cấp](WEAKNESSES.md)
 - [So sánh với Versus Incident](VERSUS-COMPARISON.md)

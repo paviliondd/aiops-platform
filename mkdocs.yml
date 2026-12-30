@@ -46,6 +46,7 @@ nav:
       - Đánh phiên bản và phát hành: RELEASING.md
       - Harness cho AI coding agent: AGENT-HARNESS.md
       - Bàn giao để phát triển tiếp: HANDOVER-AI.md
+      - Điểm yếu và việc cần nâng cấp: WEAKNESSES.md
       - So sánh với Versus Incident: VERSUS-COMPARISON.md
 validation:
   nav:

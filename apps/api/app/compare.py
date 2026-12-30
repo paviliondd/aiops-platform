@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from statistics import median
 
 from .capacity import memory_text
-from .telemetry import bucket_of
+from .telemetry import bucket_of, hour_of
 
 STEP = timedelta(minutes=5)
 WINDOW, SETTLE, LONGEST = timedelta(minutes=45), timedelta(minutes=10), timedelta(hours=6)
@@ -56,7 +56,25 @@ def _level(rows, metric):
     return sum(values) / len(values) if values else None
 
 
-def release(rows, changed_at, now) -> list[dict]:
+def _hourly(rows, hours, metric):
+    """The hourly record of a workload: per container its busiest pod. Only comparable with itself, not with an average of pods."""
+    by_container = {}
+    for r in rows:
+        if r["hour"] in hours: by_container.setdefault(r["container"], []).append(r["cpu_sum"] / r["samples"] if metric == "cpu" else r["memory_max"])
+    return sum(sum(v) / len(v) for v in by_container.values())
+
+
+def lighter_a_week_ago(hourly, start, end, metric) -> bool | None:
+    """Pods are kept for two days, so a week ago is judged on the hourly record. None: it does not go back that far."""
+    week, now = EARLIER[1], {r["hour"] for r in hourly if hour_of(start) < r["hour"] < end}
+    then = {r["hour"] for r in hourly if hour_of(start) - week < r["hour"] < end - week}
+    if not then and (now or not any(r["hour"] <= hour_of(start) - week for r in hourly)): return None
+    both = {h for h in now if h - week in then}
+    # The first full hour has not begun: wait for it.
+    return bool(both) and _hourly(hourly, both, metric) >= RELEASE_RATIO[metric] * _hourly(hourly, {h - week for h in both}, metric)
+
+
+def release(rows, changed_at, now, hourly=()) -> list[dict]:
     """The version since changed_at against the one before it. The same hours of the day and of the week before must be lower as well."""
     start = bucket_of(changed_at + SETTLE) + STEP
     end = min(bucket_of(now), start + LONGEST)
@@ -64,12 +82,12 @@ def release(rows, changed_at, now) -> list[dict]:
     if length < ENOUGH_STEPS * STEP: return []
     def part(a, b): return [r for r in rows if a <= r["bucket"] < b]
     after, before = part(start, end), part(bucket_of(changed_at) - length, bucket_of(changed_at))
-    earlier = [part(start - ago, end - ago) for ago in EARLIER]
+    day_before = part(start - EARLIER[0], end - EARLIER[0])
     if len({r["bucket"] for r in before}) < ENOUGH_STEPS or not after: return []
     found = []
     for metric in ("cpu", "memory"):
-        new, old = _level(after, metric), max(v for v in (_level(before, metric), *(_level(e, metric) for e in earlier)) if v is not None)
-        if new >= RELEASE_RATIO[metric] * old and new - old >= FLOOR[metric]:
+        new, old = _level(after, metric), max(v for v in (_level(before, metric), _level(day_before, metric)) if v is not None)
+        if new >= RELEASE_RATIO[metric] * old and new - old >= FLOOR[metric] and lighter_a_week_ago(hourly, start, end, metric) is not False:
             found.append({"metric": metric, "before": text(metric, old), "after": text(metric, new), "percent": round(100 * (new / old - 1)) if old else None})
     return found
 
@@ -124,10 +142,9 @@ def scan(cluster_id, inventories, telemetry, logs=None, now=None) -> list[dict]:
                 found += [{"check": "pod_differs", "namespace": ns, "target": f["pod"], "facts": {**f, "workload": name}} for f in twins(recent.get(name, []), pods, now)]
         for name, change in sorted(released.items()):
             rows = telemetry.pod_usage(cluster_id, ns, change["at"] - LONGEST - EARLIER[0], None, name)
-            # Only the hours that are needed from a week ago, not the whole week.
-            rows += telemetry.pod_usage(cluster_id, ns, change["at"] - EARLIER[1], change["at"] - EARLIER[1] + LONGEST + 2 * SETTLE, name)
+            hourly = telemetry.usage({cluster_id: {ns}}, change["at"] - EARLIER[1] - timedelta(hours=1), name)
             hours = round((now - change["at"]).total_seconds() / 3600, 1)
-            found += [{"check": "release_heavier", "namespace": ns, "target": name, "facts": {**f, "hours": hours}} for f in release(rows, change["at"], now)]
+            found += [{"check": "release_heavier", "namespace": ns, "target": name, "facts": {**f, "hours": hours}} for f in release(rows, change["at"], now, hourly)]
             if logs is not None:
                 more = errors(counts(logs, cluster_id, ns, name, change["at"] - EARLIER[1]), change["at"], now)
                 if more: found.append({"check": "release_errors", "namespace": ns, "target": name, "facts": {**more, "hours": hours}})

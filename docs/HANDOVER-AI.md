@@ -8,27 +8,25 @@ Cập nhật: 30/12/2026.
 
 | | Trạng thái ngày 30/12/2026 |
 |---|---|
-| Bản phát hành mới nhất | 0.8.0. `main` đúng bằng bản này |
-| Đang chờ gộp | [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5), nhánh `feat/cover-the-gaps`: toàn bộ phần "Đợt vừa làm" bên dưới. Gộp xong, release-please sẽ đề xuất bản 0.9.0 |
-| Kiểm tra tại máy | `api pg web build docs chart` đều đạt trên nhánh này |
-| Kiểm tra trên GitHub | Chạy trên pull request số 5, gồm cả cài thử trên máy trống. Xem kết quả ở cuối trang pull request |
-| Cụm kubeadm ba node của chủ dự án | Chạy 0.8.0, chưa có gì của nhánh này |
+| Bản phát hành mới nhất | 0.8.0 |
+| Chờ phát hành | Toàn bộ phần "Đợt vừa làm" bên dưới, vào `main` qua [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5). release-please sẽ đề xuất bản 0.9.0 |
+| Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.8.0, chưa có gì của đợt vừa làm |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
-Bảng này cũ đi nhanh. Trước khi tin, hãy kiểm lại:
+Bảng này cũ đi nhanh. Trước khi tin, hãy xem những gì đã gộp mà chưa phát hành:
 
 ```bash
-git fetch origin && git log --oneline origin/main..origin/feat/cover-the-gaps
+git fetch origin --tags && git log --oneline "$(git tag --sort=-v:refname | head -1)"..origin/main
 ```
 
-Lệnh không in gì nghĩa là nhánh đã được gộp nguyên commit. Nếu gộp kiểu squash thì lệnh vẫn in, hãy xem `CHANGELOG.md`.
+**Các bước kế tiếp, theo thứ tự.** Bước 2 và 3 chỉ làm khi chủ dự án đồng ý.
 
-**Các bước kế tiếp, theo thứ tự.** Bước 3 và 4 chỉ làm khi chủ dự án đồng ý.
+1. Làm các mục công sức S trong [Điểm yếu và việc cần nâng cấp](WEAKNESSES.md), bắt đầu từ mục 1.
+2. Gộp pull request phát hành do release-please mở để có 0.9.0: [cách phát hành](RELEASING.md).
+3. Sao lưu rồi nâng cấp cụm ba node, sau đó đo chất lượng ngay trên cụm đó.
 
-1. Đợi các kiểm tra của pull request số 5, sửa nếu lỗi. Nếu một việc macOS báo "not acquired by Runner" thì đó là GitHub thiếu máy, chỉ cần chạy lại.
-2. Gộp vào `main`. release-please tự mở pull request phát hành.
-3. Gộp pull request phát hành để có 0.9.0: [cách phát hành](RELEASING.md).
-4. Sao lưu rồi nâng cấp cụm ba node. Sau đó làm mục 1 của "Nên làm tiếp" ngay trên cụm đó.
+Nếu một việc macOS trên GitHub báo "not acquired by Runner" thì đó là GitHub thiếu máy, chỉ cần chạy lại.
 
 Còn sót từ trước, chưa ai xem lại: pull request số 1 (`codex/aws-sandbox-preflight`) và nhánh `codex/phase2-3-20261108` có 24 commit không nằm trong `main`. Hỏi chủ dự án trước khi gộp hay xóa.
 
@@ -68,7 +66,7 @@ Ba phần đầu tự chạy sau khi nâng cấp. AWS và trace tắt cho tới 
 2. **Chỉ ghi khi có gì đổi.** Bộ thu thập từng ghi lại mọi sự cố, kể cả đã đóng, ở mỗi lượt quét. Giờ trạng thái mới được ghi ngay, trạng thái cũ chỉ làm mới mỗi phút. Điều kiện `WATCHED` trong `incidents.py` phải giống từng chữ với index `incidents_watched_idx` trong `db.py`, nếu không Postgres bỏ qua index.
 3. **Sự cố đã có bài học thì không bị xóa.** Sự cố khác bị xóa sau 365 ngày kể từ lúc đóng (`collector.incidentRetentionDays`, 0 là giữ mãi). Nhật ký kiểm toán không bao giờ bị xóa.
 4. **Người dùng thấy chữ, không thấy điểm số.** `suspects.py` chấm điểm chỉ để sắp xếp. Hai thay đổi ngang điểm thì không thay đổi nào được gọi là "nhiều khả năng là nguyên nhân".
-5. **So sánh bằng thống kê đơn giản, không huấn luyện.** Mỗi cảnh báo kèm hai con số tạo ra nó. StatefulSet và DaemonSet không bị so từng pod vì các pod của chúng làm việc khác nhau. Bản mới phải hơn cả lúc trước đó, hôm qua và tuần trước: so thứ Hai với riêng Chủ nhật thì lúc nào cũng thấy nặng hơn. Đổi ngưỡng thì chạy `scripts/dev/compare_sim.py` trước và sau.
+5. **So sánh bằng thống kê đơn giản, không huấn luyện.** Mỗi cảnh báo kèm hai con số tạo ra nó. StatefulSet và DaemonSet không bị so từng pod vì các pod của chúng làm việc khác nhau. Bản mới phải hơn cả lúc trước đó, hôm qua và tuần trước: so thứ Hai với riêng Chủ nhật thì lúc nào cũng thấy nặng hơn. Tuần trước đọc từ `usage_samples` vì `pod_usage` chỉ giữ 48 giờ. Đổi ngưỡng thì chạy `scripts/dev/compare_sim.py` trước và sau.
 6. **AWS bị khóa ba lớp:** danh sách lệnh `ACTIONS` trong mã, chính sách gắn vào từng phiên, và quyền của role. Không bao giờ dùng role của node. Không lưu nội dung lệnh gọi CloudTrail vì có thể chứa mật khẩu.
 7. **Mỗi phần AWS hỏng riêng.** Kết quả cũ của phần đó được giữ tối đa một ngày với `stale_since`, để sự cố không tự đóng chỉ vì AWS không trả lời.
 8. **Người chỉ xem được một phần cụm không thấy AWS, trace nguồn, log ngoài** trong trang độ phủ. Quyền này đi qua `EXTERNAL` trong `visible_scopes`.
@@ -99,7 +97,7 @@ Mã không có chữ dịch sẽ hiện thô trên giao diện. Test chỉ bắt
 
 ## Nên làm tiếp
 
-Xếp theo ích lợi so với công sức.
+Điểm yếu hiện có, kèm bằng chứng và cách sửa: [WEAKNESSES.md](WEAKNESSES.md). Dưới đây là phần đo đạc và tính năng mới.
 
 1. **Đo xếp hạng thay đổi và phần so sánh** bằng `scripts/dev/fault_lab.py`: gây lỗi bằng một thay đổi biết trước, đếm số lần đúng thay đổi đó đứng đầu, và đếm số cảnh báo khi không có lỗi.
 2. **Chạy thử AWS và trace thật**, rồi bỏ dòng "chưa chạy thật" trong tài liệu.

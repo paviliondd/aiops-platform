@@ -6,6 +6,7 @@ from app import compare, foresight
 from app.inventory import snapshot
 from app.logscan import MemoryLogStore, PostgresLogStore
 from app.telemetry import SIZES
+from app.watcher import prune
 
 from .conftest import TEST_DB_URL
 from .fakes import NOW, cluster, deployment, documents, telemetry
@@ -14,7 +15,10 @@ MB, STEP = 2**20, timedelta(minutes=5)
 
 
 def use(telemetry, pod, start, steps, cpu, memory, workload="Deployment/web"):
-    for i in range(steps): telemetry.add_pod_usage(start + i * STEP, [{"cluster_id": "local", "namespace": "shop", "pod": pod, "workload": workload, "cpu": cpu, "memory": memory * MB, **dict.fromkeys(SIZES)}])
+    """What the collector writes: one record per pod, and one per hour that is kept much longer."""
+    for i in range(steps):
+        row = {"cluster_id": "local", "namespace": "shop", "workload": workload, "cpu": cpu, "memory": memory * MB}
+        telemetry.add_pod_usage(start + i * STEP, [{**row, "pod": pod, **dict.fromkeys(SIZES)}]); telemetry.add_usage(start + i * STEP, [{**row, "container": "app"}])
 
 
 def inventory(pods=("a", "b", "c"), kind="Deployment"):
@@ -61,12 +65,16 @@ def test_the_same_load_as_yesterday_is_not_blamed_on_the_version(telemetry):
     assert found(telemetry) == []
 
 
-def test_a_monday_is_compared_with_the_monday_before(telemetry):
+@pytest.mark.parametrize("last_week,expected", [(0.4, []), (0.1, [("release_heavier", "Deployment/web", "cpu")])])
+def test_a_monday_is_compared_with_the_monday_before(telemetry, documents, last_week, expected):
     at = released(telemetry)
     use(telemetry, "old", at - timedelta(hours=3), 35, 0.1, 300); use(telemetry, "new", at + timedelta(minutes=5), 34, 0.4, 300)
     assert found(telemetry) == [("release_heavier", "Deployment/web", "cpu")]
-    use(telemetry, "older", at - timedelta(days=7), 36, 0.4, 300)
-    assert found(telemetry) == []
+    use(telemetry, "older", at - timedelta(days=7, hours=2), 60, last_week, 300)
+    # With what is left after the clean-up that the collector runs: pods are gone after two days.
+    prune(documents, telemetry, NOW)
+    assert telemetry.pod_usage("local", "shop", NOW - timedelta(days=8), NOW - timedelta(days=3)) == []
+    assert found(telemetry) == expected
 
 
 @pytest.mark.parametrize("hours,what", [(0.5, "image"), (30, "image"), (3, "scaled")])
