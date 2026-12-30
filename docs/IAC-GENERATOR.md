@@ -10,7 +10,7 @@ AIOps dựng một bộ Terraform mới cho đúng yêu cầu đó. Không có d
 
 ## Cách hoạt động
 
-1. **Hiểu yêu cầu.** AI (hoặc bộ phân tích có sẵn khi chưa kết nối AI) chuyển câu của bạn thành bản thiết kế có cấu trúc: máy chủ, số vùng, cân bằng tải, cơ sở dữ liệu… AI không viết Terraform.
+1. **Hiểu yêu cầu.** AI (hoặc bộ phân tích có sẵn khi chưa kết nối AI) chuyển câu của bạn thành bản thiết kế có cấu trúc: máy chủ, số vùng, cân bằng tải, database… AI không viết Terraform.
 2. **Kiểm lại.** Những con số và thành phần bạn nêu rõ được đối chiếu với bản thiết kế. AI bỏ sót thì phải làm lại.
 3. **Đưa về mức an toàn.** Yêu cầu không an toàn được chỉnh lại và ghi rõ trong mục **Hệ thống đã tự chọn**.
 4. **Dựng mã.** Mã được ghép từ các khối đã kiểm thử với Terraform và Checkov, chỉ gồm những khối bạn cần.
@@ -19,10 +19,10 @@ Phần nào hệ thống chưa hỗ trợ thì được liệt kê, trong mục 
 
 ## Bảo mật có sẵn
 
-- Máy chủ và cơ sở dữ liệu nằm trong mạng riêng, không có IP công khai, không mở SSH. Truy cập AWS qua Session Manager.
+- Máy chủ và database nằm trong mạng riêng, không có IP công khai, không mở SSH. Truy cập AWS qua Session Manager.
 - Chỉ bộ cân bằng tải nhận kết nối từ Internet, dùng HTTPS. Mỗi tầng chỉ nhận kết nối từ tầng ngay trước nó.
 - Quyền IAM ghi rõ từng hành động và tài nguyên. Hành động nào của nhà cung cấp không giới hạn được theo tài nguyên thì có giải thích.
-- Mã hóa ổ đĩa, cơ sở dữ liệu và kho lưu trữ bằng khóa riêng, có xoay khóa. Mật khẩu do dịch vụ quản lý, không nằm trong mã.
+- Mã hóa ổ đĩa, database và kho lưu trữ bằng khóa riêng, có xoay khóa. Mật khẩu do dịch vụ quản lý, không nằm trong mã.
 - Nhật ký mạng, sao lưu và chống xóa nhầm được bật.
 
 Trang kết quả liệt kê từng biện pháp, chi phí ước tính theo tháng, và những cảnh báo Checkov được chấp nhận kèm lý do.

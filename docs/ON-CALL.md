@@ -44,7 +44,7 @@ Bật ở cuối trang: mỗi ngày hoặc mỗi thứ Hai, vào giờ bạn ch�
 | 2 | 10 phút | trưởng nhóm |
 | 3 | 20 phút | PagerDuty |
 
-Hệ thống ngừng gọi ngay khi có người bấm **Tôi xử lý**, hoặc khi sự cố đóng. Đổi ca đột xuất thì dùng **Có người trực thay**; ai đổi cũng được ghi vào nhật ký kiểm toán.
+Hệ thống ngừng gọi ngay khi có người bấm **Tôi nhận xử lý**, hoặc khi sự cố đóng. Đổi ca đột xuất thì dùng **Có người trực thay**; ai đổi cũng được ghi vào **Nhật ký audit**.
 
 Thử với Telegram cần người nhận nhắn tin cho bot trước, vì Telegram không cho bot nhắn trước.
 

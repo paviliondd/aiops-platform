@@ -6,7 +6,7 @@ Mọi sự cố trong AIOps nằm trên cùng một đường: **Phát hiện �
 
 ## 1. Phát hiện: nhiều cảnh báo, một vấn đề
 
-Khi cơ sở dữ liệu dừng, mọi service gọi đến nó cùng lỗi. AIOps xếp các sự cố đó dưới sự cố gốc và chỉ gửi **một** tin nhắn.
+Khi database dừng, mọi service gọi đến nó cùng lỗi. AIOps xếp các sự cố đó dưới sự cố gốc và chỉ gửi **một** tin nhắn.
 
 Hai sự cố chỉ được nối khi có bằng chứng về quan hệ:
 

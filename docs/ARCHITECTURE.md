@@ -39,7 +39,7 @@ Tất cả chạy trong một namespace, mặc định là `aiops`.
 | Bài học, phê duyệt, tài khoản, nhật ký audit | Không tự xóa | |
 | Bản sao lưu | 14 bản gần nhất | `backup.keep` |
 
-Trace không được lưu; AIOps hỏi Tempo hoặc Jaeger lúc bạn mở sự cố. Giá trị biến môi trường và nội dung Secret không bao giờ được đọc hay lưu.
+Trace không được lưu; AIOps hỏi Tempo hoặc Jaeger lúc bạn mở sự cố. Secret không bao giờ được đọc, và giá trị biến môi trường của workload không được lưu.
 
 ## Kết nối ra ngoài
 

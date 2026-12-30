@@ -54,7 +54,7 @@ Bước này không bắt buộc. Nên bắt đầu khi có vài trăm bài họ
 1. Ở trang **Bài học**, bấm **Xuất tệp huấn luyện**. Tệp JSONL có cùng dạng câu hỏi và câu trả lời mà bước phân tích sử dụng, xếp từ cũ đến mới. Bài học chép nguyên văn từ AI bị loại, vì điều khoản của nhiều nhà cung cấp hạn chế dùng câu trả lời của họ để huấn luyện mô hình khác.
 2. Đọc lại tệp. Log đã được che bí mật nhưng vẫn mô tả hệ thống của bạn, nên chỉ lưu ở nơi an toàn.
 3. Giữ lại 20% cuối tệp để kiểm tra, dùng 80% đầu để tinh chỉnh (LoRA) một mô hình mở nhỏ trên máy có GPU.
-4. Chạy mô hình bằng Ollama hoặc vLLM, rồi khai báo trong `LLM_PROVIDERS` với loại `openai_compatible`. Xem [AI phân tích](AI-ANALYSIS.md).
+4. Chạy mô hình bằng Ollama hoặc vLLM, rồi kết nối bằng `./install.sh ai --provider openai_compatible --url ĐỊA_CHỈ`. Xem [AI phân tích](AI-ANALYSIS.md#ket-noi-nha-cung-cap).
 5. So sánh trên phần giữ lại trước khi thay mô hình đang dùng. Chỉ thay khi mô hình mới đúng ít nhất bằng mô hình cũ.
 
 AIOps chuẩn bị dữ liệu và dùng được mô hình đã huấn luyện. Việc huấn luyện cần GPU và chạy bên ngoài AIOps.

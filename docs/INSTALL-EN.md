@@ -2,7 +2,7 @@
 
 `install.sh` installs AIOps on **the cluster your kubectl points to**. It recognises the distribution, storage, Ingress and Prometheus, and chooses how the images reach the cluster. You do not need to prepare a database or a sign-in system.
 
-The interface is available in English and Vietnamese; switch with **VI/EN** in the top bar. The other guides are in Vietnamese.
+The interface is available in English and Vietnamese; switch with **VI/EN** at the bottom of the menu. The other guides are in Vietnamese.
 
 ## Requirements
 
