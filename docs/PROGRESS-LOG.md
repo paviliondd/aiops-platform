@@ -246,3 +246,9 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - **Sửa lỗi:** không đọc được HPA thì không còn đổ việc đổi số pod cho người.
 - **Bàn giao:** quyết định, bản đồ mã nguồn và việc nên làm tiếp nằm ở [HANDOVER-AI.md](HANDOVER-AI.md).
 - **Chưa kiểm chứng:** AWS thật, Tempo và Jaeger thật, chất lượng AI, tỷ lệ báo nhầm của phần so sánh.
+
+## 30/12/2026: chuẩn bị gộp vào main
+
+- Đã đẩy nhánh `feat/cover-the-gaps` lên GitHub. Tại máy, `api pg web build docs chart` đều đạt: 1.356 test bộ nhớ, 412 test PostgreSQL, 61 test web.
+- Thêm mục Hiện trạng và các bước kế tiếp vào đầu [HANDOVER-AI.md](HANDOVER-AI.md).
+- **Chưa làm:** pull request chưa có trên GitHub lúc ghi, nên CI và cài thử trên máy trống chưa chạy. Chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.

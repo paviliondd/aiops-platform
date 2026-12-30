@@ -2,7 +2,35 @@
 
 Dành cho người hoặc AI tiếp nhận dự án. Đọc theo thứ tự: `AGENTS.md` (luật bắt buộc), trang này (đang ở đâu, vì sao làm vậy), rồi mới tới mã nguồn. Khi làm xong một phần, sửa lại trang này; đừng viết thêm trang bàn giao khác.
 
-Cập nhật: 29/12/2026, sau bản 0.8.0.
+Cập nhật: 30/12/2026.
+
+## Hiện trạng
+
+| | Trạng thái ngày 30/12/2026 |
+|---|---|
+| Bản phát hành mới nhất | 0.8.0. `main` đúng bằng bản này |
+| Đang chờ gộp | Nhánh `feat/cover-the-gaps`: toàn bộ phần "Đợt vừa làm" bên dưới. Gộp xong, release-please sẽ đề xuất bản 0.9.0 |
+| Kiểm tra tại máy | `api pg web build docs chart` đều đạt trên nhánh này |
+| Kiểm tra trên GitHub | Mới có phần tài liệu chạy và đạt. CI và cài thử trên máy trống chỉ chạy khi có pull request, chưa chạy |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.8.0, chưa có gì của nhánh này |
+| AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
+
+Bảng này cũ đi nhanh. Trước khi tin, hãy kiểm lại:
+
+```bash
+git fetch origin && git log --oneline origin/main..origin/feat/cover-the-gaps
+```
+
+Lệnh không in gì nghĩa là nhánh đã được gộp nguyên commit. Nếu gộp kiểu squash thì lệnh vẫn in, hãy xem `CHANGELOG.md`.
+
+**Các bước kế tiếp, theo thứ tự.** Bước 3 và 4 chỉ làm khi chủ dự án đồng ý.
+
+1. Mở pull request từ `feat/cover-the-gaps` vào `main`, đợi CI và cài thử trên máy trống, sửa nếu lỗi.
+2. Gộp vào `main`. release-please tự mở pull request phát hành.
+3. Gộp pull request phát hành để có 0.9.0: [cách phát hành](RELEASING.md).
+4. Sao lưu rồi nâng cấp cụm ba node. Sau đó làm mục 1 của "Nên làm tiếp" ngay trên cụm đó.
+
+Còn sót từ trước, chưa ai xem lại: pull request số 1 (`codex/aws-sandbox-preflight`) và nhánh `codex/phase2-3-20261108` có 24 commit không nằm trong `main`. Hỏi chủ dự án trước khi gộp hay xóa.
 
 ## Hệ thống chạy thế nào
 
@@ -88,5 +116,5 @@ Biết nhưng cố ý để lại: ảnh chụp danh sách workload vẫn đư�
 2. Viết test cho cả chiều đúng và chiều sai.
 3. `scripts/dev/check.sh` khi đang làm, `scripts/dev/check.sh api pg web build docs chart` trước khi đưa vào `main`.
 4. Sửa giao diện thì chụp màn hình cả hai ngôn ngữ, cả điện thoại.
-5. Ghi một mục vào cuối `docs/PROGRESS-LOG.md`, sửa trang này nếu quyết định hoặc việc tồn đọng thay đổi.
+5. Ghi một mục vào cuối `docs/PROGRESS-LOG.md`. Sửa bảng Hiện trạng ở đầu trang này, và phần quyết định hoặc việc tồn đọng nếu có đổi.
 6. Phát hành và triển khai chỉ khi chủ dự án đồng ý.
