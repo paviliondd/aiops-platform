@@ -2,6 +2,23 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.9.0](https://github.com/paviliondd/aiops-platform/compare/v0.8.0...v0.9.0) (2026-12-30)
+
+
+### Features
+
+* rank suspect changes, show what is not read, compare releases, and read AWS and traces ([9103000](https://github.com/paviliondd/aiops-platform/commit/91030004197dd8b97a1fcbd00757c4f984893949))
+* show in which service a request broke, from Tempo or Jaeger ([9103000](https://github.com/paviliondd/aiops-platform/commit/91030004197dd8b97a1fcbd00757c4f984893949))
+* watch AWS accounts read only, next to the cluster ([9103000](https://github.com/paviliondd/aiops-platform/commit/91030004197dd8b97a1fcbd00757c4f984893949))
+
+
+### Fixes
+
+* compare a release with the week before, and do not judge it by one burst of errors ([c36609d](https://github.com/paviliondd/aiops-platform/commit/c36609dd9db85c59da751905ebeb5563fa754b28))
+* do not blame a person for a scaling when the autoscaler could not be read ([9103000](https://github.com/paviliondd/aiops-platform/commit/91030004197dd8b97a1fcbd00757c4f984893949))
+* put every documentation page and the web panel in the Community package ([aff5d2c](https://github.com/paviliondd/aiops-platform/commit/aff5d2c87cf06c79b785fa28defc864d85a719fa))
+* stop rewriting every incident on each scan, and delete resolved incidents after 365 days unless a lesson was learned from them ([9103000](https://github.com/paviliondd/aiops-platform/commit/91030004197dd8b97a1fcbd00757c4f984893949))
+
 ## [0.8.0](https://github.com/paviliondd/aiops-platform/compare/v0.7.0...v0.8.0) (2026-12-28)
 
 
