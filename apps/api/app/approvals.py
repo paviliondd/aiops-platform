@@ -15,6 +15,7 @@ import copy
 import json
 import threading
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -84,6 +85,7 @@ class Tx(Protocol):
 class ApprovalStore(Protocol):
     def transaction(self) -> "Any": ...  # context manager -> Tx
     def list(self, limit: int) -> list[Approval]: ...
+    def counts(self, now: datetime) -> dict[str, int]: ...
     def get(self, approval_id: str) -> Approval | None: ...
 
 
@@ -103,6 +105,10 @@ class InMemoryApprovalStore:
         with self._lock:
             rows = sorted(self._data.values(), key=lambda a: a.created_at, reverse=True)
             return [copy.deepcopy(a) for a in rows[:limit]]
+
+    def counts(self, now: datetime) -> dict[str, int]:
+        with self._lock:
+            return dict(Counter(a.effective_status(now) for a in self._data.values()))
 
     def get(self, approval_id: str) -> Approval | None:
         with self._lock:
@@ -144,6 +150,13 @@ class PostgresApprovalStore:
         with db.connect(self.url) as conn:
             rows = conn.execute("SELECT * FROM approvals ORDER BY created_at DESC LIMIT %s", (limit,)).fetchall()
             return _hydrate(conn, rows)
+
+    def counts(self, now: datetime) -> dict[str, int]:
+        db.ensure_schema(self.url)
+        with db.connect(self.url) as conn:
+            rows = conn.execute("SELECT CASE WHEN status IN ('pending','approved') AND expires_at<=%s THEN 'expired' ELSE status END AS state, "
+                                "count(*) AS n FROM approvals GROUP BY 1", (now,)).fetchall()
+        return {r["state"]: r["n"] for r in rows}
 
     def get(self, approval_id: str) -> Approval | None:
         db.ensure_schema(self.url)
@@ -446,6 +459,10 @@ class ApprovalService:
     # ---------------------------------------------------------------- doc
     def list(self, limit: int = 50) -> list[Approval]:
         return self.store.list(max(1, min(limit, 200)))
+
+    def counts(self) -> dict[str, int]:
+        """Every request by the state it is in now; one that ran out of time counts as expired, not as waiting."""
+        return self.store.counts(self._now())
 
     def get(self, approval_id: str) -> Approval:
         a = self.store.get(approval_id)

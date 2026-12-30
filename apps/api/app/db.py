@@ -8,6 +8,8 @@ The audit log is protected by triggers that block UPDATE/DELETE/TRUNCATE.
 from __future__ import annotations
 
 import threading
+import time
+from contextlib import contextmanager
 
 import psycopg
 from psycopg.rows import dict_row
@@ -301,9 +303,66 @@ _init_lock = threading.Lock()
 _initialized_urls: set[str] = set()
 
 
-def connect(url: str) -> "psycopg.Connection":
-    # client_encoding=UTF8: du Postgres duoc cai voi bang ma khac (vd. SQL_ASCII), cot text van tra ve str
-    return psycopg.connect(url, row_factory=dict_row, connect_timeout=5, client_encoding="UTF8")
+# client_encoding=UTF8: du Postgres duoc cai voi bang ma khac (vd. SQL_ASCII), cot text van tra ve str
+_OPTIONS = {"row_factory": dict_row, "connect_timeout": 5, "client_encoding": "UTF8"}
+KEEP, KEEP_SECONDS = 10, 300  # open connections kept for the next caller, per process
+_idle: dict[str, list[tuple["psycopg.Connection", float]]] = {}
+_idle_lock = threading.Lock()
+
+
+def _alive(conn) -> bool:
+    """A restarted database leaves dead connections behind. Asked outside a transaction, so none is left open."""
+    try:
+        conn.autocommit = True
+        conn.execute("")
+        conn.autocommit = False
+        return True
+    except psycopg.Error:
+        return False
+
+
+def _take(url: str) -> "psycopg.Connection":
+    while True:
+        with _idle_lock:
+            conn, since = _idle[url].pop() if _idle.get(url) else (None, 0.0)
+        # No prepared statements: a kept plan fails once an upgrade changes the table it reads.
+        if conn is None: return psycopg.connect(url, prepare_threshold=None, **_OPTIONS)
+        if time.monotonic() - since < KEEP_SECONDS and _alive(conn): return conn
+        conn.close()
+
+
+def _give_back(url: str, conn) -> None:
+    drop = []
+    with _idle_lock:
+        rows, now = _idle.setdefault(url, []), time.monotonic()
+        while rows and now - rows[0][1] >= KEEP_SECONDS: drop.append(rows.pop(0)[0])
+        usable = not conn.closed and not conn.autocommit and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+        if usable and len(rows) < KEEP: rows.append((conn, now))
+        else: drop.append(conn)
+    for old in drop: old.close()
+
+
+@contextmanager
+def connect(url: str):
+    """A connection for one `with` block: committed at its end, rolled back on an error, then used again by the next caller.
+
+    Opening one takes some 20 ms, a question on an open one 0.3 ms. Nothing may outlive the block, such as a session-level
+    lock: use dedicated() for that. There is no upper bound to wait for: more callers than kept connections open their own."""
+    conn = _take(url)
+    try:
+        yield conn
+        conn.commit()
+    except BaseException:
+        try: conn.rollback()
+        except psycopg.Error: pass  # a broken connection is not kept
+        raise
+    finally:
+        _give_back(url, conn)
+
+
+def dedicated(url: str) -> "psycopg.Connection":
+    """A connection of its own that is closed at the end, for a lock that lives as long as the connection."""
+    return psycopg.connect(url, **_OPTIONS)
 
 
 def ensure_schema(url: str) -> None:
@@ -322,3 +381,7 @@ def reset_initialized_cache() -> None:
     """Chi dung trong test sau khi xoa bang."""
     with _init_lock:
         _initialized_urls.clear()
+    with _idle_lock:
+        rows = [conn for kept in _idle.values() for conn, _ in kept]
+        _idle.clear()
+    for conn in rows: conn.close()

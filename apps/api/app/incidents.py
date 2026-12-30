@@ -6,6 +6,7 @@ import re
 import threading
 import time
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
@@ -125,6 +126,17 @@ class MemoryIncidentStore:
         with self.lock:
             return search_memory(self.rows.values(),allowed,query)
 
+    def active_counts(self):
+        """How many are open, by (severity, status). Counted in full: active() and search() stop at a limit."""
+        with self.lock:
+            rows = [history_view(r) for r in self.rows.values()]
+        return dict(Counter((r["severity"], r["status"]) for r in rows if r["status"] != "resolved"))
+
+    def resolved_count(self, allowed, since):
+        with self.lock:
+            return sum(r.get("status") == "resolved" and (r.get("resolved_at") or "") >= since.isoformat() and r["namespace"] in allowed.get(r["cluster_id"], ())
+                       for r in self.rows.values())
+
     def mutate(self, key, change):
         """Apply change(document) atomically and store what it returns."""
         with self.lock:
@@ -240,6 +252,19 @@ class PostgresIncidentStore:
             rows = c.execute("SELECT document FROM incidents WHERE COALESCE(document->>'status','open')<>'resolved' "
                              "ORDER BY document->>'last_seen' DESC LIMIT %s", (limit,)).fetchall()
             return [history_view(r["document"]) for r in rows]
+
+    def active_counts(self):
+        with self.conn() as c:
+            rows = c.execute("SELECT document->>'severity' AS severity, COALESCE(document->>'status','open') AS status, count(*) AS n FROM incidents "
+                             "WHERE COALESCE(document->>'status','open')<>'resolved' GROUP BY 1,2").fetchall()
+        return {(r["severity"], r["status"]): r["n"] for r in rows}
+
+    def resolved_count(self, allowed, since):
+        pairs = [(cluster_id, ns) for cluster_id, namespaces in allowed.items() for ns in namespaces]
+        with self.conn() as c:
+            return c.execute("SELECT count(*) AS n FROM incidents WHERE document->>'status'='resolved' AND document->>'resolved_at'>=%s "
+                             "AND (document->>'cluster_id', document->>'namespace') IN (SELECT * FROM unnest(%s::text[], %s::text[]))",
+                             (since.isoformat(), [p[0] for p in pairs], [p[1] for p in pairs])).fetchone()["n"]
 
     def search(self, allowed, query):
         # Each pair remains constrained to the current registry namespace ACL.

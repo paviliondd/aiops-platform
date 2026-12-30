@@ -7,6 +7,7 @@ import signal
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,22 +41,36 @@ class FailureLog:
             self.audit.record("event-watcher", "collector.recovered", target, details)
 
 
+AT_ONCE = 6  # namespaces read at the same time per cluster
+
+
+def side_by_side(work, items):
+    """work(item) for several items at once, answers in order. One that hangs until its time limit holds up only itself."""
+    items = list(items)
+    if len(items) < 2: return [work(i) for i in items]
+    with ThreadPoolExecutor(min(AT_ONCE, len(items)), thread_name_prefix="scan") as pool: return list(pool.map(work, items))
+
+
 def scan_pods(service, registry, failures, reader_factory=KubeReader):
     status, active = {}, {}
     for row in service.store.active(): active.setdefault((row["cluster_id"], row["namespace"]), []).append(row)
-    for cfg in registry.clusters.values():
-        (names, reachable), errors = namespace_directory.lookup(cfg), 0
+
+    def cluster(cfg):
+        names, reachable = namespace_directory.lookup(cfg)
         if reachable and names and cfg.discovers_namespaces:
             for (cluster_id, ns), rows in active.items():
                 if cluster_id == cfg.id and ns not in names and ns != CLUSTER_WIDE: service.namespace_deleted(rows, datetime.now(timezone.utc).isoformat())
-        for ns in names:
+
+        def namespace(ns):
             try:
                 service.collect(reader_factory(cfg), ns, "event-watcher", active.get((cfg.id, ns), ()))
                 failures.ok((cfg.id, ns), cfg.id, {"namespace": ns})
+                return 0
             except Exception as error:
-                errors += 1
                 failures.failed((cfg.id, ns), cfg.id, {"namespace": ns, "code": error.code if isinstance(error, ClusterError) else type(error).__name__})
-        status[cfg.id] = {"namespaces": len(names), "failed": errors}
+                return 1
+        status[cfg.id] = {"namespaces": len(names), "failed": sum(side_by_side(namespace, names))}
+    side_by_side(cluster, registry.clusters.values())
     return status
 
 
@@ -74,13 +89,13 @@ def learned_incidents(service, documents, registry, found, reader_factory):
 
 def scan_logs(service, scanner, registry, threshold, reader_factory=KubeReader, documents=None):
     totals = {"containers": 0, "errors": 0, "new_patterns": 0, "unreadable": 0, "skipped": 0, "failed_namespaces": 0}
-    for cfg in registry.clusters.values():
-        for ns in namespaces_of(cfg):
-            try:
-                for key, value in scanner.scan(reader_factory(cfg), ns).items():
-                    totals[key] += value
-            except Exception:
-                totals["failed_namespaces"] += 1
+
+    def namespace(cfg, ns):
+        try: return scanner.scan(reader_factory(cfg), ns)
+        except Exception: return {"failed_namespaces": 1}
+    for found in side_by_side(lambda cfg: side_by_side(lambda ns: namespace(cfg, ns), namespaces_of(cfg)), registry.clusters.values()):
+        for stats in found:
+            for key, value in stats.items(): totals[key] += value
     learned = None
     if documents is not None:
         result = learning.evaluate(scanner.store, documents)
@@ -112,20 +127,22 @@ def scan_inventory(registry, documents, telemetry, failures, reader_factory=Kube
             failures.failed(("resources", cfg.id), cfg.id, {"job": "resources", "code": getattr(error, "code", type(error).__name__)})
         by_namespace = {}
         for (ns, pod), found in usage.items(): by_namespace.setdefault(ns, {})[pod] = found
-        for ns in namespaces_of(cfg):
-            reader = reader_factory(cfg)
+
+        def namespace(ns, cfg=cfg, by_namespace=by_namespace):
+            reader, usage_rows = reader_factory(cfg), 0
             try:
                 found = inventory.refresh(reader, ns, documents, telemetry, now, settings.watch_configmaps)
-                totals["namespaces"] += 1; totals["workloads"] += found["workloads"]; totals["changes"] += found["changes"]
                 failures.ok(("inventory", cfg.id, ns), cfg.id, {"namespace": ns, "job": "inventory"})
             except Exception as error:
-                totals["failed"] += 1
                 failures.failed(("inventory", cfg.id, ns), cfg.id, {"namespace": ns, "job": "inventory", "code": getattr(error, "code", type(error).__name__)})
-                continue
+                return {"failed": 1}
             try:
                 rows, pods = inventory.usage_rows(reader, ns, by_namespace.get(ns))
-                telemetry.add_usage(now, rows); telemetry.add_pod_usage(now, pods); totals["usage_rows"] += len(rows)
+                telemetry.add_usage(now, rows); telemetry.add_pod_usage(now, pods); usage_rows = len(rows)
             except ClusterError: pass  # neither the nodes nor metrics-server answered; the pages say that nothing was measured
+            return {"namespaces": 1, "workloads": found["workloads"], "changes": found["changes"], "usage_rows": usage_rows}
+        for part in side_by_side(namespace, namespaces_of(cfg)):
+            for key, value in part.items(): totals[key] += value
     fresh = [s for s in inventory.snapshots(documents, {c.id: set(namespaces_of(c)) for c in registry.clusters.values()}) if s["at"] == now.isoformat()]
     if service is not None and foresight.load(documents).open_incidents: foresight.open_incidents({"items": foresight.blocked_items(fresh)}, service, now, resources.HOLD)
     slo.record_readiness(slo.load(documents), fresh, telemetry, now)
