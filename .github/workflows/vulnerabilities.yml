@@ -1,0 +1,48 @@
+# Known vulnerabilities in what the next release would ship. Fails only on serious ones that a newer version already fixes,
+# so a red run always means there is something to do. Images made by others are listed in the summary and never fail it.
+name: Vulnerabilities
+
+on:
+  schedule:
+    - cron: "23 4 * * 2"
+  pull_request:
+    paths: ["**/Dockerfile", "apps/api/requirements*.txt", "apps/web/package-lock.json", ".github/workflows/vulnerabilities.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: api, context: ., dockerfile: apps/api/Dockerfile}
+          - {name: web, context: apps/web, dockerfile: apps/web/Dockerfile}
+          - {name: others}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        if: matrix.context
+        run: docker build --pull -q -t scan:${{ matrix.name }} -f ${{ matrix.dockerfile }} ${{ matrix.context }}
+      - name: Scan our image
+        if: matrix.context
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --quiet --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 scan:${{ matrix.name }}
+      - name: List what is known about the images of others
+        if: ${{ !matrix.context }}
+        run: |
+          for image in $(sed -n '/^images:/,/^cluster:/s/^  \(opa\|postgres\): //p' deploy/helm/aiops/values.yaml); do
+            { echo "### $image"; echo '```'
+              docker run --rm "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format table "$image" | head -c 60000
+              echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done

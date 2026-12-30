@@ -79,7 +79,7 @@ services:
 
   # OPA: quyet dinh policy (muc 1.6). API goi qua REST; loi/khong ket noi = TU CHOI (fail closed).
   opa:
-    image: openpolicyagent/opa:1.0.0-static
+    image: openpolicyagent/opa:1.23.3-static
     command: ["run", "--server", "--addr=0.0.0.0:8181", "--ignore=*_test.rego", "/policies"]
     volumes:
       - ./packages/policies:/policies:ro

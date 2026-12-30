@@ -23,7 +23,7 @@ venv: ## Tao moi truong Python de chay test (.venv)
 	@if [ ! -x "$(VENV)/bin/python" ]; then $(PY) -m venv "$(VENV)"; fi
 	@$(VENV)/bin/python -c 'import sys; assert sys.version_info >= (3, 12), "Python 3.12+ required; recreate the venv"'
 	@$(VENV)/bin/python -m ensurepip --upgrade >/dev/null
-	$(VENV)/bin/python -m pip install -q -r apps/api/requirements.txt
+	$(VENV)/bin/python -m pip install -q -r apps/api/requirements-dev.txt
 
 test: venv ## Chay test nhanh (kho luu tru trong RAM, khong can Postgres)
 	PATH="$(abspath $(VENV))/bin:$(PATH)" $(PYTEST) -q
@@ -35,7 +35,7 @@ test-db: venv ## Chay test day du tren Postgres that (dung container postgres cu
 	PATH="$(abspath $(VENV))/bin:$(PATH)" TEST_DATABASE_URL=$(TEST_DB_URL) $(PYTEST) -q
 
 opa-test: ## Chay test chinh sach OPA (rego) bang container opa
-	docker run --rm -v "$(CURDIR)/packages/policies:/policies:ro" openpolicyagent/opa:1.0.0-static test /policies -v
+	docker run --rm -v "$(CURDIR)/packages/policies:/policies:ro" openpolicyagent/opa:1.23.3-static test /policies -v
 
 check: ## Kiem tra cu phap script va chart truoc khi day len Git
 	bash -n install.sh scripts/demo-incident.sh

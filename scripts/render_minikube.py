@@ -149,7 +149,7 @@ def render(domain, target, node, node_ip, tag):
     items[-1]['spec']['template']['spec']['containers'][0]['securityContext'].update(
         runAsUser=999, runAsGroup=999, runAsNonRoot=True)
     service('aiops-redis', 6379)
-    deploy('aiops-opa', 'openpolicyagent/opa:1.0.0', 8181, '192Mi', '64Mi',
+    deploy('aiops-opa', 'openpolicyagent/opa:1.23.3-static', 8181, '192Mi', '64Mi',
            args=['run', '--server', '--addr=0.0.0.0:8181', *(f'/policies/{name}' for name in policies)], probe='/health',
            volumes=[{'name': 'policy', 'configMap': {'name': 'aiops-policy'}}],
            mounts=[{'name': 'policy', 'mountPath': '/policies', 'readOnly': True}])

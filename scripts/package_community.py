@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PATHS = (
     ".dockerignore", ".env.example", "COMMUNITY-START.md", "Makefile", "docker-compose.yml",
     "mkdocs.yml", "docs-requirements.txt",
-    "apps/api/Dockerfile", "apps/api/requirements.txt", "apps/api/app",
+    "apps/api/Dockerfile", "apps/api/requirements.txt", "apps/api/requirements-dev.txt", "apps/api/app",
     "apps/web/.dockerignore", "apps/web/Dockerfile", "apps/web/app",
     "apps/web/lib", "apps/web/next-env.d.ts", "apps/web/next.config.mjs", "apps/web/panel.cjs",
     "apps/web/tests", "apps/web/package.json", "apps/web/package-lock.json", "apps/web/tsconfig.json",

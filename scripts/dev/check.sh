@@ -21,7 +21,7 @@ elif [ "${suites[0]}" = all ]; then suites=(api pg web docs chart); fi
 
 copy='mkdir /w && cd /src && tar --exclude=node_modules --exclude=.git --exclude=.local --exclude=.next --exclude="*.zip" -cf - . | tar -xf - -C /w && cd /w'
 image() { # rebuilt only when the requirements change
-  local tag; tag=aiops-check:$(cat apps/api/requirements.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
+  local tag; tag=aiops-check:$(cat apps/api/requirements*.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
   docker image inspect "$tag" >/dev/null 2>&1 || docker build -q -t "$tag" -f scripts/dev/Dockerfile . >/dev/null || return 1
   echo "$tag"
 }
