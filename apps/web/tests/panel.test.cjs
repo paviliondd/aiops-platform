@@ -59,6 +59,7 @@ test("one port speaks HTTPS, sends http:// visitors to https:// and forwards req
     assert.equal(entered.headers.location, "/now"); assert.match(set, /HttpOnly; SameSite=Lax; Secure$/); assert.doesNotMatch(set, new RegExp(ENTRY));
     const inside = await ask(https, { port, method: "POST", path: "/api/x?y=1", headers: { cookie: set.split(";")[0], "x-forwarded-proto": "http" } }, "hello");
     assert.equal(inside.text, "POST /api/x?y=1 hello"); assert.equal(inside.headers["x-seen"], "https"); assert.equal(inside.headers["x-frame-options"], "DENY");
+    for (const answer of [stranger, inside]) { assert.match(answer.headers["content-security-policy"], /connect-src 'self'; object-src 'none'/); assert.doesNotMatch(answer.headers["content-security-policy"], /unsafe-eval|https?:|\*/); }
     app.close(); app.closeAllConnections();
     assert.equal((await ask(https, { port, path: "/healthz" })).status, 503);
   } finally { door.close(); app.close(); app.closeAllConnections(); fs.rmSync(folder, { recursive: true }); }

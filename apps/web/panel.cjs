@@ -13,6 +13,10 @@ const DAYS = 30;
 // These carry their own credential and are called by machines that cannot keep a cookie.
 const MACHINES = /^\/api\/integrations\/(webhook(\/[a-z0-9_-]+)?|alertmanager\/webhook|chatops\/decision)$/;
 const HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host"]);
+// Scripts, answers and pictures come from this address only, so text from a log or an alert that ever got to run as code could
+// load nothing and send nothing elsewhere. The page itself needs inline scripts (Next.js) and the code editor needs a worker.
+const POLICY = ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:", "worker-src 'self' blob:",
+  "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join("; ");
 const LOCKED = `<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>404</title>
 <style>body{font:16px/1.6 system-ui,sans-serif;max-width:34rem;margin:18vh auto;padding:0 1.25rem;color:#1d2733;background:#fff}@media(prefers-color-scheme:dark){body{color:#dfe6ee;background:#10161d}}</style>
 <h1>404</h1><p>Hãy mở địa chỉ đầy đủ, gồm cả phần sau dấu gạch chéo. Người quản trị xem lại địa chỉ này trên máy chủ.</p><p lang="en">Open the full address, including the part after the slash. The administrator can look it up on the server.</p></html>`;
@@ -53,7 +57,7 @@ function handler({ entry, upstream, secure }) {
   return (req, res) => {
     const plan = decide(entry, req.method, req.url ?? "/", req.headers.cookie);
     // The secret address must not travel to other sites as a referrer, nor be shown inside a foreign page.
-    const guard = { "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" };
+    const guard = { "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Security-Policy": POLICY };
     if (plan.action === "refuse") { res.writeHead(404, { ...guard, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); return res.end(req.method === "HEAD" ? undefined : LOCKED); }
     if (plan.action === "enter") {
       res.writeHead(303, { ...guard, Location: plan.url, "Cache-Control": "no-store",
