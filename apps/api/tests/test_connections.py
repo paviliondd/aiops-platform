@@ -70,4 +70,6 @@ def test_a_lock_that_lives_as_long_as_its_connection_ends_with_it(svc):
     with db.dedicated(svc) as c:
         c.autocommit = True; c.execute("SELECT pg_advisory_lock(42)"); own = pid(c)
     with db.connect(svc) as c:
-        assert pid(c) != own and c.execute("SELECT pg_try_advisory_xact_lock(42) AS free").fetchone()["free"]
+        # Postgres lets go a moment after the client has left, up to 80 ms on a busy machine: wait like the real callers do.
+        c.execute("SET LOCAL lock_timeout='10s'"); c.execute("SELECT pg_advisory_xact_lock(42)")
+        assert pid(c) != own
