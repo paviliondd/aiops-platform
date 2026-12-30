@@ -13,7 +13,7 @@ from .access_log import install as install_access_log_redaction
 install_access_log_redaction()
 from .auth import _local_auth
 from .config import settings
-from .deps import get_status_store
+from .deps import get_audit_service, get_documents, get_status_store
 from .routes_approvals import router as approvals_router
 from .routes_audit import router as audit_router
 from .routes_llm import router as llm_router
@@ -74,6 +74,10 @@ async def lifespan(_: FastAPI):
         from .executor import start
         from .routes_execution import get_execution_service
         start(get_execution_service, get_status_store(), stop)
+    if settings.self_watch_enabled:
+        from . import selfwatch
+        from .notifications import get_notifier
+        selfwatch.start(lambda: (get_status_store(), get_documents(), get_notifier(), get_audit_service()), stop)
     yield
     stop.set()
 

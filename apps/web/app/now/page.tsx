@@ -15,7 +15,7 @@ type Overview = {
   clusters: Cluster[]; incidents: { active: number; critical: number; unacknowledged: number; problems: number; stages: { analyze: number; resolve: number; validate: number; done: number }; items: Row[] };
   approvals_pending: number | null; error_logs: { patterns_24h: number; items: Pattern[] };
   services: Record<string, number>; oncall: string[]; slos_at_risk: { id: string; name: string; state: string; budget_used: number | null }[]; warnings: { high: number; medium: number };
-  workers: Record<string, "up" | "down" | "unknown">; llm_configured: boolean; llm_available: boolean; llm_refusal?: string | null;
+  workers: Record<string, "up" | "down" | "unknown" | "off">; llm_configured: boolean; llm_available: boolean; llm_refusal?: string | null;
 };
 
 const STATES = ["degraded", "critical", "warning", "unknown", "normal"];
@@ -26,6 +26,7 @@ function Setup({ data, me }: { data: Overview; me: Me }) {
   data.clusters.filter(c => c.reachable === false).forEach(c => notes.push({ key: c.id, text: t("Cluster {name} is not answering. The data below may be old.", { name: c.display_name }) }));
   if (data.workers.collector !== "up") notes.push({ key: "collector", text: t("The collector is not reporting. New incidents are not being detected.") });
   if (data.workers["log-scanner"] === "down") notes.push({ key: "scanner", text: t("Log scanning has stopped. New error logs are not being stored.") });
+  if (data.workers.backup === "down") notes.push({ key: "backup", text: t("There is no new backup. Run ./install.sh backup on the server to see the error.") });
   if (!data.llm_configured) notes.push({ key: "llm", text: t("No AI provider yet. Incidents are diagnosed with built-in rules only."), href: atLeast(me.role, "admin") ? "/llm" : undefined, link: t("Set up AI") });
   else if (data.llm_refusal) notes.push({ key: "llm", text: t(`error:${data.llm_refusal}`), href: "/llm", link: t("AI provider") });
   else if (!data.llm_available) notes.push({ key: "llm", text: t("Automatic AI analysis is paused until the budget resets."), href: "/llm", link: t("View usage") });
