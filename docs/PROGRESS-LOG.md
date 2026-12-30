@@ -253,4 +253,13 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Thêm mục Hiện trạng và các bước kế tiếp vào đầu [HANDOVER-AI.md](HANDOVER-AI.md).
 - Đã mở [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5). Kết quả kiểm tra nằm ở trang đó.
 - **Sửa lỗi có từ trước:** kiểm tra `package` trên GitHub hỏng từ các bản 0.7.0 và 0.8.0. Gói Community thiếu bảy trang tài liệu và thiếu `apps/web/panel.cjs` nên không dựng được image web. Trang tài liệu nay lấy theo mục lục `mkdocs.yml`, có test cho cả hai. Đã dựng và chạy trọn gói tại máy.
+- **Giảm báo nhầm khi so sánh bản mới với bản cũ:** so thêm với cùng giờ tuần trước, và một đợt lỗi 5 phút không còn đủ để kết luận. Đo bằng tải mô phỏng (`scripts/dev/compare_sim.py`), bản phát hành không đổi gì mà vẫn bị báo:
+
+  | | Trước | Sau |
+  |---|---|---|
+  | Tốn CPU hơn, phát hành thứ Hai | 14,7% | 1,3% |
+  | Tốn CPU hơn, thứ Ba tới thứ Sáu | 3,0% | 1,0% |
+  | Nhiều lỗi hơn | khoảng 13% | 1,0% |
+
+  Cái giá: bản thật sự tốn CPU gấp 1,6 được phát hiện 51% thay vì 64%, lỗi gấp 5 được phát hiện 65% thay vì 78%. Bản tốn CPU gấp 2 vẫn được phát hiện 87 tới 89%.
 - **Chưa làm:** chưa gộp, chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.

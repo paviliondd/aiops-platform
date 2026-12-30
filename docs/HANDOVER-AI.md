@@ -68,7 +68,7 @@ Ba phần đầu tự chạy sau khi nâng cấp. AWS và trace tắt cho tới 
 2. **Chỉ ghi khi có gì đổi.** Bộ thu thập từng ghi lại mọi sự cố, kể cả đã đóng, ở mỗi lượt quét. Giờ trạng thái mới được ghi ngay, trạng thái cũ chỉ làm mới mỗi phút. Điều kiện `WATCHED` trong `incidents.py` phải giống từng chữ với index `incidents_watched_idx` trong `db.py`, nếu không Postgres bỏ qua index.
 3. **Sự cố đã có bài học thì không bị xóa.** Sự cố khác bị xóa sau 365 ngày kể từ lúc đóng (`collector.incidentRetentionDays`, 0 là giữ mãi). Nhật ký kiểm toán không bao giờ bị xóa.
 4. **Người dùng thấy chữ, không thấy điểm số.** `suspects.py` chấm điểm chỉ để sắp xếp. Hai thay đổi ngang điểm thì không thay đổi nào được gọi là "nhiều khả năng là nguyên nhân".
-5. **So sánh bằng thống kê đơn giản, không huấn luyện.** Mỗi cảnh báo kèm hai con số tạo ra nó. StatefulSet và DaemonSet không bị so từng pod vì các pod của chúng làm việc khác nhau.
+5. **So sánh bằng thống kê đơn giản, không huấn luyện.** Mỗi cảnh báo kèm hai con số tạo ra nó. StatefulSet và DaemonSet không bị so từng pod vì các pod của chúng làm việc khác nhau. Bản mới phải hơn cả lúc trước đó, hôm qua và tuần trước: so thứ Hai với riêng Chủ nhật thì lúc nào cũng thấy nặng hơn. Đổi ngưỡng thì chạy `scripts/dev/compare_sim.py` trước và sau.
 6. **AWS bị khóa ba lớp:** danh sách lệnh `ACTIONS` trong mã, chính sách gắn vào từng phiên, và quyền của role. Không bao giờ dùng role của node. Không lưu nội dung lệnh gọi CloudTrail vì có thể chứa mật khẩu.
 7. **Mỗi phần AWS hỏng riêng.** Kết quả cũ của phần đó được giữ tối đa một ngày với `stale_since`, để sự cố không tự đóng chỉ vì AWS không trả lời.
 8. **Người chỉ xem được một phần cụm không thấy AWS, trace nguồn, log ngoài** trong trang độ phủ. Quyền này đi qua `EXTERNAL` trong `visible_scopes`.
@@ -94,7 +94,7 @@ Mã không có chữ dịch sẽ hiện thô trên giao diện. Test chỉ bắt
 - Tài khoản AWS thật, cả ba cách đăng nhập. Test dùng AWS giả lập.
 - Tempo và Jaeger thật. Test dùng máy chủ giả lập.
 - Chất lượng phân tích của AI trên sự cố thật: khóa API hiện có báo hết số dư.
-- Tỷ lệ báo nhầm của phần so sánh pod và so sánh bản phát hành. Ngưỡng hiện tại do suy luận, chưa đo.
+- Tỷ lệ báo nhầm của phần so sánh trên cụm thật. Mới đo bằng tải mô phỏng: bản không đổi gì bị báo ở khoảng 1% số lần; bản tốn CPU gấp 1,6 chỉ được phát hiện khoảng một nửa số lần, gấp 2 thì gần 90%.
 - Độ đúng của xếp hạng thay đổi trên cụm thật.
 
 ## Nên làm tiếp

@@ -61,6 +61,14 @@ def test_the_same_load_as_yesterday_is_not_blamed_on_the_version(telemetry):
     assert found(telemetry) == []
 
 
+def test_a_monday_is_compared_with_the_monday_before(telemetry):
+    at = released(telemetry)
+    use(telemetry, "old", at - timedelta(hours=3), 35, 0.1, 300); use(telemetry, "new", at + timedelta(minutes=5), 34, 0.4, 300)
+    assert found(telemetry) == [("release_heavier", "Deployment/web", "cpu")]
+    use(telemetry, "older", at - timedelta(days=7), 36, 0.4, 300)
+    assert found(telemetry) == []
+
+
 @pytest.mark.parametrize("hours,what", [(0.5, "image"), (30, "image"), (3, "scaled")])
 def test_a_version_is_judged_only_after_a_while_and_only_if_something_was_released(telemetry, hours, what):
     at = released(telemetry, hours, what)
@@ -68,12 +76,18 @@ def test_a_version_is_judged_only_after_a_while_and_only_if_something_was_releas
     assert found(telemetry) == []
 
 
-@pytest.mark.parametrize("before,after,expected", [(0, 60, 1), (60, 60, 0), (0, 5, 0)])
-def test_more_errors_after_a_release(telemetry, backend, before, after, expected):
+# (days before the release, lines) and the lines of each step after it
+@pytest.mark.parametrize("ago,before,after,expected", [
+    (0, 0, [30, 30], 1), (0, 60, [30, 30], 0), (0, 0, [5], 0),
+    (7, 60, [30, 30], 0),                       # as many a week ago
+    (0, 0, [200], 0), (0, 0, [200, 10], 0),     # one burst
+])
+def test_more_errors_after_a_release(telemetry, backend, ago, before, after, expected):
     from app.logscan import add_line
     logs = MemoryLogStore() if backend == "memory" else PostgresLogStore(TEST_DB_URL)
     at = released(telemetry)
-    for moment, count in ((at - timedelta(hours=1), before), (at + timedelta(hours=1), after)):
+    earlier = at - timedelta(days=ago) + timedelta(hours=1 if ago else -1)
+    for moment, count in ((earlier, before), *((at + timedelta(hours=1) + i * STEP, n) for i, n in enumerate(after))):
         groups = {}
         for _ in range(count): add_line(groups, "local", "shop", "Deployment/web", "web-1", "web", moment, "error", "payment failed", "payment failed")
         logs.save("k", moment, list(groups.values()))
