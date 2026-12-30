@@ -9,9 +9,9 @@ Cập nhật: 30/12/2026.
 | | Trạng thái ngày 30/12/2026 |
 |---|---|
 | Bản phát hành mới nhất | 0.8.0. `main` đúng bằng bản này |
-| Đang chờ gộp | Nhánh `feat/cover-the-gaps`: toàn bộ phần "Đợt vừa làm" bên dưới. Gộp xong, release-please sẽ đề xuất bản 0.9.0 |
+| Đang chờ gộp | [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5), nhánh `feat/cover-the-gaps`: toàn bộ phần "Đợt vừa làm" bên dưới. Gộp xong, release-please sẽ đề xuất bản 0.9.0 |
 | Kiểm tra tại máy | `api pg web build docs chart` đều đạt trên nhánh này |
-| Kiểm tra trên GitHub | Mới có phần tài liệu chạy và đạt. CI và cài thử trên máy trống chỉ chạy khi có pull request, chưa chạy |
+| Kiểm tra trên GitHub | Chạy trên pull request số 5, gồm cả cài thử trên máy trống. Xem kết quả ở cuối trang pull request |
 | Cụm kubeadm ba node của chủ dự án | Chạy 0.8.0, chưa có gì của nhánh này |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
@@ -25,7 +25,7 @@ Lệnh không in gì nghĩa là nhánh đã được gộp nguyên commit. Nếu
 
 **Các bước kế tiếp, theo thứ tự.** Bước 3 và 4 chỉ làm khi chủ dự án đồng ý.
 
-1. Mở pull request từ `feat/cover-the-gaps` vào `main`, đợi CI và cài thử trên máy trống, sửa nếu lỗi.
+1. Đợi các kiểm tra của pull request số 5, sửa nếu lỗi. Nếu một việc macOS báo "not acquired by Runner" thì đó là GitHub thiếu máy, chỉ cần chạy lại.
 2. Gộp vào `main`. release-please tự mở pull request phát hành.
 3. Gộp pull request phát hành để có 0.9.0: [cách phát hành](RELEASING.md).
 4. Sao lưu rồi nâng cấp cụm ba node. Sau đó làm mục 1 của "Nên làm tiếp" ngay trên cụm đó.
