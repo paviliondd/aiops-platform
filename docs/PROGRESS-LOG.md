@@ -252,4 +252,5 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Đã đẩy nhánh `feat/cover-the-gaps` lên GitHub. Tại máy, `api pg web build docs chart` đều đạt: 1.356 test bộ nhớ, 412 test PostgreSQL, 61 test web.
 - Thêm mục Hiện trạng và các bước kế tiếp vào đầu [HANDOVER-AI.md](HANDOVER-AI.md).
 - Đã mở [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5). Kết quả kiểm tra nằm ở trang đó.
+- **Sửa lỗi có từ trước:** kiểm tra `package` trên GitHub hỏng từ các bản 0.7.0 và 0.8.0. Gói Community thiếu bảy trang tài liệu và thiếu `apps/web/panel.cjs` nên không dựng được image web. Trang tài liệu nay lấy theo mục lục `mkdocs.yml`, có test cho cả hai. Đã dựng và chạy trọn gói tại máy.
 - **Chưa làm:** chưa gộp, chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.

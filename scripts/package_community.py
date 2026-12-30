@@ -14,7 +14,7 @@ SOURCE_PATHS = (
     "mkdocs.yml", "docs-requirements.txt",
     "apps/api/Dockerfile", "apps/api/requirements.txt", "apps/api/app",
     "apps/web/.dockerignore", "apps/web/Dockerfile", "apps/web/app",
-    "apps/web/lib", "apps/web/next-env.d.ts", "apps/web/next.config.mjs",
+    "apps/web/lib", "apps/web/next-env.d.ts", "apps/web/next.config.mjs", "apps/web/panel.cjs",
     "apps/web/tests", "apps/web/package.json", "apps/web/package-lock.json", "apps/web/tsconfig.json",
     "packages/actions-schema/aiops_actions", "packages/actions-schema/actions.schema.json",
     "packages/scrubber/aiops_scrubber", "packages/policies",
@@ -23,14 +23,7 @@ SOURCE_PATHS = (
     "install.sh", "scripts/demo-incident.sh",
     "scripts/community_docs.py", "scripts/render_cluster_onboarding.py",
     "scripts/verify_community_readonly.py", "scripts/run_community_browser_lab.py",
-    "docs/README.md", "docs/INDEX.md", "docs/QUICKSTART.md",
-    "docs/INSTALL.md", "docs/INSTALL-EN.md", "docs/AI-ANALYSIS.md", "docs/IAC-GENERATOR.md", "docs/OPERATIONS-RUNBOOK.md",
-    "docs/SERVICES-AND-LEARNING.md", "docs/RELIABILITY.md", "docs/ON-CALL.md", "docs/ALERT-SOURCES.md", "docs/LOG-SOURCES.md",
-    "docs/RELEASING.md", "docs/VERSUS-COMPARISON.md", "CHANGELOG.md",
-    "docs/COMMUNITY-COMPATIBILITY.md", "docs/COMMUNITY-INVESTIGATION.md",
-    "docs/COMMUNITY-OPERATIONS.md", "docs/COMMUNITY-HELM.md",
-    "docs/CONNECT-NEW-K8S-CLUSTER.md",
-    "docs/CONNECT-AWS-FINOPS.md", "templates",
+    "CHANGELOG.md", "templates",
     "workers/sandbox-runner/Dockerfile", "workers/sandbox-runner/aiops_sandbox",
     "workers/sandbox-runner/egress-proxy",
 )
@@ -40,12 +33,17 @@ def git(*args):
     return subprocess.check_output(["git", "-C", str(ROOT), *args])
 
 
+def nav_pages(mkdocs: str) -> list[str]:
+    """The published pages: mkdocs --strict refuses a package that misses one of its own menu."""
+    return ["docs/" + page for page in re.findall(r"^\s+- .+: (\S+\.md)$", mkdocs, re.M)]
+
+
 def package(ref: str, version: str, output: Path) -> Path:
     if not re.fullmatch(r"v?\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?", version):
         raise ValueError("Use a version such as v0.1.0-rc.1")
     commit = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", commit).decode().split("\0"))
-    paths = list(SOURCE_PATHS)
+    paths = [*SOURCE_PATHS, *nav_pages(git("show", f"{commit}:mkdocs.yml").decode())]
     if "LICENSE" in tracked:
         paths.append("LICENSE")
     selected = {
