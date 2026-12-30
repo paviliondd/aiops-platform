@@ -67,6 +67,17 @@ def service_called(host, namespace, services) -> str | None:
     return f"{parts[1]}/{parts[0]}" if len(parts) >= 3 and parts[2] == "svc" else None
 
 
+def config_names(template) -> list[str]:
+    """ConfigMaps the pods read, so that a change of one can be tied to the workloads it reaches. Names only."""
+    spec = template.get("spec", {})
+    found = {(v.get("configMap") or {}).get("name") for v in spec.get("volumes") or []}
+    found |= {(s.get("configMap") or {}).get("name") for v in spec.get("volumes") or [] for s in (v.get("projected") or {}).get("sources") or []}
+    for c in [*(spec.get("containers") or []), *(spec.get("initContainers") or [])]:
+        found |= {(e.get("configMapRef") or {}).get("name") for e in c.get("envFrom") or []}
+        found |= {((e.get("valueFrom") or {}).get("configMapKeyRef") or {}).get("name") for e in c.get("env") or []}
+    return sorted(found - {None})[:50]
+
+
 def workload_row(kind, obj) -> dict:
     meta, spec, status = obj.get("metadata", {}), obj.get("spec", {}), obj.get("status", {})
     template = spec.get("template", {})
@@ -78,7 +89,7 @@ def workload_row(kind, obj) -> dict:
             "resources": {c["name"]: {k: dict((c.get("resources") or {}).get(k) or {}) for k in ("requests", "limits")} for c in containers},
             "template_hash": content_hash(template), "revision": (meta.get("annotations") or {}).get(REVISION),
             "changed_by": changed_by(meta), "gitops": gitops_owner(obj), "chart": str((meta.get("labels") or {}).get("helm.sh/chart", ""))[:100] or None,
-            "blocked": blocked(status), "labels": template.get("metadata", {}).get("labels") or {}, "hosts": called_hosts(template),
+            "blocked": blocked(status), "labels": template.get("metadata", {}).get("labels") or {}, "hosts": called_hosts(template), "configs": config_names(template),
             "api_versions": sorted({e["apiVersion"] for e in meta.get("managedFields") or [] if e.get("apiVersion")})}
 
 
@@ -109,7 +120,7 @@ def snapshot(reader, namespace, now=None, configmaps=False) -> dict:
             coverage[what] = "available"
             return found
         except ClusterError as error:
-            coverage[what] = error.code
+            coverage[what] = "not_installed" if error.missing else error.code
             return []
     workloads = sorted(rows.values(), key=lambda w: (w["kind"], w["name"]))
     services = []
@@ -148,6 +159,8 @@ def differences(old, new, now) -> list[dict]:
     before = {(w["kind"], w["name"]): w for w in old["workloads"]}
     after = {(w["kind"], w["name"]): w for w in new["workloads"]}
     autoscaled = {a["target"] for a in new["autoscalers"]}
+    # Autoscalers that cannot be read may still have done it. None says so; leaving it out would blame a person.
+    readable = new.get("coverage", {}).get("autoscalers", "available") == "available"
     found = []
 
     def add(key, what, **details):
@@ -165,7 +178,7 @@ def differences(old, new, now) -> list[dict]:
         elif o["template_hash"] != w["template_hash"]: add(key, "config", details=[])
         if o["replicas"] != w["replicas"] and w["kind"] != "DaemonSet":
             add(key, "scaled", details=[{"field": "replicas", "container": None, "before": o["replicas"], "after": w["replicas"]}],
-                **({"automatic": True} if "/".join(key) in autoscaled else {}))
+                **({"automatic": True} if "/".join(key) in autoscaled else {} if readable else {"automatic": None}))
     for key, o in before.items():
         if key not in after and o["template_hash"] is not None: add(key, "deleted", details=[])
     if "configmaps" in old and "configmaps" in new:
@@ -188,6 +201,7 @@ def refresh(reader, namespace, documents, telemetry, now=None, configmaps=False)
     for w in new["workloads"]:
         # Unknown on the very first scan: those workloads were there before anyone was looking.
         w["first_seen"] = seen.get((w["kind"], w["name"]), None if old is None else now.isoformat())
+    if old and new["coverage"].get("autoscalers") != "available": new["autoscalers"] = old["autoscalers"]  # the last known ones
     changes = differences(old, new, now)
     if changes: telemetry.add_changes(changes)
     documents.put(KIND, key, new)

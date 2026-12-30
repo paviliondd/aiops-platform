@@ -4,7 +4,7 @@ import pytest
 
 from app import inventory, watcher
 from app.inventory import quantity, refresh, snapshot
-from app.services import heatmap, suspects, topology
+from app.services import heatmap, topology
 
 from .fakes import NOW, api, auth, cluster, deployment, documents, problem, registry_for, service, telemetry, used
 from .test_clusters import incident_store
@@ -37,7 +37,25 @@ def test_autoscaler_changes_are_marked(cluster, documents, telemetry):
     refresh(cluster, "shop", documents, telemetry, NOW); cluster.deployments = [deployment(replicas=4)]
     refresh(cluster, "shop", documents, telemetry, NOW + timedelta(minutes=1))
     change, = telemetry.changes(SCOPE)
-    assert change["automatic"] and suspects([change], change["at"]) == []
+    assert change["automatic"]
+
+
+def test_an_unreadable_autoscaler_does_not_blame_a_person(cluster, documents, telemetry):
+    scaler = [{"metadata": {"name": "web"}, "spec": {"scaleTargetRef": {"kind": "Deployment", "name": "web"}, "minReplicas": 2, "maxReplicas": 9}, "status": {}}]
+    cluster.extra["autoscalers"] = scaler; refresh(cluster, "shop", documents, telemetry, NOW)
+    del cluster.extra["autoscalers"]; cluster.deployments = [deployment(replicas=4)]
+    refresh(cluster, "shop", documents, telemetry, NOW + timedelta(minutes=1))
+    assert telemetry.changes(SCOPE)[0]["automatic"] is True  # it was read a minute earlier
+    documents.delete("inventory", "local/shop"); refresh(cluster, "shop", documents, telemetry, NOW + timedelta(minutes=2))
+    cluster.deployments = [deployment(replicas=6)]; refresh(cluster, "shop", documents, telemetry, NOW + timedelta(minutes=3))
+    assert telemetry.changes(SCOPE)[0]["automatic"] is None  # never read: said, not guessed
+
+
+def test_only_names_of_configmaps_are_kept(cluster, documents):
+    pod_spec = cluster.deployments[0]["spec"]["template"]["spec"]
+    pod_spec["volumes"] = [{"name": "a", "configMap": {"name": "files"}}, {"name": "b", "projected": {"sources": [{"configMap": {"name": "mixed"}}, {"secret": {"name": "s"}}]}}]
+    pod_spec["containers"][0].update(envFrom=[{"configMapRef": {"name": "all"}}, {"secretRef": {"name": "s"}}], env=[{"name": "A", "valueFrom": {"configMapKeyRef": {"name": "one", "key": "k"}}}])
+    assert snapshot(cluster, "shop", NOW)["workloads"][0]["configs"] == ["all", "files", "mixed", "one"]
 
 
 def test_configmaps_only_when_asked_and_never_their_contents(cluster, documents, telemetry):
@@ -80,11 +98,6 @@ def test_old_data_is_unknown_never_normal(cluster, documents, log_store):
     assert states(cluster, documents, log_store, taken=NOW - timedelta(hours=1))["web"]["state"] == "unknown"
 
 
-def test_suspects_are_close_in_time_and_before_the_problem():
-    rows = [{"id": str(m), "at": NOW - timedelta(minutes=m), "change": "image"} for m in (-30, 3, 50, 300)]
-    assert [(s["id"], s["minutes_before"]) for s in suspects(rows, NOW)] == [("3", 3), ("50", 50)]
-
-
 def test_usage_follows_the_busiest_pod(cluster, documents, telemetry):
     cluster.podlist = [pod("web-1", "u1", healthy=True), pod("web-2", "u2", healthy=True)]
     cluster.extra["usage"] = [{"metadata": {"name": n}, "containers": [{"name": "web", "usage": {"cpu": c, "memory": m}}]} for n, c, m in (("web-1", "100m", "64Mi"), ("web-2", "300m", "32Mi"), ("gone", "9", "9Gi"))]
@@ -118,6 +131,6 @@ def test_api(cluster, incident_store):
     feed = client.get("/api/changes", headers=auth()).json()
     assert len(feed["items"]) == 1 and [i["id"] for i in feed["incidents"]] == [row["id"]]
     found = client.get(f"/api/incidents/{row['id']}/suspects", headers=auth()).json()["items"]
-    assert found[0]["change"] == "image" and found[0]["minutes_before"] == 2
+    assert found[0]["change"] == "image" and found[0]["minutes_before"] == 2 and (found[0]["relation"], found[0]["confidence"]) == ("same", "likely")
     assert client.get(f"/api/incidents/{row['id']}/suspects", headers=auth(name="outsider")).status_code in (403, 404)
     assert client.get("/api/version", headers=auth()).json()["version"] and client.get("/api/version").status_code == 401

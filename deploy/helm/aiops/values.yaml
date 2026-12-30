@@ -53,6 +53,8 @@ collector:
   inventorySeconds: 60
   warningScanSeconds: 600
   telemetryRetentionDays: 35
+  # Resolved incidents older than this are deleted, except those a lesson was learned from. 0 keeps everything.
+  incidentRetentionDays: 365
   # Read nodes: CPU, memory, disk, network, volumes and pods of every node. Needs two small ClusterRoles, also with a fixed namespace list.
   readNodes: true
   # Pods, nodes and volumes in five-minute steps, for the charts
@@ -63,6 +65,22 @@ collector:
 # Log systems outside the cluster. See docs/LOG-SOURCES.md.
 # [{"id":"loki","type":"loki","url":"http://loki.monitoring.svc:3100"}]
 logSources: []
+
+# Tempo or Jaeger, to show in which service a request broke. See docs/TRACES.md.
+# [{"id":"tempo","type":"tempo","url":"http://tempo.monitoring.svc:3200"}]
+traceSources: []
+
+# AWS accounts to watch, read only. See docs/AWS.md.
+aws:
+  # [{"id":"production","account_id":"111122223333","regions":["ap-southeast-1"],"role_arn":"arn:aws:iam::111122223333:role/aiops-reader"}]
+  accounts: []
+  # Sign in with a short-lived token of the service account instead of an access key. AWS must know this cluster's OIDC issuer.
+  webIdentity: false
+  scanSeconds: 600
+  openIncidents: true
+
+# For example {"eks.amazonaws.com/role-arn": "arn:aws:iam::111122223333:role/aiops-base"}
+readerServiceAccountAnnotations: {}
 
 prometheus:
   url: ""

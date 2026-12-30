@@ -18,7 +18,7 @@ NS="aiops"
 CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0 ; ADD_STORAGE=0 ; ADD_CLUSTER=0
 REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; LOAD_BALANCER=0 ; LOCAL_ONLY=0 ; PANEL_ADDRESS="" ; PULL_SECRET="" ; PROM_URL=""
 YES=0 ; DRY=0 ; DELETE_DATA=0 ; RESET=0 ; NEW_ENTRY=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES=""
-AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; WATCH_CONFIGMAPS=0
+AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; TRACE_SOURCES="" ; AWS_ACCOUNTS="" ; AWS_WEB=0 ; WATCH_CONFIGMAPS=0
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/aiops"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -104,6 +104,9 @@ Tùy chọn
   --provider, --model, --key-env, --url, --price-in, --price-out   cho lệnh ai
   --channel TÊN          cho lệnh notify: telegram, email, slack, teams, lark, discord, viber, webhook, pagerduty, incidentio, servicenow, twilio
   --log-sources TỆP      JSON khai báo Loki, Elasticsearch, Graylog, Splunk, CloudWatch (xem docs/LOG-SOURCES.md)
+  --trace-sources TỆP    JSON khai báo Tempo hoặc Jaeger (xem docs/TRACES.md)
+  --aws TỆP              JSON khai báo tài khoản AWS cần theo dõi, chỉ đọc (xem docs/AWS.md)
+  --aws-web-identity     Vào AWS bằng danh tính của cụm thay cho access key
   --watch-configmaps     ghi cả thay đổi ConfigMap vào dòng thời gian (cấp thêm quyền liệt kê ConfigMap)
   --lang vi|en   --yes   --dry-run
 U
@@ -151,6 +154,9 @@ Options
   --provider, --model, --key-env, --url, --price-in, --price-out   for ai
   --channel NAME         for notify: telegram, email, slack, teams, lark, discord, viber, webhook, pagerduty, incidentio, servicenow, twilio
   --log-sources FILE     JSON list of Loki, Elasticsearch, Graylog, Splunk or CloudWatch sources (see docs/LOG-SOURCES.md)
+  --trace-sources FILE   JSON list of Tempo or Jaeger sources (see docs/TRACES.md)
+  --aws FILE             JSON list of AWS accounts to watch, read only (see docs/AWS.md)
+  --aws-web-identity     Sign in to AWS with the cluster's identity instead of an access key
   --watch-configmaps     also record ConfigMap changes in the timeline (grants permission to list ConfigMaps)
   --lang vi|en   --yes   --dry-run
 U
@@ -730,7 +736,7 @@ cmd_install() {
     esac
   fi
   [ "$DRY" = 1 ] || confirm "Tiếp tục?" "Continue?" || exit 0
-  [ -z "$LOG_SOURCES" ] || [ -r "$LOG_SOURCES" ] || die "Không đọc được tệp $LOG_SOURCES." "Cannot read the file $LOG_SOURCES."
+  local given; for given in "$LOG_SOURCES" "$TRACE_SOURCES" "$AWS_ACCOUNTS"; do [ -z "$given" ] || [ -r "$given" ] || die "Không đọc được tệp $given." "Cannot read the file $given."; done
   find_source
   if [ "$DRY" = 1 ]; then IMG_API=aiops-api:dry; IMG_WEB=aiops-web:dry; k get namespace "$NS" >/dev/null 2>&1 || { ok "Đủ điều kiện để cài. Chưa thay đổi gì." "Ready to install. Nothing was changed."; return; }
   else prepare_images; [ "$ADD_STORAGE" = 0 ] || add_storage; ensure_secret; if [ "$fresh" = 1 ] || [ "$PANEL" = NodePort ] || [ "$PANEL" = LoadBalancer ]; then ensure_entry; fi; fi
@@ -751,6 +757,9 @@ cmd_install() {
     panel_values
     if [ -n "$HOST" ]; then ingress_values; else guess_url; fi
     [ -n "$LOG_SOURCES" ] && { printf ',"logSources":'; cat "$LOG_SOURCES"; }
+    [ -n "$TRACE_SOURCES" ] && { printf ',"traceSources":'; cat "$TRACE_SOURCES"; }
+    if [ -n "$AWS_ACCOUNTS" ]; then printf ',"aws":{"accounts":'; cat "$AWS_ACCOUNTS"; [ "$AWS_WEB" = 0 ] || printf ',"webIdentity":true'; printf '}'
+    elif [ "$AWS_WEB" = 1 ]; then printf ',"aws":{"webIdentity":true}'; fi
     collector=""; [ "$WATCH_CONFIGMAPS" = 1 ] && collector=',"watchConfigMaps":true'
     # Someone who administers only a few namespaces cannot grant access to nodes; everything else still works.
     if ! k auth can-i create clusterroles.rbac.authorization.k8s.io >/dev/null 2>&1; then collector="$collector,\"readNodes\":false"; fi
@@ -978,7 +987,7 @@ COMMAND=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 cần một giá trị." "$1 needs a value."; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--panel-address|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--log-sources|--lang) need "$@" ;;
+    --context|--namespace|--watch|--env|--name|--id|--storage-class|--host|--tls-secret|--ingress-class|--node-port|--panel-address|--prometheus|--registry|--tag|--pull-secret|--port|--address|--provider|--model|--key-env|--url|--price-in|--price-out|--channel|--log-sources|--trace-sources|--aws|--lang) need "$@" ;;
   esac
   case "$1" in
     --context) CONTEXT=$2; shift ;; -n|--namespace) NS=$2; shift ;; --watch) NAMESPACES=$2; shift ;; --env) ENVIRONMENT=$2; shift ;; --name) CLUSTER_NAME=$2; shift ;; --id) CLUSTER_ID=$2; shift ;;
@@ -986,7 +995,7 @@ while [ $# -gt 0 ]; do
     --panel-address) PANEL_ADDRESS=$2; shift ;; --load-balancer) LOAD_BALANCER=1 ;; --local-only) LOCAL_ONLY=1 ;; --new-entry) NEW_ENTRY=1 ;; --reset) RESET=1 ;;
     --prometheus) PROM_URL=$2; shift ;; --registry) REGISTRY=${2%/}; shift ;; --push) PUSH=1 ;; --tag) TAG=$2; shift ;; --pull-secret) PULL_SECRET=$2; shift ;; --build) BUILD=yes ;; --no-build) BUILD=no ;;
     --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
-    --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;;
+    --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --trace-sources) TRACE_SOURCES=$2; shift ;; --aws) AWS_ACCOUNTS=$2; shift ;; --aws-web-identity) AWS_WEB=1 ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;;
     -y|--yes) YES=1 ;; --dry-run) DRY=1 ;; --delete-data) DELETE_DATA=1 ;; -h|--help|help) COMMAND=help ;; --version) echo "$VERSION"; exit 0 ;;
     on|off) FIXES=$1 ;;
     -*) die "Không có tùy chọn $1. Xem: ./install.sh help" "Unknown option $1. See: ./install.sh help" ;;

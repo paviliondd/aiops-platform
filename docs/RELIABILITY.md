@@ -45,6 +45,15 @@ Chạy mỗi 10 phút.
 | API cũ | Vẫn có nơi gọi API sẽ bị gỡ | Prometheus thu số liệu API server |
 | Giới hạn bộ nhớ | Container đã dùng trên 90% giới hạn | metrics-server |
 | Autoscaler | Đã chạm số pod tối đa | Không |
+| Pod khác pod cùng loại | Một pod của Deployment dùng CPU gấp 3 hoặc bộ nhớ gấp 2 các pod còn lại, suốt 45 phút. Cần từ 3 pod | metrics-server |
+| Bản mới tốn hơn | Mỗi pod dùng CPU gấp 1,5 hoặc bộ nhớ gấp 1,3 bản trước, và cũng hơn cùng giờ hôm qua lẫn cùng giờ tuần trước | metrics-server |
+| Bản mới nhiều lỗi hơn | Số dòng lỗi mỗi giờ gấp 3 trở lên so với trước khi phát hành, hôm qua và tuần trước. Một đợt lỗi gọn trong 5 phút không tính | Không |
+
+Ba dòng cuối so sánh số đo AIOps đã lưu, không huấn luyện gì. Chênh lệch nhỏ bị bỏ qua dù tỷ lệ lớn (dưới 0,1 nhân CPU, 100 MiB, 20 dòng lỗi). Bản mới được xét từ 45 phút tới 24 giờ sau khi phát hành. Trong tuần đầu sau khi cài, chưa có số liệu tuần trước nên bản phát hành ngày thứ Hai dễ bị báo nhầm hơn.
+
+### Độ phủ dữ liệu
+
+Trang **Độ phủ dữ liệu** liệt kê từng nguồn AIOps cần đọc: đã đọc, đọc được một phần, chưa đọc được, hay chưa bật. Mỗi dòng nói rõ thiếu nguồn đó thì mất gì. Khi Kubernetes từ chối, trang đưa đúng quyền nhỏ nhất cần thêm. Hãy xem trang này trước khi tin rằng cụm không có lỗi.
 
 Các mục về node và ổ đĩa đo mỗi phút, xem [trang Tài nguyên](#trang-tai-nguyen).
 

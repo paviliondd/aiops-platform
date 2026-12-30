@@ -23,6 +23,13 @@ LIMIT = 1000
 ENV = r"^[A-Z][A-Z0-9_]{1,63}$"
 
 
+def check_url(url) -> None:
+    u = urlsplit(url)
+    internal = (u.hostname or "").endswith((".svc", ".svc.cluster.local"))
+    if u.scheme not in (("https", "http") if internal else ("https",)) or not u.hostname or u.username or u.password or u.query or u.fragment:
+        raise ValueError("url must be HTTPS, or HTTP inside the cluster")
+
+
 class LogSource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str = Field(pattern=LABEL)
@@ -45,10 +52,7 @@ class LogSource(BaseModel):
         if self.type == "cloudwatch":
             if not self.log_group or not self.region: raise ValueError("cloudwatch needs log_group and region")
             return self
-        u = urlsplit(self.url)
-        internal = (u.hostname or "").endswith((".svc", ".svc.cluster.local"))
-        if u.scheme not in (("https", "http") if internal else ("https",)) or not u.hostname or u.username or u.password or u.query or u.fragment:
-            raise ValueError("url must be HTTPS, or HTTP inside the cluster")
+        check_url(self.url)
         return self
 
 

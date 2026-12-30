@@ -35,7 +35,7 @@ def due(row, now, max_attempts) -> bool:
     return last is None or now - last >= timedelta(minutes=2 ** max(1, row["analysis_attempts"]))
 
 
-def analyze_incidents(store, audit, gateway, *, language="vi", max_attempts=3, limit=2, now=None, documents=None) -> list[str]:
+def analyze_incidents(store, audit, gateway, *, language="vi", max_attempts=3, limit=2, now=None, documents=None, telemetry=None, trace_sources=()) -> list[str]:
     now = now or datetime.now(timezone.utc)
     if not gateway.available():
         return []
@@ -50,7 +50,7 @@ def analyze_incidents(store, audit, gateway, *, language="vi", max_attempts=3, l
             continue
         asked += 1
         try:
-            IncidentService(store, audit).analyze(row["id"], gateway, ACTOR, language=language, documents=documents)
+            IncidentService(store, audit).analyze(row["id"], gateway, ACTOR, language=language, documents=documents, telemetry=telemetry, trace_sources=trace_sources)
             done.append(row["id"])
         except ClusterError as error:
             if error.code in ("llm_budget_exceeded", "llm_not_configured", *(f"llm_{r}" for r in REFUSALS)):

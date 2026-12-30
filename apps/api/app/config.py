@@ -60,12 +60,18 @@ class Settings(BaseSettings):
 
     # Learned detection, inventory and measurements.
     log_sources: str = "[]"          # Loki, Elasticsearch, Graylog, Splunk or CloudWatch; see logsources.py
+    trace_sources: str = "[]"        # Tempo or Jaeger; see traces.py
+    aws_accounts: str = "[]"         # accounts to watch, read only; see aws_watch.py
+    aws_token_file: str = ""         # the pod's identity token for AWS; empty: an access key that may only assume the role
+    aws_scan_seconds: int = Field(default=600, ge=120, le=86400)
+    aws_open_incidents: bool = True
     inventory_seconds: int = Field(default=60, ge=15, le=3600)
     warning_scan_seconds: int = Field(default=600, ge=60, le=86400)
     watch_configmaps: bool = False   # needs permission to list ConfigMaps
     # CPU and memory of every pod in five-minute steps, for the charts. Older usage stays as hourly values per workload.
     pod_usage_hours: int = Field(default=48, ge=1, le=336)
     telemetry_retention_days: int = Field(default=35, ge=2, le=400)
+    incident_retention_days: int = Field(default=365, ge=0, le=3650)  # counted from the day it was resolved; 0 keeps everything
     notify_resolved: bool = True
 
     # temporal: durable workflow. inline: the API executes, the collector verifies after 180 seconds.

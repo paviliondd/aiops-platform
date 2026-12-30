@@ -90,7 +90,7 @@ def test_collect_dedup_and_scrub(incident_store,tmp_path):
     svc=IncidentService(incident_store,AuditService(InMemoryAuditStore()))
     a=svc.collect(reader(config(tmp_path)),'shop','op')[0]
     b=svc.collect(reader(config(tmp_path)),'shop','op')[0]
-    assert a['id']==b['id'] and b['occurrences']==2
+    assert a['id']==b['id'] and b['occurrences']==1  # seen again within the same minute
     assert 'top-secret-value' not in json.dumps(b) and 'dont-store-me' not in json.dumps(b)
     assert b['evidence']['metrics']['status']=='unavailable'
 

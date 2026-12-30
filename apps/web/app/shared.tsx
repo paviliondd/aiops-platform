@@ -67,7 +67,7 @@ export function State({ value }: { value: string }) {
   return <span className={`ui-state ui-state-${value}`}><span aria-hidden="true">{STATE_ICON[value] ?? "●"}</span> {t(`state:${value}`)}</span>;
 }
 
-export type Change = { id: string; at: string; cluster_id: string; namespace: string; workload: string; change: string; by: string | null; automatic?: boolean; minutes_before?: number;
+export type Change = { id: string; at: string; cluster_id: string; namespace: string; workload: string; change: string; by: string | null; automatic?: boolean | null; minutes_before?: number;
   details: { field: string; container: string | null; before: unknown; after: unknown }[] };
 
 function short(value: unknown): string {
@@ -79,12 +79,13 @@ function short(value: unknown): string {
 export function changeText(c: Change): string {
   const d = c.details[0];
   if (!d) return t(`change:${c.change}`);
+  if (c.change === "aws") return short(d.after);
   const [before, after] = [short(d.before), short(d.after)], cut = d.field === "image" && before.split(":")[0] === after.split(":")[0] ? before.lastIndexOf(":") : -1;
   return `${t(`change:${c.change}`)}: ${before} → ${cut > 0 ? after.slice(after.lastIndexOf(":")) : after}`;
 }
-export function ChangeRow({ change: c, lead }: { change: Change; lead?: string }) {
+export function ChangeRow({ change: c, lead, children }: { change: Change; lead?: string; children?: React.ReactNode }) {
   return <li className="ui-change"><small>{lead ?? <Ago at={c.at} />}</small><div><b>{c.workload.split("/")[1]}</b> <small>{c.workload.split("/")[0]}, {c.namespace}</small>
-    <p>{changeText(c)}{c.by && <small>, {c.by}</small>}{c.automatic && <small>, {t("by the autoscaler")}</small>}</p></div></li>;
+    <p>{changeText(c)}{c.by && <small>, {c.by}</small>}{c.automatic && <small>, {t("by the autoscaler")}</small>}{c.automatic === null && <small>, {t("perhaps by the autoscaler, which could not be read")}</small>}</p>{children}</div></li>;
 }
 
 /** Problems of nodes belong to no namespace. */

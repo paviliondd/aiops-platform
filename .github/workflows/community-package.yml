@@ -30,7 +30,8 @@ jobs:
           docker compose --env-file deploy/community-demo.env -f docker-compose.yml -f deploy/compose.community-demo.yml config -q
           make community-demo-up
           curl --fail --silent --retry 12 --retry-delay 2 --retry-all-errors http://localhost:8000/ready
-          curl --fail --silent --retry 12 --retry-delay 2 --retry-all-errors http://localhost:8080/realms/aiops/.well-known/openid-configuration --output /dev/null
+          # Keycloak imports its realm on the first start; that took 53 s on a 12-core server.
+          curl --fail --silent --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8080/realms/aiops/.well-known/openid-configuration --output /dev/null
           curl --fail --silent http://localhost:3000/now --output /dev/null
           curl --fail --silent http://localhost:3000/demo --output /dev/null
       - name: Stop the isolated demo

@@ -23,7 +23,7 @@ Tắt việc gom tin nhắn ở **Cài đặt → Nhiễu cảnh báo**.
 
 ## 2. Phân tích: năm hướng kiểm tra, rồi mới tới AI
 
-Mỗi sự cố được soi từ năm hướng: số đo, log, trạng thái pod, thay đổi gần đây và service phụ thuộc. Mỗi hướng trả lời một trong ba: *chỉ ra nguyên nhân*, *bình thường*, *không có dữ liệu*. Phần này đọc dữ liệu đã lưu, không cần AI và không tốn phí.
+Mỗi sự cố được soi từ năm hướng: số đo, log, trạng thái pod, thay đổi gần đây và service phụ thuộc. Mỗi hướng trả lời một trong ba: *chỉ ra nguyên nhân*, *bình thường*, *không có dữ liệu*. Phần này đọc dữ liệu đã lưu, không cần AI và không tốn phí. Thay đổi ngay trước sự cố được [xếp theo mức liên quan](SERVICES-AND-LEARNING.md#dong-thoi-gian-thay-oi), và nếu có Tempo hoặc Jaeger thì trang sự cố chỉ ra [request hỏng ở service nào](TRACES.md).
 
 AI nhận cùng dữ liệu đó và phải trích nguyên văn bằng chứng. **Nếu không câu trích nào có thật trong dữ liệu, kết luận bị loại**: trang sự cố ghi rõ là đã loại, chẩn đoán theo luật được dùng thay, và không thể tạo thay đổi từ kết luận đó.
 
@@ -59,4 +59,4 @@ Khi thay đổi giữ được, AIOps soạn sẵn bài học (nguyên nhân và
 ## Điều chưa làm
 
 - Duyệt ngay trong ứng dụng chat. Tin nhắn hiện dẫn tới trang duyệt.
-- Thu thập trace. Quan hệ giữa các service lấy từ dòng lỗi và cấu hình.
+- Tự thu thập trace. AIOps đọc trace từ [Tempo hoặc Jaeger](TRACES.md) bạn đã có; quan hệ giữa các service vẫn lấy từ dòng lỗi và cấu hình.

@@ -54,12 +54,13 @@ def test_different_workloads_are_separate_incidents(incident_store, tmp_path):
     assert {r["workload"]["name"] for r in rows} == {"web", "api"}
 
 
-def test_polling_does_not_grow_the_audit_log(incident_store, tmp_path):
-    svc = service(incident_store)
-    for _ in range(12):
+def test_polling_does_not_grow_the_audit_log(incident_store, tmp_path, monkeypatch):
+    svc, start = service(incident_store), datetime.now(timezone.utc)
+    for i in range(12):
+        monkeypatch.setattr("app.incidents.utcnow", lambda i=i: start + timedelta(seconds=30 * i))
         svc.collect(reader_with(tmp_path, pod("web-1", "u1")), "shop", "op")
     assert [e.action for e in svc.audit.list()] == ["incident.created"]
-    assert incident_store.list()[0]["occurrences"] == 12
+    assert incident_store.list()[0]["occurrences"] == 6  # one per minute, however often the cluster is read
 
 
 def test_repeat_sightings_do_not_reread_logs(incident_store, tmp_path):

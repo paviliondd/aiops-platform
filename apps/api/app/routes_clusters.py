@@ -8,9 +8,10 @@ from typing import Literal
 from . import lifecycle
 from .clusters import EXTERNAL, ClusterError, KubeReader, Registry, safe_manifest, visible_scopes
 from .config import settings
-from .deps import get_audit_service, get_documents, get_llm_gateway
+from .deps import get_audit_service, get_documents, get_llm_gateway, get_telemetry
 from .incidents import IncidentService, PostgresIncidentStore
 from .notifications import get_notifier
+from .traces import load_sources
 from .incident_history import IncidentQuery,history_view
 
 router = APIRouter(prefix="/api")
@@ -151,9 +152,9 @@ class AnalyzeRequest(BaseModel):
 
 
 @router.post("/incidents/{incident_id}/analyze")
-def analyze(incident_id: str, body: AnalyzeRequest | None = None, user: User = Depends(require_role("operator")), registry=Depends(get_registry), store=Depends(get_incident_store), audit=Depends(get_audit_service), gateway=Depends(get_llm_gateway), documents=Depends(get_documents)):
+def analyze(incident_id: str, body: AnalyzeRequest | None = None, user: User = Depends(require_role("operator")), registry=Depends(get_registry), store=Depends(get_incident_store), audit=Depends(get_audit_service), gateway=Depends(get_llm_gateway), documents=Depends(get_documents), telemetry=Depends(get_telemetry)):
     row = incident(incident_id,user,registry,store)
-    return checked(lambda: IncidentService(store,audit).analyze(row["id"],gateway,user.username,(body or AnalyzeRequest()).force,(body and body.language) or settings.default_language, documents))
+    return checked(lambda: IncidentService(store,audit).analyze(row["id"],gateway,user.username,(body or AnalyzeRequest()).force,(body and body.language) or settings.default_language, documents, telemetry, load_sources(settings.trace_sources)))
 
 
 class IncidentAskRequest(BaseModel):

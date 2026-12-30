@@ -16,7 +16,7 @@ def test_always_loaded_text_stays_small():
 
 def test_instructions_only_name_files_that_exist():
     missing = []
-    for doc in [ROOT / "AGENTS.md", *SKILLS]:
+    for doc in [ROOT / "AGENTS.md", ROOT / "docs/HANDOVER-AI.md", *SKILLS]:
         for path in re.findall(r"`((?:apps|packages|workers|scripts|docs|deploy|\.claude|\.github)/[\w./-]+)`", doc.read_text()):
             if not (ROOT / path).exists(): missing.append(f"{doc.name}: {path}")
     assert not missing

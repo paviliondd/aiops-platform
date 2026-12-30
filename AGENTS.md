@@ -34,6 +34,8 @@ Các phần `api pg web build docs chart` chạy song song trong container và c
 | Gọi AI và ngân sách | `llm.py`, `prompting.py` cùng thư mục |
 | Trang web | `apps/web/app/<trang>/page.tsx`, dùng chung ở `apps/web/app/shared.tsx` |
 | Chữ giao diện | `apps/web/lib/vi.ts` và `apps/web/lib/en.ts`, luôn sửa cả hai |
+| Phần mới nhất, quyết định đã chốt, việc nên làm tiếp | `docs/HANDOVER-AI.md` (đọc trước khi thêm tính năng) |
+| Đọc được gì, chưa đọc được gì | `coverage.py`; AWS ở `aws_watch.py`, trace ở `traces.py` cùng thư mục |
 | Triển khai | `deploy/helm/aiops`, VPS ở `scripts/render_minikube.py` |
 
 ## Tiết kiệm token

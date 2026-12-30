@@ -30,10 +30,16 @@ def name_of(row): return row["workload"]["kind"] + "/" + row["workload"]["name"]
 def _finding(row): return ((row.get("diagnosis") or {}).get("findings") or [{}])[0]
 
 
+def origin_of(links, row) -> dict | None:
+    """The incident this one follows from, as the place where a change may have started it. links: the result of related()."""
+    origin = (links or {}).get("origin")
+    return {"namespace": origin["namespace"], "workload": origin["workload"]} if origin else None
+
+
 class Map:
     """Services and what stands behind them, from the stored inventory."""
     def __init__(self, snapshots):
-        self.targets, self.ips, self.calls, self.nodes = {}, {}, {}, {}
+        self.targets, self.ips, self.calls, self.nodes, self.configs = {}, {}, {}, {}, {}
         for s in snapshots:
             cluster, namespace = s["cluster_id"], s["namespace"]
             for service in s["services"]:
@@ -42,6 +48,7 @@ class Map:
                 if service.get("ip") not in (None, "None", ""): self.ips[cluster, service["ip"]] = key
             for w in s["workloads"]:
                 self.calls[cluster, namespace, w["kind"] + "/" + w["name"]] = w.get("calls") or []
+                self.configs[cluster, namespace, w["kind"] + "/" + w["name"]] = w.get("configs") or []
                 for pod in w.get("pods") or []: self.nodes[cluster, namespace, pod["name"]] = pod.get("node")
 
     def in_errors(self, row) -> list[str]:
@@ -127,7 +134,7 @@ def related(rows, snapshots) -> dict:
     """What the pages show per incident: the origin of the ones that follow, and who is affected for the origins."""
     links, by_id, result = roots(rows, snapshots), {r["id"]: r for r in rows}, {}
 
-    def brief(row): return {"id": row["id"], "name": row["workload"]["name"], "namespace": row["namespace"], "severity": row["severity"]}
+    def brief(row): return {"id": row["id"], "name": row["workload"]["name"], "workload": name_of(row), "namespace": row["namespace"], "severity": row["severity"]}
     for key, link in links.items():
         result[key] = {"origin": {**brief(by_id[link["origin"]]), "how": link["how"], "via": link["via"]}, "affected": []}
         result.setdefault(link["origin"], {"origin": None, "affected": []})["affected"].append({**brief(by_id[key]), "how": link["how"], "via": link["via"]})

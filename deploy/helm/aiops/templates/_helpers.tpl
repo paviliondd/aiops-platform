@@ -61,6 +61,9 @@ imagePullSecrets: [{name: {{ . }}}]
     defaultMode: 0440
     sources:
       - serviceAccountToken: {path: token, expirationSeconds: 3000}
+      {{- if .Values.aws.webIdentity }}
+      - serviceAccountToken: {path: aws-token, audience: sts.amazonaws.com, expirationSeconds: 3600}
+      {{- end }}
       - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
 {{- end }}
 

@@ -237,3 +237,29 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - **Thử thật việc gom sự cố** trên cụm kubeadm 3 node: database hỏng kéo hai dịch vụ hỏng theo hiện thành một vấn đề, đúng thủ phạm; lỗi không liên quan vẫn đứng riêng.
 - **Giao diện:** làm lại quanh đường bốn bước. Mô tả: [FOUR-STAGES.md](FOUR-STAGES.md).
 - **Chưa làm:** duyệt ngay trong tin nhắn chat, thu thập trace.
+
+## 29/12/2026: lấp những chỗ thua Versus Incident
+
+- **Cơ sở dữ liệu:** bộ thu thập không còn ghi lại mọi sự cố ở mỗi lượt quét. Đo trên Postgres tạm, 200 sự cố đã đóng và 20 đang mở, quét mỗi 5 giây: từ khoảng 36 GB xuống 0,28 GB dữ liệu ghi mỗi ngày, mỗi lượt từ 288 ms xuống 15 ms. Sự cố đã đóng quá 365 ngày được xóa, trừ sự cố đã có bài học.
+- **Phân tích:** thay đổi trước sự cố được xếp theo quan hệ với workload hỏng. Trang sự cố có thêm request bị lỗi khi có Tempo hoặc Jaeger.
+- **Phát hiện:** trang AWS chỉ đọc, trang Độ phủ dữ liệu, cảnh báo khi một pod khác hẳn pod cùng loại hoặc bản mới tệ hơn bản cũ.
+- **Sửa lỗi:** không đọc được HPA thì không còn đổ việc đổi số pod cho người.
+- **Bàn giao:** quyết định, bản đồ mã nguồn và việc nên làm tiếp nằm ở [HANDOVER-AI.md](HANDOVER-AI.md).
+- **Chưa kiểm chứng:** AWS thật, Tempo và Jaeger thật, chất lượng AI, tỷ lệ báo nhầm của phần so sánh.
+
+## 30/12/2026: chuẩn bị gộp vào main
+
+- Đã đẩy nhánh `feat/cover-the-gaps` lên GitHub. Tại máy, `api pg web build docs chart` đều đạt: 1.356 test bộ nhớ, 412 test PostgreSQL, 61 test web.
+- Thêm mục Hiện trạng và các bước kế tiếp vào đầu [HANDOVER-AI.md](HANDOVER-AI.md).
+- Đã mở [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5). Kết quả kiểm tra nằm ở trang đó.
+- **Sửa lỗi có từ trước:** kiểm tra `package` trên GitHub hỏng từ các bản 0.7.0 và 0.8.0. Gói Community thiếu bảy trang tài liệu và thiếu `apps/web/panel.cjs` nên không dựng được image web. Trang tài liệu nay lấy theo mục lục `mkdocs.yml`, có test cho cả hai. Đã dựng và chạy trọn gói tại máy.
+- **Giảm báo nhầm khi so sánh bản mới với bản cũ:** so thêm với cùng giờ tuần trước, và một đợt lỗi 5 phút không còn đủ để kết luận. Đo bằng tải mô phỏng (`scripts/dev/compare_sim.py`), bản phát hành không đổi gì mà vẫn bị báo:
+
+  | | Trước | Sau |
+  |---|---|---|
+  | Tốn CPU hơn, phát hành thứ Hai | 14,7% | 1,3% |
+  | Tốn CPU hơn, thứ Ba tới thứ Sáu | 3,0% | 1,0% |
+  | Nhiều lỗi hơn | khoảng 13% | 1,0% |
+
+  Cái giá: bản thật sự tốn CPU gấp 1,6 được phát hiện 51% thay vì 64%, lỗi gấp 5 được phát hiện 65% thay vì 78%. Bản tốn CPU gấp 2 vẫn được phát hiện 87 tới 89%.
+- **Chưa làm:** chưa gộp, chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.

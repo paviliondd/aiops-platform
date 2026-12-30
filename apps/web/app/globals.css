@@ -369,6 +369,10 @@ a.now-metric:hover { border-color:var(--accent-line); }
 .ui-changes { list-style: none; padding: 0; margin: 0; }
 .ui-change { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom:1px solid var(--line); }
 .ui-change p { margin: 2px 0 0; font-size: 14px; color:var(--text); overflow-wrap: anywhere; }
+.ui-change .suspect { color: var(--muted); }
+.suspect b { font-weight: 600; margin-right: 6px; }
+.suspect-likely b { color: var(--bad); }
+.suspect-possible b { color: var(--warn); }
 .ui-lane { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; }
 .ui-lane > div { position: relative; height: 34px; border-bottom:1px solid var(--line-strong); }
 .ui-lane i { position: absolute; bottom: 4px; width: 10px; height: 22px; margin-left: -5px; background:var(--chart); border-radius: 3px; border:2px solid var(--line); background-clip: padding-box; }
@@ -758,3 +762,23 @@ p.log-text { max-height: none; margin: 0 0 8px; }
 }
 .ops-app .ui-form { grid-template-columns: minmax(0, 1fr); }
 .ops-app .ui-form select, .ops-app .ui-filters select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+
+/* Coverage: what is read and what is not */
+.cover-bar { display: flex; gap: 2px; height: 10px; margin: 20px 0 8px; }
+.cover-bar i { border-radius: 2px; min-width: 6px; background: var(--good); }
+.cover-bar .cover-gap { background: var(--bad); } .cover-bar .cover-partial { background: var(--warn); } .cover-bar .cover-off { background: var(--line); }
+.cover-sum { font-size: 16px; font-weight: 600; margin: 0 0 16px; }
+.cover-group > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; }
+.cover-group > summary h2 { margin: 0; } .cover-group > summary span { color: var(--muted); }
+.cover-group ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.cover-row { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(0, 2.4fr) 100px; gap: 4px 20px; padding: 14px 0; border-top: 1px solid var(--line); }
+.cover-row p { margin: 0 0 4px; font-size: 14px; } .cover-row .cover-effect { color: var(--muted); }
+.cover-row small { color: var(--muted); } .cover-row > div:first-child small { display: block; overflow-wrap: anywhere; } .cover-row > small { text-align: right; }
+.cover-row.cover-gap b > span { color: var(--bad); } .cover-row.cover-partial b > span { color: var(--warn); } .cover-row.cover-read b > span { color: var(--good); } .cover-row.cover-off b > span { color: var(--muted); }
+.cover-fix summary { cursor: pointer; font-size: 14px; padding: 6px 0; }
+.aws-steps { display: grid; gap: 12px; padding-left: 20px; max-width: 720px; } .aws-id { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.trace-list { list-style: none; margin: 0; padding: 0; } .trace-list > li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.trace-list p { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; } .trace-path { display: flex; flex-wrap: wrap; gap: 4px 0; list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.trace-path li + li::before { content: "›"; margin: 0 8px; color: var(--muted); } .trace-path .broke { color: var(--bad); font-weight: 600; }
+.trace-list .ops-link, .cover-row .ops-link { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 700px) { .cover-row, .trace-list > li { grid-template-columns: minmax(0, 1fr); } .cover-row > small { text-align: left; } }
