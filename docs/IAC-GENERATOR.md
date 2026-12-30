@@ -1,6 +1,8 @@
 # Tạo Terraform từ mô tả
 
-Mở **Tạo hạ tầng**, gõ điều bạn cần, ví dụ:
+![Trang Tạo hạ tầng](images/infrastructure.png)
+
+Mở **Xử lý → Tạo hạ tầng**, gõ điều bạn cần rồi bấm **Sinh Terraform**. Ví dụ:
 
 > tạo 2 EC2 trên 2 AZ có ALB chuẩn least privilege
 
@@ -48,5 +50,3 @@ AIOps **không tự tạo tài nguyên cloud**. Tệp ZIP có đủ để chạy
 17 thiết kế mẫu trên ba nhà cung cấp chạy qua `terraform test` với nhà cung cấp giả lập và Checkov 3.4.0 trong mỗi lần CI. Kiểm tra này xác nhận mã hợp lệ và cấu hình đúng, nhưng **chưa tạo tài nguyên trên tài khoản cloud thật**. Hãy triển khai lần đầu ở tài khoản thử nghiệm. Hạn mức, chính sách tổ chức và tính sẵn có của loại máy theo vùng chỉ lộ ra khi apply.
 
 Chi phí tính từ bảng giá tham khảo đi kèm, chưa gồm lưu lượng và chiết khấu. Dùng công cụ tính giá của nhà cung cấp trước khi quyết định.
-
-Trình tạo CloudFormation cũ đã được gỡ vì các bản nháp của nó không triển khai được.

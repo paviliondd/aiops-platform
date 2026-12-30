@@ -2,6 +2,8 @@
 
 Dành cho người hoặc AI tiếp nhận dự án. Đọc theo thứ tự: `AGENTS.md` (luật bắt buộc), trang này (đang ở đâu, vì sao làm vậy), rồi mới tới mã nguồn. Khi làm xong một phần, sửa lại trang này; đừng viết thêm trang bàn giao khác.
 
+**Hai nơi viết khác nhau.** `docs/` là tài liệu chính thức cho người dùng: chỉ nói về AIOps, đầy đủ và cùng một giọng, không so sánh với sản phẩm khác, không nhắc công cụ phát triển hay lịch sử nội bộ. Mọi ghi chú phát triển nằm ở `dev-notes/`. Test `test_docs_hold_the_published_pages_only` giữ ranh giới này.
+
 Cập nhật: 30/12/2026.
 
 ## Hiện trạng
@@ -9,9 +11,10 @@ Cập nhật: 30/12/2026.
 | | Trạng thái ngày 30/12/2026 |
 |---|---|
 | Bản phát hành mới nhất | 0.8.0 |
-| Chờ phát hành | Toàn bộ phần "Đợt vừa làm" bên dưới, vào `main` qua [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5). release-please sẽ đề xuất bản 0.9.0 |
+| Chờ phát hành | Phần "Đợt lấp khoảng trống" đã vào `main` qua [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5). release-please đã đề xuất bản 0.9.0 |
+| Chờ gộp | Nhánh `fix/weak-points`: phần "Đợt sửa điểm yếu" bên dưới, gồm cả nhánh `fix/last-week-hourly` |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
-| Cụm kubeadm ba node của chủ dự án | Chạy 0.8.0, chưa có gì của đợt vừa làm |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.8.0, chưa có gì của hai đợt bên dưới |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
 Bảng này cũ đi nhanh. Trước khi tin, hãy xem những gì đã gộp mà chưa phát hành:
@@ -20,10 +23,10 @@ Bảng này cũ đi nhanh. Trước khi tin, hãy xem những gì đã gộp mà
 git fetch origin --tags && git log --oneline "$(git tag --sort=-v:refname | head -1)"..origin/main
 ```
 
-**Các bước kế tiếp, theo thứ tự.** Bước 2 và 3 chỉ làm khi chủ dự án đồng ý.
+**Các bước kế tiếp, theo thứ tự.** Cả ba bước chỉ làm khi chủ dự án đồng ý.
 
-1. Làm các mục công sức S trong [Điểm yếu và việc cần nâng cấp](WEAKNESSES.md), bắt đầu từ mục 1.
-2. Gộp pull request phát hành do release-please mở để có 0.9.0: [cách phát hành](RELEASING.md).
+1. Gộp nhánh `fix/weak-points` vào `main` khi chủ dự án đồng ý.
+2. Gộp pull request phát hành do release-please mở để có 0.9.0: [cách phát hành](../docs/RELEASING.md).
 3. Sao lưu rồi nâng cấp cụm ba node, sau đó đo chất lượng ngay trên cụm đó.
 
 Nếu một việc macOS trên GitHub báo "not acquired by Runner" thì đó là GitHub thiếu máy, chỉ cần chạy lại.
@@ -44,7 +47,20 @@ Tempo/Jaeger┘   (một bản duy nhất)  incidents   └─> AI phân tích �
 - **`documents`** giữ ảnh chụp mới nhất theo cặp `(kind, key)`. **`telemetry`** giữ số đo và dòng thay đổi theo thời gian. **`incidents`** giữ sự cố.
 - Mỗi kho có hai bản: bộ nhớ (test, demo) và Postgres. Sửa một bản thì phải sửa bản kia; fixture `backend` chạy test trên cả hai.
 
-## Đợt vừa làm: lấp chỗ thua Versus Incident
+## Đợt sửa điểm yếu
+
+| Phần | Mã | Test |
+|---|---|---|
+| Sao lưu chờ mạng sẵn sàng; `backup --to`, `restore` | `install.sh`, `deploy/helm/aiops/templates/data.yaml` | Bước cài thử trong `.github/workflows/ci.yml` |
+| API báo khi phần nào ngừng hoặc sao lưu quá cũ | `apps/api/app/selfwatch.py` | `apps/api/tests/test_selfwatch.py` |
+| Dùng lại kết nối, đếm bằng SQL, đọc các namespace song song | `apps/api/app/db.py`, `apps/api/app/watcher.py` | `apps/api/tests/test_connections.py`, `apps/api/tests/test_platform_health.py` |
+| Content-Security-Policy | `apps/web/panel.cjs` | `apps/web/tests/panel.test.cjs` |
+| Image sạch, ghim theo digest, quét hằng tuần, Dependabot | `apps/web/Dockerfile`, `.github/workflows/vulnerabilities.yml` | `apps/api/tests/test_installer.py` |
+| Giấy phép MIT, bộ tài liệu chính thức | `docs/`, `mkdocs.yml` | `apps/api/tests/test_package_community.py` |
+
+Bài học: sao lưu hằng đêm từng hỏng trên cụm có áp dụng NetworkPolicy, vì pod vừa khởi động thì mạng chưa mở. Việc chạy một lần phải chờ được nơi nó cần tới.
+
+## Đợt lấp khoảng trống
 
 | Phần | Mã | Test | Trang |
 |---|---|---|---|
@@ -56,7 +72,7 @@ Tempo/Jaeger┘   (một bản duy nhất)  incidents   └─> AI phân tích �
 | Trace | `apps/api/app/traces.py` | `apps/api/tests/test_traces.py` | Sự cố |
 | Hai công cụ hỏi đáp `data_coverage`, `aws_problems` | `apps/api/app/chat.py` | `apps/api/tests/test_chat.py` | Hỏi AIOps |
 
-Ba phần đầu tự chạy sau khi nâng cấp. AWS và trace tắt cho tới khi được khai báo: [AWS](AWS.md), [trace](TRACES.md).
+Ba phần đầu tự chạy sau khi nâng cấp. AWS và trace tắt cho tới khi được khai báo: [AWS](../docs/AWS.md), [trace](../docs/TRACES.md).
 
 ## Quyết định đã chốt, và lý do
 
@@ -114,5 +130,5 @@ Biết nhưng cố ý để lại: ảnh chụp danh sách workload vẫn đư�
 2. Viết test cho cả chiều đúng và chiều sai.
 3. `scripts/dev/check.sh` khi đang làm, `scripts/dev/check.sh api pg web build docs chart` trước khi đưa vào `main`.
 4. Sửa giao diện thì chụp màn hình cả hai ngôn ngữ, cả điện thoại.
-5. Ghi một mục vào cuối `docs/PROGRESS-LOG.md`. Sửa bảng Hiện trạng ở đầu trang này, và phần quyết định hoặc việc tồn đọng nếu có đổi.
+5. Cập nhật trang liên quan trong `docs/`. Ghi một mục vào cuối `dev-notes/PROGRESS-LOG.md`. Sửa bảng Hiện trạng ở đầu trang này, và phần quyết định hoặc việc tồn đọng nếu có đổi.
 6. Phát hành và triển khai chỉ khi chủ dự án đồng ý.

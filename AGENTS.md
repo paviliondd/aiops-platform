@@ -34,13 +34,13 @@ Các phần `api pg web build docs chart` chạy song song trong container và c
 | Gọi AI và ngân sách | `llm.py`, `prompting.py` cùng thư mục |
 | Trang web | `apps/web/app/<trang>/page.tsx`, dùng chung ở `apps/web/app/shared.tsx` |
 | Chữ giao diện | `apps/web/lib/vi.ts` và `apps/web/lib/en.ts`, luôn sửa cả hai |
-| Phần mới nhất, quyết định đã chốt, việc nên làm tiếp | `docs/HANDOVER-AI.md` (đọc trước khi thêm tính năng) |
+| Phần mới nhất, quyết định đã chốt, việc nên làm tiếp | `dev-notes/HANDOVER-AI.md` (đọc trước khi thêm tính năng) |
 | Đọc được gì, chưa đọc được gì | `coverage.py`; AWS ở `aws_watch.py`, trace ở `traces.py` cùng thư mục |
 | Triển khai | `deploy/helm/aiops`, VPS ở `scripts/render_minikube.py` |
 
 ## Tiết kiệm token
 - `grep -n` trước, rồi đọc đúng đoạn bằng `sed -n`. Không in cả file trên 300 dòng.
-- Không đọc trọn: `docs/PROGRESS-LOG.md`, `docs/CHECKLIST.md`, `apps/web/lib/vi.ts`, `apps/web/package-lock.json`, `apps/api/app/iac_blocks`, các báo cáo `docs/REPORT-*.md`.
+- Không đọc trọn: `dev-notes/PROGRESS-LOG.md`, `dev-notes/CHECKLIST.md`, `apps/web/lib/vi.ts`, `apps/web/package-lock.json`, `apps/api/app/iac_blocks`, `dev-notes/archive`.
 - Lệnh in nhiều: ghi ra file trong `.local`, chỉ in phần cần.
 - Gộp các lần đọc độc lập vào một lượt. Không đọc lại file vừa sửa.
 - Đổi sang việc không liên quan thì mở phiên mới. Xem token đã dùng: `scripts/dev/tokens.py`.
@@ -48,6 +48,7 @@ Các phần `api pg web build docs chart` chạy song song trong container và c
 ## Quy ước
 - Commit theo Conventional Commits. release-please tự tăng phiên bản, không tự gắn tag.
 - Endpoint mới: `require_role(...)`, ghi audit khi thay đổi dữ liệu, test cả hai kho qua fixture `backend`.
+- `docs/` là tài liệu chính thức cho người dùng: chỉ viết về AIOps, không so sánh sản phẩm khác, không ghi chú nội bộ. Ghi chú phát triển để ở `dev-notes/`.
 - Repo này công khai: không commit `.env`, token, mật khẩu, địa chỉ email.
 - Không tắt đăng nhập SSH bằng mật khẩu trên VPS. Lệnh `kubectl` luôn có `--context`.
 

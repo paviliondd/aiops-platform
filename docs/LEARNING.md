@@ -2,6 +2,8 @@
 
 AIOps nhớ nguyên nhân và cách sửa mà **con người đã xác nhận**, rồi đưa ra khi gặp sự cố tương tự. Phần này chạy được cả khi chưa có nhà cung cấp AI.
 
+![Trang Bài học](images/memory.png)
+
 ## Vòng lặp học
 
 1. Sự cố xảy ra, được sửa xong.

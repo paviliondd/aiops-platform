@@ -37,5 +37,5 @@ jobs:
           test -s .local/community-docs/index.html
           test -s .local/community-docs/css/theme.css
           test -s .local/community-docs/search/search_index.json
-          test ! -e .local/community-docs/validation
-          test ! -e .local/community-docs/REPORT-VPS-DEPLOYMENT
+          test -s .local/community-docs/images/overview.png
+          test ! -e .local/community-docs/dev-notes

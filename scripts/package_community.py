@@ -11,7 +11,8 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PATHS = (
     ".dockerignore", ".env.example", "COMMUNITY-START.md", "Makefile", "docker-compose.yml",
-    "mkdocs.yml", "docs-requirements.txt",
+    "mkdocs.yml", "docs-requirements.txt", "docs/images", "docs/assets",
+    "README.md", "CONTRIBUTING.md", "SECURITY.md",
     "apps/api/Dockerfile", "apps/api/requirements.txt", "apps/api/requirements-dev.txt", "apps/api/app",
     "apps/web/.dockerignore", "apps/web/Dockerfile", "apps/web/app",
     "apps/web/lib", "apps/web/next-env.d.ts", "apps/web/next.config.mjs", "apps/web/panel.cjs",

@@ -1,62 +1,62 @@
-# Chạy thử AIOps Community
+# Chạy thử trên máy bằng Docker
 
-AIOps Community được định hướng miễn phí hoàn toàn. Bản chạy thử dưới đây dựng Web, API, Keycloak, OPA, PostgreSQL và Redis trên máy của bạn. Nó dùng tài khoản mẫu và cấu hình loopback. Chỉ dùng cấu hình này để đánh giá cục bộ.
+Cách này dựng AIOps bằng Docker Compose để xem giao diện, không cần Kubernetes. Bản chạy thử dùng tài khoản mẫu, chỉ mở cổng trên máy của bạn, chưa nối cụm nào và tắt AI. **Đừng dùng cho môi trường thật**; hãy [cài vào cụm Kubernetes](INSTALL.md).
 
-## 1. Chuẩn bị
+## Yêu cầu
 
-Cần mã nguồn AIOps, Docker Engine đang chạy và Docker Compose 2.24.4 trở lên. Cần để trống các cổng máy chủ 3000, 8000 và 8080. Chạy các lệnh từ thư mục gốc của repository.
+- Docker Engine đang chạy và Docker Compose 2.24.4 trở lên, `make`.
+- Khoảng 6 GB RAM trống. Cổng 3000, 8000 và 8080 chưa được dùng.
 
-## 2. Khởi động
-
-### Dùng image OCI đã build
-
-Lấy hai OCI tar và file `SHA256SUMS` cùng phiên bản với source. Kiểm tra checksum từ thư mục tải xuống, rồi nạp hai image vào Docker. Ví dụ với bản ứng viên `v0.1.0-rc.5`:
+## Khởi động
 
 ```bash
-shasum -a 256 -c SHA256SUMS
-docker load -i api.oci.tar
-docker load -i web.oci.tar
+git clone https://github.com/paviliondd/aiops-platform.git && cd aiops-platform
 ```
-
-Từ thư mục source đã giải nén:
-
-```bash
-make community-demo-images-up COMMUNITY_IMAGE_TAG=v0.1.0-rc.5
-```
-
-Dùng đúng tag mà `docker load` in ra. Lệnh lấy image phụ thuộc PostgreSQL, Redis, OPA và Keycloak nếu máy chưa có. Web và API dùng image vừa nạp.
-
-### Dựng từ source
 
 ```bash
 make community-demo-up
 ```
 
-Sau khi khởi động theo một trong hai cách:
+Kiểm tra đã sẵn sàng. API trả `status: ready` khi database, Redis và OPA đều trả lời:
 
 ```bash
-make community-demo-status
 curl -fsS http://localhost:8000/ready
 ```
 
-API trả `status: ready` khi PostgreSQL, Redis và OPA phản hồi. Keycloak có thể cần thêm thời gian để import realm. Kiểm tra endpoint OIDC trước khi đăng nhập.
+Dịch vụ đăng nhập Keycloak có thể cần thêm một hai phút. Lệnh sau không báo lỗi là đã xong:
 
 ```bash
 curl -fsS http://localhost:8080/realms/aiops/.well-known/openid-configuration >/dev/null
 ```
 
-## 3. Mở sự cố mẫu
+## Xem sự cố mẫu
 
-Mở `http://localhost:3000`, chọn kết nối local nếu được hỏi và đăng nhập Keycloak bằng tài khoản mẫu `viewer1` / `viewer123`. Chọn **Open sample incident** để xem một ca `CrashLoopBackOff` tổng hợp. Lần lượt mở **Timeline**, **Evidence** và **Verification**. Ca mẫu chỉ có trong chế độ demo và tách khỏi danh sách incident thật. Bản chạy thử khởi động với danh sách cluster rỗng, AWS transport và AI tắt. Để xem incident thật, dùng một cụm lab riêng theo [hướng dẫn kết nối Kubernetes](CONNECT-NEW-K8S-CLUSTER.md). Với FinOps, bắt đầu bằng file CSV trong [hướng dẫn sử dụng](COMMUNITY-INVESTIGATION.md).
+1. Mở `http://localhost:3000`, đăng nhập bằng `viewer1` / `viewer123`.
+2. Bấm **Mở sự cố mẫu** để xem một ca `CrashLoopBackOff`.
+3. Lần lượt xem diễn biến, bằng chứng và phần kiểm định.
 
-## 4. Kiểm tra và dừng
+Các tài khoản mẫu khác: `operator1` / `operator123`, `approver1` / `approver123`, `admin1` / `admin123`.
+
+## Xem trạng thái và dừng
 
 ```bash
 make community-demo-status
+```
+
+```bash
 make community-demo-logs
+```
+
+```bash
 make community-demo-down
 ```
 
-Nếu cổng đã được dùng, dừng dịch vụ đang giữ cổng trước khi khởi động lại. Các địa chỉ Web, API và OIDC dùng cùng cấu hình localhost. Lệnh dừng giữ dữ liệu PostgreSQL của project demo.
+Lệnh dừng giữ lại dữ liệu để lần sau chạy tiếp.
 
-Chi phí tài nguyên AWS, hạ tầng tự host hoặc API từ bên thứ ba do nhà cung cấp tính khi bạn chủ động bật và sử dụng. [Mục lục tài liệu](INDEX.md)
+## Khi không chạy được
+
+| Hiện tượng | Xử lý |
+|---|---|
+| Báo cổng đã được dùng | Dừng dịch vụ đang giữ cổng 3000, 8000 hoặc 8080 rồi chạy lại |
+| Không đăng nhập được | Keycloak chưa xong; chờ rồi kiểm tra bằng lệnh ở trên |
+| `/ready` không trả lời | Xem `make community-demo-logs` |

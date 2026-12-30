@@ -1,112 +1,112 @@
-# Hướng dẫn sử dụng và vận hành AIOps
+# Hướng dẫn sử dụng
 
-Cập nhật 10/11/2026 (`phase16-handover-r1`). Đăng nhập bằng tài khoản SSO được cấp tại [AIOps](https://aiops.linuxunity.com/). Xem thêm tài liệu kiến trúc và triển khai toàn diện tại **[HANDOVER-AND-DEPLOYMENT-GUIDE.md](HANDOVER-AND-DEPLOYMENT-GUIDE.md)**.
+Trang này giới thiệu từng mục trong menu, ai dùng được và dùng để làm gì. Phần cài đặt ở [Cài vào cụm Kubernetes](INSTALL.md).
 
-## 1. Tiến độ
+## Đăng nhập và vai trò
 
-Toàn bộ Giai đoạn 1–7 và lộ trình mở rộng R1–R4 đã hoàn thành 100% và được triển khai trên VPS.
+Mở địa chỉ mà `./install.sh info` in ra, đăng nhập bằng tài khoản được cấp. Tài khoản mới phải đổi mật khẩu ở lần đầu. Mật khẩu cần từ 12 ký tự; nhập sai 5 lần thì tài khoản bị khóa 5 phút. Một phiên đăng nhập kéo dài 8 giờ. Đổi ngôn ngữ bằng nút **VI | EN** ở cuối menu.
 
-| Mốc | Trạng thái | Phạm vi |
+| Vai trò | Làm được | Không làm được |
 |---|---|---|
-| Giai đoạn 1 | Hoàn thành 100% | SSO (PKCE S256), RBAC, audit hash chain, action schema, OPA, approvals, sandbox, LLM Gateway |
-| Giai đoạn 2 | Hoàn thành 100% | Đọc workload/incident đa cluster, `RCAGraphAgent` (5 bước), hỏi đáp điều tra chỉ đọc (`/ask`), preview (`kubectl diff`/dry-run), hot-fix, Watchdog 180s và nhận diện GitOps |
-| Giai đoạn 3 | Hoàn thành 100% | GitOps PR/MR (GitHub & GitLab, hỗ trợ K8s JSON/YAML & Helm `values.yaml`), Runbook Memory (`pgvector`), Post-Mortem Markdown, Durable Outbox (Slack/Teams/Telegram/Email), Alertmanager Webhook & ChatOps Decision Callback |
-| Giai đoạn 4 | Hoàn thành 100% | Catalog Terraform 6 mẫu (`private-network` & `vpc-app-db` trên AWS/Azure/GCP), Monaco Editor, Scoped IAM Role (`iac_role.rego`), xin quyền riêng (`permission-requests`), vòng lặp tự sửa 3–5 vòng (`validate-loop`), dự phóng Infracost (`estimate`) và xuất `.zip` |
-| Giai đoạn 5 | Hoàn thành 100% | Credentials liên kết tạm thời (`credentials` TTL 60–900s), S3 State KMS/lock (`iac_state.rego`), luồng `plan` → Approve → `apply` khóa SHA-256 (`iac_deploy.rego`) và xuất bản template có chữ ký (`publish`) |
-| Giai đoạn 6 & 7 | Hoàn thành 100% | Sinh manifest RBAC đa cluster (`clusters/manifest`), kiểm tra Drift & TTL (`drift-check`), chấm điểm AI (`ai-eval` & `reject-feedback`), OpenTelemetry/Prometheus (`/metrics`), đa tenant, Helm chart HA (`deploy/helm/aiops-platform`), Chaos Simulator 6 tín hiệu (`chaos/simulate`) và bộ kiểm thử bảo mật 5 vector |
-| R1 – R4 | Hoàn thành 100% | Trang `/now`, FinOps CSV & AWS Billing View ( đối soát `reconcileAwsSnapshot` theo integer millionths), Trợ lý AI FinOps chỉ đọc (`/api/finops/explain`), Chat điều tra sự cố và trang `/decisions` |
+| Người xem | Xem mọi trang được cấp phạm vi, tự khai báo cách liên hệ khi trực | Thay đổi bất cứ điều gì |
+| Vận hành | Thêm: nhận và đóng sự cố, chạy phân tích AI, hỏi AIOps, gửi yêu cầu thay đổi, xác nhận nguyên nhân, đặt SLO, tắt cảnh báo khi bảo trì, sinh Terraform | Duyệt yêu cầu |
+| Người duyệt | Thêm: duyệt và cho chạy yêu cầu, xem Nhật ký audit, chia sẻ bài học | Duyệt yêu cầu do chính mình gửi |
+| Quản trị | Thêm: tài khoản, kênh cảnh báo, lịch trực, ngưỡng, cách dùng bài học | Duyệt yêu cầu do chính mình gửi |
 
-Xem [tài liệu bàn giao & triển khai](HANDOVER-AND-DEPLOYMENT-GUIDE.md), [checklist](CHECKLIST.md), [log tiến độ](PROGRESS-LOG.md) và [trạng thái VPS](REPORT-VPS-DEPLOYMENT.md).
+Vì người gửi không được tự duyệt, bạn cần **ít nhất hai tài khoản** để chạy được thay đổi. Môi trường `production` cần hai người duyệt khác nhau, tức ba tài khoản. Quản trị viên tạo tài khoản ở **Cài đặt → Tài khoản**.
 
-## 2. Kết nối, tài khoản và quyền
+## Mục dùng hằng ngày
 
-1. Mở trang **Kết nối** rồi bấm **Đăng nhập SSO**. Dùng tài khoản ứng dụng được cấp. SSO trả về đường dẫn /callback để hoàn tất PKCE.
-2. Xem tên và vai trò trên thanh điều hướng. Kiểm trạng thái API, PostgreSQL, Redis và OPA ở trang Kết nối.
-3. Khi gặp 401, đăng nhập lại. Với 403, kiểm vai trò và phạm vi. Với 404, kiểm ID và quyền trước khi kết luận dữ liệu đã mất.
+### Tổng quan
 
-| Vai trò | Việc chính |
+Những vấn đề đang cần bạn, xếp theo mức nghiêm trọng, và mỗi vấn đề đang ở chặng nào. Bên dưới là số dịch vụ có sự cố, yêu cầu chờ duyệt, ai đang trực, cảnh báo sớm và SLO có nguy cơ. Trang tự làm mới mỗi 30 giây.
+
+Nếu một phần của AIOps ngừng chạy hoặc bản sao lưu quá cũ, trang ghi rõ ngay trên đầu. Khi thấy dòng đó, danh sách trống **không** có nghĩa là cụm đang ổn.
+
+### Sự cố
+
+Bên trái là danh sách, các lỗi kéo theo nằm dưới lỗi gốc. Bên phải là chi tiết.
+
+![Trang chi tiết sự cố](images/incident.png)
+
+| Nút hoặc mục | Ý nghĩa |
 |---|---|
-| Viewer | Đọc scope được cấp, điều tra incident, xem preview, dùng Now, FinOps và tìm runbook |
-| Operator | Thu thập incident, chạy RCA khi provider sẵn sàng, tạo proposal hoặc preview mới từ runbook |
-| Approver | Duyệt hoặc từ chối, dispatch execution, gắn approval hoàn tác và xem Audit/LLM usage |
-| Admin | Cấu hình tích hợp, quản lý runbook theo approval, theo dõi outbox và làm mới AWS trong Billing View được cấp |
+| **Tôi nhận xử lý** | Báo cho đồng đội biết bạn đang làm, dừng việc gọi người trực |
+| **Đánh dấu đã xử lý** | Đóng thủ công. Bình thường sự cố tự đóng khi workload ổn định 10 phút |
+| **Phân tích bằng AI** | Chạy lại phân tích ngay, tính vào ngân sách AI |
+| **Xuất báo cáo** | Bản nháp báo cáo sau sự cố, dạng Markdown |
+| **Chẩn đoán** | Nguyên nhân, việc cần làm, bài học cũ, thay đổi ngay trước sự cố, request bị lỗi, biểu đồ CPU và RAM |
+| **Bằng chứng** | Log, event và trạng thái pod đã thu thập, bí mật đã che |
+| **Diễn biến và ghi chú** | Dòng thời gian và ghi chú của nhóm |
+| **Lịch sử AI** | Mọi lần AI đã phân tích |
+| **Xác nhận nguyên nhân** | Lưu nguyên nhân thật thành bài học |
 
-Quyền cluster phụ thuộc registry và namespace. Billing View kiểm riêng OIDC subject, kể cả Admin. Người tạo không tự duyệt. Production cần hai người duyệt khác nhau. Approval sống 10 phút và chỉ dùng một lần. Khi mất tài khoản, xem [phục hồi truy cập](RECOVER-ACCESS.md).
+Cách đọc bốn chặng và điều kiện tự hoàn tác: [Một sự cố đi qua bốn chặng](FOUR-STAGES.md).
 
-## 3. Now và tổng quan vận hành
+### Phê duyệt
 
-1. Mở /now. Chọn **Cluster** và **Namespace**, bấm **Tải tổng quan**.
-2. Xem workload đọc được, controller cần kiểm tra và incident observed hoặc critical observed. Mở liên kết workload hoặc incident để điều tra.
-3. Dùng **Export snapshot** để lưu JSON metadata và thông tin phạm vi. Khi đổi scope, tải lại để lấy snapshot mới.
+Yêu cầu đang chờ, giá trị trước và sau, kết quả theo dõi của các thay đổi đã chạy (mỗi vạch là một phút).
 
-Observed mô tả lần quan sát của collector. Xem timestamp để biết độ mới. Controller ready phản ánh trạng thái controller. Sức khỏe dịch vụ cần chỉ số và kiểm tra riêng. Khi trang báo partial, số đếm bao phủ phần đọc được. Dữ liệu chưa đọc được hiển thị chưa biết.
+![Trang Phê duyệt](images/approvals.png)
 
-## 4. Explorer và quan hệ tài nguyên
+1. Đọc tên workload, cụm, môi trường và giá trị thay đổi.
+2. Chú ý dòng về tự hoàn tác: duyệt yêu cầu là duyệt cả bước này.
+3. Bấm **Duyệt** hoặc **Từ chối**. Yêu cầu hết hạn sau 10 phút và chỉ chạy một lần.
 
-1. Mở /explorer, chọn cluster và namespace, tải inventory.
-2. Lọc theo tên hoặc kind để tìm Deployment, StatefulSet hoặc DaemonSet.
-3. Mở workload. **Overview** có trạng thái controller, image, replica và tài nguyên cấu hình.
-4. **Relationships** nối workload, controller con và Pod theo owner UID.
-5. Với Deployment, **Revisions** liệt kê ReplicaSet còn giữ và revision tương ứng. Ghi lại revision đích nếu cần undo.
+### Hỏi AIOps
 
-Requests và limits là cấu hình tài nguyên. Khi thấy partial, kiểm quyền, dữ liệu nguồn và giới hạn truy vấn. Kiểm UID khi tên tài nguyên được dùng lại. Marker GitOps hỗ trợ nhận diện, còn trạng thái sync cần đối chiếu tại công cụ GitOps.
+Hỏi bằng lời, ví dụ "có gì thay đổi trước sự cố gần nhất?". AI chỉ đọc, chỉ thấy những gì bạn được xem, và cho biết đã dùng dữ liệu nào. Cần vai trò Vận hành và đã [kết nối AI](AI-ANALYSIS.md).
 
-## 5. Cluster, Pod, log và thu thập sự cố
+## Phát hiện
 
-1. Mở /clusters, chọn cluster và namespace có quyền, tải Pod.
-2. Chọn Pod và container để đọc log có giới hạn. Khi container vừa restart, thử log phiên trước nếu cluster còn giữ.
-3. Đối chiếu event và trạng thái Pod. Nếu thiếu dữ liệu, kiểm tên container, Pod UID, lần restart và RBAC của ServiceAccount.
-4. Operator dùng collect khi cần thu thập ngay. Collector nền quét theo cấu hình và gộp sự cố cùng fingerprint.
+| Trang | Dùng để | Đọc thêm |
+|---|---|---|
+| Dịch vụ | Xem mọi dịch vụ theo trạng thái; tab **Kết nối** vẽ đường từ tên miền tới workload | [Dịch vụ](SERVICES-AND-LEARNING.md#dich-vu) |
+| Tài nguyên | Node, namespace, ổ đĩa, hạn mức, job; thứ gì sẽ hết trước | [Trang Tài nguyên](RELIABILITY.md#trang-tai-nguyen) |
+| CPU và RAM | Biểu đồ từng pod trong 1 đến 48 giờ, so với limit và request | [Biểu đồ CPU và RAM](RELIABILITY.md#bieu-o-cpu-va-ram-theo-pod) |
+| Log lỗi | Lỗi đã gom nhóm, số lần, lần đầu, lần cuối; tắt báo mẫu đã biết | [Log lỗi được lưu thế nào](AI-ANALYSIS.md#log-loi-uoc-luu-the-nao) |
+| Cảnh báo sớm | Chứng chỉ, ổ đĩa, bộ nhớ, bản mới tốn hơn hoặc nhiều lỗi hơn | [Cảnh báo sớm](RELIABILITY.md#canh-bao-som) |
+| SLO | Mức ổn định cam kết và hạn mức lỗi còn lại | [SLO](RELIABILITY.md#slo-va-han-muc-loi) |
+| AWS | EC2, RDS, load balancer, chứng chỉ, cảnh báo CloudWatch | [Theo dõi AWS](AWS.md) |
+| Độ phủ dữ liệu | AIOps đọc được gì, chưa đọc được gì, thiếu quyền nào | [Độ phủ dữ liệu](RELIABILITY.md#o-phu-du-lieu) |
 
-Sáu tín hiệu đã thử trong lab gồm OOMKilled, CrashLoopBackOff, ImagePullBackOff, Evicted, CreateContainerConfigError và FailedScheduling. Độ trễ polling phụ thuộc cấu hình và API Kubernetes. Log và evidence có giới hạn và qua scrubber. Xem [kết nối cluster](CONNECT-NEW-K8S-CLUSTER.md) và [vận hành cluster](CLUSTER-OPERATIONS.md).
+![Trang Tài nguyên](images/resources.png)
 
-## 6. Incidents, Evidence, RCA và Post-mortem
+## Phân tích
 
-1. Mở /incidents, chọn scope, lọc trạng thái quan sát hoặc severity, hoặc tìm theo ID và metadata.
-2. Mở incident. Xem **Timeline** để đọc lúc phát hiện và các lần quan sát. Xem **Evidence** để đọc log, event, Pod, owner và metrics đã thu thập.
-3. Operator có thể yêu cầu RCA khi gateway sẵn sàng. Đọc nguyên nhân, độ tin cậy và bằng chứng. Kết luận không có bằng chứng thật sẽ bị loại. Kiểm evidence trước khi dùng đề xuất.
-4. Nếu cần sửa workload, chuyển sang proposal có preview tại **Clusters** hoặc **GitOps**. Kiểm namespace, workload và thay đổi dự kiến.
-5. Xuất post-mortem Markdown. Rà timeline, nguyên nhân, impact, hành động và người chịu trách nhiệm trước khi phát hành.
+| Trang | Dùng để |
+|---|---|
+| Dòng thời gian thay đổi | Phiên bản mới, đổi số pod, đổi cấu hình, đặt cạnh sự cố cùng lúc |
+| Pod và log | Đọc 200 dòng log cuối của một container, cả lần chạy trước khi khởi động lại. **Kiểm tra lỗi ngay** quét namespace ngay lập tức. Có thể tự gửi yêu cầu khởi động lại, đổi số bản sao hoặc quay về bản cũ |
+| Workload | Cấu hình CPU và RAM, các pod thuộc workload, những phiên bản trước |
+| Bài học | Các nguyên nhân đã xác nhận, độ đúng của từng nguồn. Xem [Học từ sự cố cũ](LEARNING.md) |
 
-Pod biến mất không tự đóng incident. Observation unknown cần kiểm lần thu thập cuối và lỗi nguồn. Với RCA failed, kiểm provider, khóa, ngân sách và usage. Post-mortem chỉ tính MTTR khi đủ timestamp. Xem [báo cáo incident](REPORT-INCIDENT-HISTORY.md) và [cấu hình RCA](CONFIGURE-INTEGRATIONS.md).
+## Xử lý
 
-## 7. Preview, phê duyệt và hot-fix Kubernetes
+| Trang | Dùng để |
+|---|---|
+| Trực | Lịch trực, thứ tự gọi, cách liên hệ. Xem [Trực và kênh cảnh báo](ON-CALL.md) |
+| Runbook | Lưu một thay đổi đã hiệu quả để đề xuất lại. Xem [GitOps và Runbook](GITOPS.md#runbook) |
+| PR GitOps | Gửi thay đổi thành pull request. Xem [GitOps và Runbook](GITOPS.md) |
+| Tạo hạ tầng | Sinh Terraform từ mô tả. Xem [Tạo Terraform](IAC-GENERATOR.md) |
 
-Cần executor và namespace được phép ghi, Temporal worker, sandbox và người tạo khác người duyệt. Hot-fix đã nghiệm thu trong lab. VPS hiện dùng luồng đọc.
+## Cải thiện
 
-1. Operator chọn cluster, namespace và workload trong **Clusters**. Chọn **Scale**, **Restart** hoặc **Undo Deployment**. Điền replica, tên workload hoặc revision đích. Gắn Incident ID nếu phù hợp.
-2. Tạo preview và kiểm thay đổi dự kiến, UID, namespace, resource version và hash. Resource patch dùng API proposal khi giao diện chưa có form.
-3. Mở **Approvals**, kiểm action, binding, môi trường và hash. Người duyệt chọn **Approve** hoặc **Từ chối / Hủy**. Production cần đủ hai phiếu trong TTL.
-4. Approver thực thi approval có binding cluster. Trạng thái queued nghĩa là đã xếp hàng. Dùng **Xem kết quả execution** để theo dõi.
-5. Đối chiếu rollout, Pod và watchdog. Nếu đối tượng đổi sau preview, tạo preview mới. Nếu kết quả unknown, kiểm trạng thái workload và audit trước khi tạo yêu cầu mới.
+| Trang | Dùng để |
+|---|---|
+| Báo cáo | Số sự cố, thời gian nhận và xử lý, dịch vụ hay lỗi. Có bài đo chất lượng chẩn đoán |
+| Tối ưu tài nguyên | So request, limit với mức dùng thật; gửi yêu cầu thay đổi |
+| Kiểm tra cấu hình | Tìm limit, probe bị thiếu và quyền rủi ro trong một namespace |
+| Chi phí | Phân tích tệp CSV hoặc AWS Billing. Xem [Phân tích chi phí](FINOPS.md) |
+| Nhật ký audit | Ai làm gì, lúc nào. **Kiểm tra có bị sửa không** xác minh toàn bộ chuỗi. Cần vai trò Người duyệt |
 
-Form JSON chung trong Approvals có thể dùng để kiểm schema và dựng argv. Muốn ghi cluster, tạo proposal có binding từ preview. Xem [vận hành cluster](CLUSTER-OPERATIONS.md) và [restart](REPORT-RESTART.md).
+## Cài đặt
 
-
-Với proposal gắn incident có thông tin controller, hệ thống so kind, tên và UID trong evidence với workload hiện tại. Nếu gặp `incident_workload_changed` hoặc `incident_owner_unresolved`, kiểm tra lại owner trong Explorer và dùng incident mới ghi nhận đúng UID. Nếu gặp `gitops_requires_pr`, chọn GitOps và target đã được quản trị viên cấu hình. Incident đời cũ chưa có trường owner vẫn dùng được cho liên kết thủ công. Khi dùng runbook, kiểm tra ngữ cảnh và UID trước khi gửi lại proposal.
-
-## 8. Theo dõi sau thay đổi và hoàn tác
-
-1. Khi đề nghị thay đổi từ một sự cố, để nguyên ô **Tự hoàn tác nếu sau 10 phút workload chưa khỏe**. Người duyệt thấy và duyệt cả bước hoàn tác.
-2. Sau khi chạy, xem chặng **Kiểm định** trên trang sự cố: mỗi vạch là một phút.
-3. Nếu workload không khỏe, thay đổi được hoàn tác và kết quả hiện ngay tại đó. Nếu trang ghi *không hoàn tác vì workload đã khác*, ai đó đã sửa tiếp; hãy tự kiểm tra rồi quyết định.
-
-Xem [bốn chặng của một sự cố](FOUR-STAGES.md).
-
----|---|
-| Cài VPS, rollout, backup, rollback | [VPS Minikube](DEPLOY-VPS-MINIKUBE.md), [phiên bản VPS](REPORT-VPS-DEPLOYMENT.md) |
-| Kết nối hoặc đổi quyền cluster | [Cluster mới](CONNECT-NEW-K8S-CLUSTER.md), [vận hành Kubernetes](CLUSTER-OPERATIONS.md) |
-| Cấu hình LLM, GitHub, pgvector, Prometheus, Telegram hoặc SMTP | [Tích hợp](CONFIGURE-INTEGRATIONS.md) |
-| Chuẩn bị Billing View và workload identity | [AWS FinOps](CONNECT-AWS-FINOPS.md) |
-| Khôi phục SSO | [Phục hồi truy cập](RECOVER-ACCESS.md) |
-| Tiến độ và bằng chứng | [Checklist](CHECKLIST.md), [log tiến độ](PROGRESS-LOG.md), [lộ trình dashboard](PRODUCT-CAPABILITIES.md) |
-
-
-## 19. Tạo hạ tầng, quyết định và báo cáo Audit
-
-1. Mở **Tạo hạ tầng (`/iac`)**, gõ điều bạn cần bằng lời, ví dụ "tạo 2 EC2 trên 2 AZ có ALB chuẩn least privilege", rồi bấm **Tạo Terraform**.
-2. Đọc phần hệ thống đã tự chọn, điền các giá trị chỉ bạn biết, sửa bằng một câu tiếp theo nếu cần, rồi tải ZIP. Xem [hướng dẫn đầy đủ](IAC-GENERATOR.md).
-3. Mở **Phê duyệt (`/approvals`)** để xem thay đổi đang chờ, thay đổi đã chạy và kết quả theo dõi 10 phút sau đó. Kết luận của AI nằm trong từng sự cố. Địa chỉ cũ `/decisions` tự chuyển về trang này.
-4. Trong **Incidents (`/incidents`)**, ngoài nút phân tích RCA (`RCAGraphAgent`), người dùng có thể đặt câu hỏi trực tiếp tại mục **Hỏi đáp điều tra sự cố (Read-Only)**; câu trả lời luôn đính kèm các trường bằng chứng được trích dẫn (`cited_evidence`).
-5. Trong **FinOps (`/finops`)**, sau khi tải CSV hoặc đọc snapshot AWS Billing View, bấm **Phân tích nguyên nhân biến động (AI)** để trợ lý FinOps chỉ đọc giải thích các dịch vụ làm tăng/giảm chi phí với kiểm tra đối soát toán học (`total - previous == delta`).
-6. Trong **Audit (`/audit`)**, Approver hoặc Admin có thể lọc theo người thực hiện, hành động và mốc giờ địa phương, bấm **Tải JSON** (tối đa 200 bản ghi) hoặc **Kiểm tra chuỗi hash** để xác minh tính toàn vẹn toàn bộ nhật ký. Xem thêm chi tiết tại [HANDOVER-AND-DEPLOYMENT-GUIDE.md](HANDOVER-AND-DEPLOYMENT-GUIDE.md).
+| Trang | Dùng để | Ai sửa được |
+|---|---|---|
+| Cảnh báo & kênh gửi | Xem kênh thiếu gì, gửi thử, sửa nội dung tin, lịch gửi báo cáo | Quản trị |
+| Cảnh báo lặp | Tắt cảnh báo lúc bảo trì, giới hạn tin lặp, đánh dấu cảnh báo rác | Vận hành; thiết lập chung là Quản trị |
+| Phát hiện lỗi | Chế độ học, chạy thử hoặc báo thật; độ nhạy | Quản trị |
+| Nhà cung cấp AI | Mô hình đang dùng, chi phí hôm nay, hỏi thử | Đổi bằng `./install.sh ai` |
+| Tài khoản | Thêm, khóa, đặt lại mật khẩu, đổi vai trò | Quản trị |
+| Che bí mật | Dán một đoạn văn bản để xem AIOps che những gì | Mọi người |

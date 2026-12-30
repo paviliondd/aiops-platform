@@ -1,4 +1,4 @@
-"""Publish only pages explicitly listed in Community documentation navigation."""
+"""Publish only the pages listed in the documentation menu, with their images and styles."""
 
 from pathlib import Path
 
@@ -23,4 +23,5 @@ def on_files(files, *, config):
         if file.src_dir is None
         or Path(file.src_dir) != docs_dir
         or file.src_uri in public_paths
+        or file.src_uri.startswith(("images/", "assets/"))
     )

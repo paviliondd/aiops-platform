@@ -17,13 +17,15 @@ def test_every_page_of_the_menu_is_packaged():
     text = (ROOT / "mkdocs.yml").read_text()
     pages = packager.nav_pages(text)
     assert len(pages) == len(re.findall(r"\.md\b", text)) > 20
-    assert {"docs/README.md", "docs/HANDOVER-AI.md", "docs/FAULT-LAB.md"} <= set(pages)
+    assert {"docs/README.md", "docs/INSTALL.md", "docs/ARCHITECTURE.md"} <= set(pages)
     assert all((ROOT / page).is_file() for page in pages)
 
 
-def test_internal_pages_stay_out():
+def test_docs_hold_the_published_pages_only():
     pages = packager.nav_pages((ROOT / "mkdocs.yml").read_text())
-    assert "docs/PROGRESS-LOG.md" not in pages and not held("docs/PROGRESS-LOG.md")
+    assert {"docs/" + p.name for p in (ROOT / "docs").glob("*.md")} == set(pages)
+    assert {p.name for p in (ROOT / "docs").iterdir() if p.is_dir()} == {"images", "assets"}
+    assert not held("dev-notes/PROGRESS-LOG.md") and not any("dev-notes" in p.read_text() for p in (ROOT / "docs").glob("*.md"))
     assert packager.nav_pages("  - scripts/community_docs.py\n  - toc:\n") == []
 
 

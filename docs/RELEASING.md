@@ -1,6 +1,14 @@
-# Đánh phiên bản và phát hành
+# Phiên bản và phát hành
 
-Dự án dùng **SemVer** cho số phiên bản, **Conventional Commits** cho nội dung commit, và **[release-please](https://github.com/googleapis/release-please)** để tự tăng số, viết CHANGELOG, tạo tag và GitHub Release. Cả ba đều miễn phí.
+Dự án dùng **SemVer** cho số phiên bản, **Conventional Commits** cho nội dung commit, và **[release-please](https://github.com/googleapis/release-please)** để tự tăng số, viết CHANGELOG, tạo tag và GitHub Release.
+
+## Chọn và quay lại một phiên bản
+
+```bash
+git fetch --tags && git checkout v0.8.0 && ./install.sh
+```
+
+Quay lại bản trước: checkout tag cũ rồi chạy lại. Trước đó hãy chạy `./install.sh backup --to TỆP`, vì các bảng mới trong database không tự gỡ; bản cũ bỏ qua chúng.
 
 ## Số phiên bản
 
@@ -13,7 +21,7 @@ Dự án dùng **SemVer** cho số phiên bản, **Conventional Commits** cho n�
 | `feat!:` hoặc có dòng `BREAKING CHANGE:` | `feat!: remove the old webhook path` | 0.6.0 khi còn 0.x, từ 1.0 là tăng MAJOR |
 | `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | `docs: fix the install guide` | không phát hành |
 
-Phiên bản `1.0.0` là quyết định của bạn, khi cam kết không đổi API và cấu hình đột ngột. Đặt bằng cách thêm dòng `Release-As: 1.0.0` vào cuối một commit.
+Phiên bản `1.0.0` được đặt khi dự án cam kết không đổi API và cấu hình đột ngột. Đặt bằng cách thêm dòng `Release-As: 1.0.0` vào cuối một commit.
 
 ## Quy trình
 
@@ -27,16 +35,9 @@ nhánh tính năng → pull request → merge vào main
 
 Khi merge pull request bằng **Squash**, tiêu đề pull request trở thành commit, nên hãy viết tiêu đề theo bảng trên.
 
-## Chuẩn bị một lần
+## Thiết lập của repository
 
-1. GitHub → Settings → Actions → General → bật **Allow GitHub Actions to create and approve pull requests**.
-2. Merge nhánh hiện tại vào `main`, rồi tạo tag đầu tiên để có mốc:
-
-```bash
-git switch main && git pull && git tag -a v0.5.0 -m "v0.5.0" && git push origin v0.5.0
-```
-
-Từ đó không cần tạo tag bằng tay.
+GitHub → Settings → Actions → General → bật **Allow GitHub Actions to create and approve pull requests**. Không tạo tag bằng tay.
 
 PR phát hành do GitHub Actions mở nên CI không tự chạy trên nó. Nếu nhánh `main` bắt buộc CI, hãy đóng rồi mở lại PR đó để CI chạy.
 
@@ -47,20 +48,3 @@ Nếu bước tạo image lỗi hoặc quá giờ, không cần tạo tag mới.
 ## Những chỗ ghi phiên bản
 
 `install.sh`, `apps/api/app/version.py`, `deploy/helm/aiops/Chart.yaml`, `apps/web/package.json`, `apps/web/package-lock.json`. release-please sửa tất cả; test `test_versions.py` báo lỗi nếu có chỗ lệch. Phiên bản đang chạy hiện ở cuối menu và ở `GET /api/version`.
-
-## Cài và quay lại một phiên bản
-
-```bash
-git fetch --tags && git checkout v0.5.0 && ./install.sh
-```
-
-Quay lại bản trước: checkout tag cũ rồi chạy lại. Trước đó hãy chạy `./install.sh backup`, vì các bảng mới trong database không tự gỡ; bản cũ bỏ qua chúng.
-
-## Vì sao không chọn công cụ khác
-
-| Công cụ | Khi nào hợp hơn |
-|---|---|
-| semantic-release | Muốn phát hành ngay sau mỗi lần merge, không cần người bấm |
-| Changesets | Kho có nhiều package npm phát hành riêng |
-| GoReleaser | Dự án Go phát hành tệp chạy |
-| Tag bằng tay | Dự án nhỏ, rất ít phát hành |
