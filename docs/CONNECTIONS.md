@@ -50,6 +50,8 @@ Những gì khai báo bằng `install.sh` hoặc values của Helm vẫn dùng �
 |---|---|
 | Không tới được địa chỉ này từ cụm | Địa chỉ được gọi từ trong cụm, không phải từ máy bạn. Dùng tên Service, ví dụ `http://loki.monitoring.svc:3100`, và xem NetworkPolicy của namespace kia |
 | Dịch vụ từ chối khóa hoặc mật khẩu | Khóa hết hạn, thiếu quyền, hoặc chép thiếu ký tự |
+| AWS không cho user này dùng role | Một trong bốn điều chưa đúng: ARN của role, trust policy của role, quyền `sts:AssumeRole` của user, hoặc External ID. AWS không nói rõ điều nào |
+| AWS không nhận access key này | Khóa bị gõ sai, đã tắt hoặc đã xóa. Tạo khóa mới cho user đó |
 | Địa chỉ có trả lời nhưng không phải dịch vụ này | Sai cổng hoặc trỏ vào trang đăng nhập phía trước dịch vụ |
 | Chưa có khóa để mã hóa | Secret `aiops-secrets` thiếu cả `CONNECTIONS_KEY` lẫn `LOCAL_AUTH_SECRET`. Thêm `CONNECTIONS_KEY` dài từ 32 ký tự |
 | Không giải mã được khóa đã lưu | Secret `aiops-secrets` đã bị thay. Khôi phục Secret cũ hoặc nhập lại khóa |

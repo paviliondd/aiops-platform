@@ -33,6 +33,7 @@ PARTS = ("instances", "volumes", "firewalls", "databases", "load_balancers", "ku
 CALLS, PAGES, MOST = 400, 20, 2000          # per account and round; pages per list; stored resources
 HOLD = timedelta(minutes=45)
 DENIED = {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "AuthFailure", "UnrecognizedClientException", "InvalidClientTokenId", "ExpiredToken", "ExpiredTokenException"}
+KEY_REFUSED = {"InvalidClientTokenId", "UnrecognizedClientException", "SignatureDoesNotMatch", "AuthFailure", "ExpiredToken", "ExpiredTokenException"}
 SENSITIVE = {22: "SSH", 3389: "RDP", 3306: "MySQL", 5432: "PostgreSQL", 1433: "SQL Server", 6379: "Redis", 27017: "MongoDB", 9200: "Elasticsearch", 11211: "Memcached", 2375: "Docker", 10250: "kubelet"}
 CHANGE_SOURCES = {"ec2", "rds", "eks", "elasticloadbalancing", "autoscaling", "acm", "cloudformation"}
 IDENTITY = ("AWS_ACCESS_KEY_ID", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_CREDENTIALS_FULL_URI")  # an access key, IRSA or EKS Pod Identity; never the node's own role
@@ -75,6 +76,11 @@ def policy() -> dict:
     return {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": [f"{service}:{name}" for service, names in ACTIONS.items() for name in names], "Resource": "*"}]}
 
 
+def sign_in_refused(code):
+    """Why AWS did not hand out the role. It never says which part of the agreement is missing, only that it refuses."""
+    return "aws_key_refused" if code in KEY_REFUSED else "aws_role_refused" if code in ("AccessDenied", "AccessDeniedException") else "aws_throttled" if "Throttl" in code else "aws_request_failed"
+
+
 def _snake(name): return re.sub(r"(?<!^)(?=[A-Z][a-z])|(?<=[a-z])(?=[A-Z])", "_", name).lower()
 
 
@@ -101,23 +107,24 @@ class Reader:
         if self.token_file and key is None:
             try: token = Path(self.token_file).read_text(encoding="ascii").strip()
             except (OSError, UnicodeError): raise AwsError("aws_identity_missing") from None
-            answer = self._ask(lambda: sts.assume_role_with_web_identity(**request, WebIdentityToken=token))
+            answer = self._ask(lambda: sts.assume_role_with_web_identity(**request, WebIdentityToken=token), sign_in_refused)
         else:
             if not (key["AccessKeyId"] and key["SecretAccessKey"] if key else any(self.env.get(name) for name in IDENTITY)): raise AwsError("aws_identity_missing")
             external = self.env.get(account.external_id_env or "", "")
             if account.external_id_env and not external: raise AwsError("aws_identity_missing")
-            answer = self._ask(lambda: sts.assume_role(**request, **({"ExternalId": external} if external else {})))
+            answer = self._ask(lambda: sts.assume_role(**request, **({"ExternalId": external} if external else {})), sign_in_refused)
         if answer["AssumedRoleUser"]["Arn"].split(":")[4] != account.account_id: raise AwsError("aws_wrong_account")
         self.credentials = answer["Credentials"]
         return self
 
-    def _ask(self, call):
+    def _ask(self, call, explain=None):
         from botocore.exceptions import BotoCoreError, ClientError
         self.calls += 1
         if self.calls > CALLS: raise AwsError("aws_call_limit")
         try: return call()
         except ClientError as error:
             code = error.response.get("Error", {}).get("Code", "")
+            if explain: raise AwsError(explain(code)) from None
             raise AwsError("aws_access_denied" if code in DENIED else "aws_throttled" if "Throttl" in code or code == "RequestLimitExceeded" else "aws_request_failed") from None
         except BotoCoreError: raise AwsError("aws_unreachable") from None
 

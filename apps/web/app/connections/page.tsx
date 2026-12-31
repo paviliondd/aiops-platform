@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { apiFetch, errorText, postJson } from "../../lib/auth";
+import { fromAws, known } from "../../lib/connections";
 import { t } from "../../lib/i18n";
 import AwsGuide, { secret, type AwsFilled } from "../AwsGuide";
 import Copy from "../Copy";
@@ -28,7 +29,7 @@ function Editor({ kind, item, data, onSaved }: { kind: Kind; item?: Item; data: 
   const optional = kind.fields.filter(f => !f.required), main = kind.fields.filter(f => f.required), named = kind.many && kind.id !== "prometheus";
   async function save() {
     setBusy(true); setError(""); setWrong("");
-    const given = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
+    const given = known(kind.fields, Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim())));
     try {
       const r = await apiFetch("/api/connections", "POST", { kind: kind.id, name, values: given, enabled: item?.enabled ?? true });
       if (r.status === 201) {
@@ -40,7 +41,7 @@ function Editor({ kind, item, data, onSaved }: { kind: Kind; item?: Item; data: 
     } catch { setError(t("Could not reach the API.")); }
     setBusy(false);
   }
-  const fill = (from: AwsFilled) => { setValues(v => ({ ...v, account_id: from.account_id, region: from.region, regions: from.region, role_arn: from.role_arn, external_id: from.external_id, prefix: from.prefix })); if (!name) setName(kind.guide === "deploy" ? "main" : `aws-${from.account_id.slice(-4)}`); setGuide(false); };
+  const fill = (from: AwsFilled) => { setValues(v => ({ ...v, ...fromAws(kind.fields, from) })); if (!name) setName(kind.guide === "deploy" ? "main" : `aws-${from.account_id.slice(-4)}`); setGuide(false); };
   const input = (f: Field) => <label key={f.name} data-wrong={wrong === f.name || undefined}>{t(`field:${f.name}`)}{!f.required && <span className="optional"> {t("optional")}</span>}
     {f.type === "cluster" ? <select required value={values[f.name]} disabled={!!item} onChange={e => setValues({ ...values, [f.name]: e.target.value })}><option value="">{t("Select a cluster")}</option>{data.clusters.map(c => <option key={c.id} value={c.id}>{c.display_name}</option>)}</select>
       : f.type === "choice" ? <select value={values[f.name]} onChange={e => setValues({ ...values, [f.name]: e.target.value })}><option value="">{t("Standard")}</option>{f.options.map(o => <option key={o}>{o}</option>)}</select>
