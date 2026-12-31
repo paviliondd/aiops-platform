@@ -10,7 +10,7 @@ Prometheus là tùy chọn. Không có nó, AIOps vẫn phát hiện sự cố v
 
 ## Bật
 
-`install.sh` tự tìm Service Prometheus trong cụm. Muốn chỉ rõ:
+Thêm hoặc đổi địa chỉ ở **Cài đặt → Kết nối**, mỗi cụm một Prometheus. Lúc cài, `install.sh` cũng tự tìm Service Prometheus trong cụm. Muốn chỉ rõ:
 
 ```bash
 ./install.sh install --prometheus http://prometheus-server.monitoring.svc:80

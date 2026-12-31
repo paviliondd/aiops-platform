@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import httpx
 from .clusters import ClusterError, KubeReader
 from aiops_actions import content_hash, parse_action
+from .prom import headers
 
 
 def prometheus_values(cfg, namespace, name, transport=None):
@@ -18,7 +19,7 @@ def prometheus_values(cfg, namespace, name, transport=None):
     values={}
     try:
         context=ssl.create_default_context(cafile=cfg.prometheus_ca_file) if cfg.prometheus_ca_file else True
-        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport,verify=context) as client:
+        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport,verify=context,headers=headers(cfg)) as client:
             for field,template in [('error_rate',cfg.error_rate_query),('latency_seconds',cfg.latency_query)]:
                 query=template.replace('{namespace}',namespace).replace('{name}',name)
                 with client.stream('GET',cfg.prometheus_url.rstrip('/')+'/api/v1/query',params={'query':query}) as response:
@@ -61,7 +62,7 @@ def resource_metrics(cfg, namespace, pod, transport=None):
     result={}
     try:
         context=ssl.create_default_context(cafile=cfg.prometheus_ca_file) if cfg.prometheus_ca_file else True
-        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport,verify=context) as client:
+        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport,verify=context,headers=headers(cfg)) as client:
             for name,query in RESOURCE_QUERIES.items():
                 response=client.get(cfg.prometheus_url.rstrip('/')+'/api/v1/query',params={'query':query.replace('SELECTOR',selector)})
                 if response.status_code!=200 or len(response.content)>32000:continue

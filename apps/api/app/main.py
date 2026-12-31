@@ -7,7 +7,7 @@ import redis
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import db
+from . import connections, db
 from .access_log import install as install_access_log_redaction
 
 install_access_log_redaction()
@@ -20,6 +20,7 @@ from .routes_llm import router as llm_router
 from .routes_secure import router as secure_router
 from .routes_execution import router as execution_router
 from .routes_explorer import router as explorer_router
+from .routes_connections import router as connections_router
 from .routes_coverage import router as coverage_router
 from .routes_clusters import router as clusters_router
 from .routes_tools import router as tools_router
@@ -32,10 +33,12 @@ from .routes_decisions import router as decisions_router
 from .routes_finops import router as finops_router
 from .routes_iac import router as iac_router
 from .routes_iac_cloud import router as iac_cloud_router
+from .routes_infra import router as infra_router
 from .routes_ops import router as ops_router
 from .routes_logs import router as logs_router
 from .routes_memory import router as memory_router
 from .routes_local_auth import router as local_auth_router
+from .routes_people import router as people_router
 from .intake import router as intake_router
 from .routes_services import router as services_router
 from .routes_story import router as story_router
@@ -70,6 +73,7 @@ async def lifespan(_: FastAPI):
     except Exception as error:
         log.warning("startup_database_unavailable type=%s", type(error).__name__)
         threading.Thread(target=prepare_when_ready, args=(stop,), daemon=True, name="prepare-database").start()
+    connections.live.watch(get_documents, stop)
     if settings.execution_backend == "inline":
         from .executor import start
         from .routes_execution import get_execution_service
@@ -112,7 +116,7 @@ app.include_router(ops_router)
 app.include_router(logs_router)
 app.include_router(story_router)
 app.include_router(local_auth_router)
-for extra in (intake_router, services_router, reliability_router, response_router, chat_router, memory_router, coverage_router):
+for extra in (intake_router, services_router, reliability_router, response_router, chat_router, memory_router, coverage_router, connections_router, people_router, infra_router):
     app.include_router(extra)
 
 

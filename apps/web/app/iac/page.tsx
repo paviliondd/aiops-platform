@@ -4,7 +4,9 @@ import { FormEvent, useRef, useState } from "react";
 import { apiRequest, errorText, postJson } from "../../lib/auth";
 import { getLang, Localized, pick, t } from "../../lib/i18n";
 import Gate from "../Gate";
+import type { Me } from "../../lib/useMe";
 import { ErrorNote } from "../shared";
+import { CreateInAws, Stacks } from "./Stacks";
 
 const DraftEditor = dynamic(() => import("./DraftEditor"), { ssr: false, loading: () => <p role="status" className="iac-editor">{t("Loading editor…")}</p> });
 
@@ -47,12 +49,12 @@ function List({ items }: { items: Localized[] }) {
   return <ul className="ui-facts">{items.map(item => <li key={item.en}>{pick(item)}</li>)}</ul>;
 }
 
-function Generator() {
+function Generator({ me }: { me: Me }) {
   const [request, setRequest] = useState(""), [change, setChange] = useState(""), [provider, setProvider] = useState("");
   const [bundle, setBundle] = useState<Bundle | null>(null), [edits, setEdits] = useState<Record<string, string>>({}), [scan, setScan] = useState<Scan | null>(null);
   const [file, setFile] = useState("main.tf"), [inputs, setInputs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(""), [error, setError] = useState(""), [done, setDone] = useState("");
-  const result = useRef<HTMLHeadingElement>(null);
+  const [ordered, setOrdered] = useState(0), result = useRef<HTMLHeadingElement>(null);
   const files = bundle ? { ...bundle.files, ...edits } : {}, edited = Object.keys(edits).length > 0;
 
   async function run(kind: string, work: () => Promise<void>) {
@@ -85,7 +87,7 @@ function Generator() {
   });
 
   return <>
-    <header className="ops-heading"><div><h1>{t("Create infrastructure")}</h1><p>{t("Describe what you need. You get complete Terraform with private networking, encryption and minimal permissions. Nothing is created in your cloud until you approve it in your own pipeline.")}</p></div></header>
+    <header className="ops-heading"><div><h1>{t("Create infrastructure")}</h1><p>{t("Describe what you need. You get complete Terraform with private networking, encryption and minimal permissions. Nothing is created in your cloud before someone approves the plan.")}</p></div></header>
     <form className="ops-panel iac-ask" onSubmit={submit}>
       <label htmlFor="iac-request">{t("What do you need?")}</label>
       <textarea id="iac-request" rows={3} maxLength={2000} required minLength={3} value={request} onChange={e => setRequest(e.target.value)} placeholder={pick(EXAMPLES[0])}
@@ -97,6 +99,7 @@ function Generator() {
       </div>
     </form>
     <ErrorNote text={error} />
+    <Stacks me={me} refresh={ordered} />
 
     {bundle && <>
       <section className="ops-panel" aria-busy={busy !== ""}>
@@ -129,6 +132,8 @@ function Generator() {
           <p className="ops-subtle">{pick(bundle.cost.note)}</p></section>
       </div>
 
+      {bundle.provider === "aws" && <section className="ops-panel"><CreateInAws key={bundle.slug} files={files} missing={bundle.missing_inputs} design={bundle.plan} request={request} onOrdered={() => { setOrdered(n => n + 1); setTimeout(() => document.getElementById("stacks")?.scrollIntoView({ block: "start" }), 400); }} /></section>}
+
       <section className="ops-panel">
         <h3>{t("Files")}</h3>
         <div className="ui-filters"><label className="ui-grow">{t("File")}<select value={file} onChange={e => setFile(e.target.value)}>{Object.keys(files).map(name => <option key={name} value={name}>{name}{name in edits ? ` (${t("edited")})` : ""}</option>)}</select></label>
@@ -142,7 +147,7 @@ function Generator() {
           if (value !== bundle.files[file]) return { ...old, [file]: value };
           const { [file]: _, ...rest } = old; return rest;
         })} />
-        <details><summary>{t("How to deploy")}</summary><ol className="ui-steps">
+        <details><summary>{t("How to deploy with your own pipeline")}</summary><ol className="ui-steps">
           <li>{t("An account administrator runs the bootstrap folder once. It creates encrypted state storage and two short-lived pipeline identities.")}</li>
           <li>{t("Push the files to GitHub and save the printed values as repository variables.")}</li>
           <li>{t("Require a reviewer for the production environment in the repository settings.")}</li>
@@ -152,4 +157,4 @@ function Generator() {
   </>;
 }
 
-export default function Page() { return <main className="ops-workspace"><Gate min="operator">{() => <Generator />}</Gate></main>; }
+export default function Page() { return <main className="ops-workspace"><Gate min="operator">{me => <Generator me={me} />}</Gate></main>; }

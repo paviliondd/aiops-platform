@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     local_admin_password: str = ""
     local_session_minutes: int = Field(default=480, ge=5, le=1440)
 
+    # Encrypts what administrators enter on the Connections page. Empty: derived from local_auth_secret.
+    connections_key: str = ""
+
     # Maps a chat identity to a platform account:
     # {"slack:U012AB3CD": {"username": "alice", "role": "approver"}}
     chatops_identities: str = "{}"

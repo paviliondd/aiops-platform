@@ -3,7 +3,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime
 
 from .audit import AuditFilter, AuditService, _utc_iso
-from .auth import User, require_role
+from .auth import User, require_everything
 from .deps import get_audit_service
 
 router = APIRouter(prefix="/api/audit")
@@ -34,7 +34,7 @@ def list_audit(
     limit: int = Query(50, ge=1, le=200),
     before: int | None = Query(None, ge=1),
     filters: AuditFilter = Depends(audit_filter),
-    _: User = Depends(require_role("approver")),
+    _: User = Depends(require_everything("approver")),
     audit: AuditService = Depends(get_audit_service),
 ) -> dict:
     response.headers["Cache-Control"] = "no-store"
@@ -45,7 +45,7 @@ def list_audit(
 def export_audit(
     before: int | None = Query(None, ge=1),
     filters: AuditFilter = Depends(audit_filter),
-    user: User = Depends(require_role("approver")),
+    user: User = Depends(require_everything("approver")),
     audit: AuditService = Depends(get_audit_service),
 ):
     result = page(audit, 200, before, filters)
@@ -60,7 +60,7 @@ def export_audit(
 
 @router.get("/verify")
 def verify_audit(
-    _: User = Depends(require_role("approver")),
+    _: User = Depends(require_everything("approver")),
     audit: AuditService = Depends(get_audit_service),
 ) -> dict:
     r = audit.verify()

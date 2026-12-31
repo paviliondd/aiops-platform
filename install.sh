@@ -17,7 +17,7 @@ RELEASE="aiops"
 NS="aiops"
 CONTEXT="" ; CLUSTER_ID="" ; CLUSTER_NAME="" ; ENVIRONMENT="" ; NAMESPACES="" ; STORAGE_CLASS="" ; EPHEMERAL=0 ; ADD_STORAGE=0 ; ADD_CLUSTER=0
 REGISTRY="" ; TAG="" ; PUSH=0 ; BUILD="" ; HOST="" ; TLS_SECRET="" ; INGRESS_CLASS="" ; NODE_PORT="" ; LOAD_BALANCER=0 ; LOCAL_ONLY=0 ; PANEL_ADDRESS="" ; PULL_SECRET="" ; PROM_URL=""
-YES=0 ; DRY=0 ; DELETE_DATA=0 ; RESET=0 ; NEW_ENTRY=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; FIXES="" ; DUMP=""
+YES=0 ; DRY=0 ; DELETE_DATA=0 ; RESET=0 ; NEW_ENTRY=0 ; PORT=8080 ; ADDRESS="127.0.0.1" ; SWITCH="" ; DUMP=""
 AI_PROVIDER="" ; AI_MODEL="" ; AI_KEY_ENV="" ; AI_URL="" ; AI_PRICE_IN="" ; AI_PRICE_OUT="" ; CHANNEL="" ; LOG_SOURCES="" ; TRACE_SOURCES="" ; AWS_ACCOUNTS="" ; AWS_WEB=0 ; WATCH_CONFIGMAPS=0
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/aiops"
 TMP="$(mktemp -d)"
@@ -77,6 +77,7 @@ Lệnh
   notify         gửi cảnh báo tới Telegram, Slack, Teams, email, PagerDuty…
   webhook        lấy địa chỉ và token để Grafana, Sentry, CloudWatch… gửi cảnh báo vào
   fixes on|off   cho phép hoặc tắt việc thực thi thay đổi đã duyệt (mặc định: tắt)
+  terraform on|off   cho phép hoặc tắt việc tự tạo tài nguyên AWS theo kế hoạch đã duyệt (mặc định: tắt)
   expose         đổi cách truy cập: cổng, tên miền, Load Balancer; --new-entry để đổi địa chỉ bí mật
   doctor         tìm lỗi thường gặp và cách sửa
   backup         sao lưu database ngay; --to TỆP để chép thêm một bản về máy này
@@ -128,6 +129,7 @@ Commands
   notify         send alerts to Telegram, Slack, Teams, email, PagerDuty…
   webhook        show the address and token for Grafana, Sentry, CloudWatch… to push alerts in
   fixes on|off   allow or stop running approved changes (default: off)
+  terraform on|off   allow or stop creating AWS resources from approved plans (default: off)
   expose         change the way in: port, domain name, load balancer; --new-entry for a new secret address
   doctor         find common problems and how to fix them
   backup         back up the database now; --to FILE also copies one to this machine
@@ -927,13 +929,26 @@ public_url() { find_helm; h get values "$RELEASE" -a -o json 2>/dev/null | sed -
 
 cmd_fixes() {
   installed
-  case "$FIXES" in
+  case "$SWITCH" in
     on) warn "Bộ thực thi được quyền sửa Deployment và StatefulSet trong các namespace được theo dõi. Mỗi thay đổi vẫn phải có người khác duyệt." "The executor may change Deployments and StatefulSets in the watched namespaces. Every change still needs approval from someone else."
         confirm "Bật?" "Turn on?" || exit 0; printf '{"executor":{"enabled":true}}' > "$TMP/values.json" ;;
     off) printf '{"executor":{"enabled":false}}' > "$TMP/values.json" ;;
     *) die "Dùng: ./install.sh fixes on hoặc off" "Use: ./install.sh fixes on or off" ;;
   esac
-  apply_chart "$TMP/values.json"; ok "Thực thi thay đổi: $FIXES" "Running changes: $FIXES"
+  apply_chart "$TMP/values.json"; ok "Thực thi thay đổi: $SWITCH" "Running changes: $SWITCH"
+}
+
+cmd_terraform() {
+  installed
+  case "$SWITCH" in
+    on) warn "Phần chạy Terraform sẽ tạo và xóa tài nguyên trong tài khoản AWS bạn khai báo ở trang Kết nối. Mỗi kế hoạch phải có quản trị viên khác duyệt. AWS tính tiền các tài nguyên này." "The Terraform service creates and removes resources in the AWS account you add on the Connections page. Every plan needs approval from another administrator. AWS charges for these resources."
+        confirm "Bật?" "Turn on?" || exit 0; printf '{"provisioner":{"enabled":true}}' > "$TMP/values.json" ;;
+    off) local busy; busy=$(kn exec aiops-postgres-0 -- psql -U aiops -d aiops -tAc "select count(*) from documents where kind='stack' and document->>'status'='applying'" 2>/dev/null || echo 0)
+        [ "${busy:-0}" = 0 ] || die "Terraform đang tạo tài nguyên. Hãy đợi xong rồi tắt." "Terraform is creating resources. Turn it off when that is done."
+        printf '{"provisioner":{"enabled":false}}' > "$TMP/values.json" ;;
+    *) die "Dùng: ./install.sh terraform on hoặc off" "Use: ./install.sh terraform on or off" ;;
+  esac
+  apply_chart "$TMP/values.json"; ok "Tạo tài nguyên bằng Terraform: $SWITCH" "Creating resources with Terraform: $SWITCH"
 }
 
 cmd_backup() {
@@ -1047,7 +1062,7 @@ while [ $# -gt 0 ]; do
     --port) PORT=$2; shift ;; --address) ADDRESS=$2; shift ;; --provider) AI_PROVIDER=$2; shift ;; --model) AI_MODEL=$2; shift ;; --key-env) AI_KEY_ENV=$2; shift ;; --url) AI_URL=$2; shift ;;
     --price-in) AI_PRICE_IN=$2; shift ;; --price-out) AI_PRICE_OUT=$2; shift ;; --channel) CHANNEL=$2; shift ;; --log-sources) LOG_SOURCES=$2; shift ;; --trace-sources) TRACE_SOURCES=$2; shift ;; --aws) AWS_ACCOUNTS=$2; shift ;; --aws-web-identity) AWS_WEB=1 ;; --watch-configmaps) WATCH_CONFIGMAPS=1 ;; --lang) L=$2; shift ;; --from|--to) DUMP=$2; shift ;;
     -y|--yes) YES=1 ;; --dry-run) DRY=1 ;; --delete-data) DELETE_DATA=1 ;; -h|--help|help) COMMAND=help ;; --version) echo "$VERSION"; exit 0 ;;
-    on|off) FIXES=$1 ;;
+    on|off) SWITCH=$1 ;;
     -*) die "Không có tùy chọn $1. Xem: ./install.sh help" "Unknown option $1. See: ./install.sh help" ;;
     *) [ -z "$COMMAND" ] || die "Chỉ dùng một lệnh mỗi lần." "Use one command at a time."; COMMAND=$1 ;;
   esac
@@ -1066,6 +1081,6 @@ case "${COMMAND:-menu}" in
   menu) if tty; then need_cluster ask; menu; else usage; fi ;;
   install|upgrade) need_cluster "$([ "$DRY" = 1 ] || echo ask)"; cmd_install ;;
   detect) need_cluster; choose_context; detect; show_cluster ;;
-  status|info|open|password|ai|notify|webhook|fixes|expose|doctor|backup|restore|uninstall) need_cluster; choose_context; detect; "cmd_$COMMAND" ;;
+  status|info|open|password|ai|notify|webhook|fixes|terraform|expose|doctor|backup|restore|uninstall) need_cluster; choose_context; detect; "cmd_$COMMAND" ;;
   *) die "Không có lệnh $COMMAND. Xem: ./install.sh help" "Unknown command $COMMAND. See: ./install.sh help" ;;
 esac

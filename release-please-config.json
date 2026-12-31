@@ -22,6 +22,7 @@
         "install.sh",
         "apps/api/app/version.py",
         {"type": "generic", "path": "deploy/helm/aiops/Chart.yaml"},
+        {"type": "generic", "path": "deploy/argocd/application.yaml"},
         {"type": "json", "path": "apps/web/package.json", "jsonpath": "$.version"},
         {"type": "json", "path": "apps/web/package-lock.json", "jsonpath": "$.version"},
         {"type": "json", "path": "apps/web/package-lock.json", "jsonpath": "$.packages[''].version"}

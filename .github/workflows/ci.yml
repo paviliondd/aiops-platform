@@ -69,7 +69,7 @@ jobs:
       - name: Installer
         run: |
           bash -n install.sh
-          shellcheck -S warning install.sh scripts/demo-incident.sh scripts/check_panel.sh scripts/dev/check_chart.sh
+          shellcheck -S warning install.sh scripts/demo-incident.sh scripts/check_panel.sh scripts/dev/*.sh deploy/argocd/prepare.sh
       - name: Chart renders in every supported shape
         run: |
           scripts/dev/check_chart.sh

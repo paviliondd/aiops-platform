@@ -2,6 +2,8 @@
 
 Log của pod trong cụm được đọc sẵn. Trang này dành cho log nằm ở nơi khác. Dòng lỗi được che bí mật, gom nhóm và học giống log của pod, và nằm trong nhóm **Hệ thống khác**.
 
+**Trên giao diện:** mở **Cài đặt → Kết nối** và chọn Loki, Elasticsearch, Graylog hoặc Splunk. CloudWatch Logs khai báo bằng tệp như dưới đây. Có hiệu lực sau vài giây. Xem [Kết nối](CONNECTIONS.md). Khai báo bằng tệp khi cần đủ mọi trường.
+
 1. Viết tệp `sources.json`:
 
 ```json

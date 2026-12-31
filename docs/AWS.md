@@ -6,9 +6,22 @@ Trang này khác với [chi phí AWS](FINOPS.md). Hai phần dùng role riêng v
 
 ## Bật trong ba bước
 
+**Cách nhanh nhất:** mở **Cài đặt → Kết nối**, bấm **AWS, chỉ xem**, rồi **Xem các bước trên AWS**. AIOps soạn sẵn mọi đoạn JSON với số tài khoản của bạn, chỉ rõ dán vào đâu, rồi cho nhập khóa ngay trên trang. Phần dưới dành cho người muốn tự làm hoặc khai báo bằng tệp.
+
 ### 1. Tạo role trong tài khoản AWS cần theo dõi
 
-Tạo role tên `aiops-reader` với đúng chính sách sau. Trang AWS cũng hiện chính sách này để bạn sao chép.
+Một role có **hai tài liệu khác nhau**. Dán nhầm chỗ là lỗi hay gặp nhất.
+
+| | Permissions policy | Trust policy |
+|---|---|---|
+| Nói điều gì | Role **được làm gì** | **Ai** được dùng role |
+| Luôn có | `Resource` | `Principal` |
+| Không bao giờ có | `Principal` | `Resource` |
+| Dán vào | IAM, Policies, Create policy, JSON | IAM, Roles, Create role, **Custom trust policy** |
+
+Nếu ô **Custom trust policy** báo *Missing Principal* hoặc *Unsupported Resource*, bạn đang dán permissions policy vào đó.
+
+Tạo policy tên `aiops-reader` với đúng nội dung sau. Đây là **permissions policy**:
 
 ```json
 {
@@ -72,7 +85,21 @@ Cài với thêm `--aws-web-identity`, hoặc `aws.webIdentity: true` khi dùng 
 
 **Cách B.** Gắn một role gốc vào ServiceAccount `aiops-reader`, cho role gốc quyền `sts:AssumeRole` trên role ở bước 1, và cho role ở bước 1 tin role gốc. Với IRSA, đặt `readerServiceAccountAnnotations` trong `values.yaml`. Pod Identity không cần sửa chart.
 
-**Cách C.** Tạo một IAM user chỉ có quyền `sts:AssumeRole` trên role ở bước 1. Trust policy của role tin user đó và đòi một mã riêng (external ID). Đưa khóa vào Secret của cụm:
+**Cách C.** Tạo một IAM user tên `aiops` chỉ có quyền `sts:AssumeRole` trên role ở bước 1. Khi tạo role `aiops-reader`, chọn **Custom trust policy** và dán đoạn sau, rồi gắn policy ở bước 1. Đổi mã tài khoản và thay `MA_RIENG` bằng một chuỗi ngẫu nhiên (external ID):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {"AWS": "arn:aws:iam::111122223333:user/aiops"},
+    "Action": "sts:AssumeRole",
+    "Condition": {"StringEquals": {"sts:ExternalId": "MA_RIENG"}}
+  }]
+}
+```
+
+Nhập khóa ở trang **Kết nối**, hoặc đưa vào Secret của cụm:
 
 ```bash
 read -rp "Access key ID: " ID && read -rsp "Secret: " KEY && read -rsp "External ID: " EXT && kubectl -n aiops patch secret aiops-integrations -p "{\"stringData\":{\"AWS_ACCESS_KEY_ID\":\"$ID\",\"AWS_SECRET_ACCESS_KEY\":\"$KEY\",\"AWS_EXTERNAL_ID\":\"$EXT\"}}"; unset ID KEY EXT

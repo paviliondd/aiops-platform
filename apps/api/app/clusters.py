@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from aiops_scrubber import scrub, scrub_text
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 NAME = r"^[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?$"
 LABEL = r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$"
@@ -57,6 +57,8 @@ class ClusterConfig(BaseModel):
     sandbox_proxy: str = Field(default="http://egress-proxy:3128", pattern=r"^http://[a-z0-9][a-z0-9.-]*:[0-9]{1,5}$")
     prometheus_url: str | None = None
     prometheus_ca_file: str | None = None
+    prometheus_username_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{1,63}$")
+    prometheus_token_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{1,63}$")  # a token, or the password when a user name is set
     error_rate_query: str | None = None
     latency_query: str | None = None
     max_error_rate: float = Field(default=0.05, ge=0, le=1, allow_inf_nan=False)
@@ -77,26 +79,41 @@ class ClusterConfig(BaseModel):
         for origin in (self.sandbox_server, self.prometheus_url):
             if not origin: continue
             u = urlsplit(origin)
-            # Prometheus inside the same cluster is normally plain HTTP. It never receives a credential.
+            # Prometheus inside the same cluster is normally plain HTTP. Hosted ones live under a path, such as /api/prom.
             internal = origin == self.prometheus_url and (u.hostname or "").endswith((".svc", ".svc.cluster.local"))
-            if u.scheme not in (("https", "http") if internal else ("https",)) or not u.hostname or u.username or u.password or u.path not in ("", "/") or u.query or u.fragment:
+            if u.scheme not in (("https", "http") if internal else ("https",)) or not u.hostname or u.username or u.password or (u.path not in ("", "/") and origin != self.prometheus_url) or u.query or u.fragment:
                 raise ValueError("Invalid sandbox origin")
         for path in (self.ca_file, self.token_file, *([self.write_token_file] if self.write_token_file else []), *([self.prometheus_ca_file] if self.prometheus_ca_file else [])):
             if not Path(path).is_absolute():
                 raise ValueError("Credential references must be absolute paths")
         return self
 
+    # The namespaces one person is limited to. Never part of the stored form, so approvals made by different people still match.
+    _only: frozenset | None = PrivateAttr(default=None)
+
+    def limited_to(self, names) -> "ClusterConfig":
+        copy = self.model_copy(); copy._only = frozenset(names)
+        return copy
+
+    def unlimited(self) -> "ClusterConfig":
+        if self._only is None: return self
+        copy = self.model_copy(); copy._only = None
+        return copy
+
     @property
     def discovers_namespaces(self) -> bool:
         return ALL in self.namespaces
 
     def allows(self, ns: str) -> bool:
-        if ns in PROTECTED_NAMESPACES or ns in self.exclude_namespaces:
+        if ns in PROTECTED_NAMESPACES or ns in self.exclude_namespaces or self._only is not None and ns not in self._only:
             return False
         return bool(re.fullmatch(LABEL, ns)) if self.discovers_namespaces else ns in self.namespaces
 
     def visible_to(self, user) -> bool:
-        return user.role == "admin" or user.sub in self.subjects or ALL in self.subjects
+        limits = getattr(user, "scopes", None)
+        if limits is not None and self.id not in limits: return False
+        # Being in a team that names this cluster is as good as being listed by the installer.
+        return user.role == "admin" or limits is not None or user.sub in self.subjects or ALL in self.subjects
 
     def public(self):
         names, reachable = namespace_directory.lookup(self)
@@ -125,7 +142,14 @@ class Registry:
             raise ClusterError("cluster_not_found", 404)
         if user is not None and not cfg.visible_to(user):
             raise ClusterError("cluster_forbidden", 403)
-        return cfg
+        return narrowed(cfg, user) if user is not None else cfg
+
+
+def narrowed(cfg, user):
+    """The cluster as this person may see it."""
+    limits = getattr(user, "scopes", None)
+    names = (limits or {}).get(cfg.id, ())
+    return cfg if limits is None or ALL in names else cfg.limited_to(names)
 
 
 def short_token(path: str) -> str:
@@ -328,6 +352,9 @@ class NamespaceDirectory:
 
     def lookup(self, cfg: ClusterConfig) -> tuple[tuple[str, ...], bool]:
         """Return (names, reachable). On failure the last known names are kept."""
+        if cfg._only is not None:
+            names, reachable = self.lookup(cfg.unlimited())
+            return tuple(n for n in names if n in cfg._only), reachable
         if not cfg.discovers_namespaces:
             return cfg.namespaces, True
         with self.lock:
@@ -362,12 +389,34 @@ def external_sources() -> set[str]:
     except (ValueError, AttributeError): return set(ALERT_SOURCES)
 
 
+def seen_by(registry, user) -> list:
+    """The clusters of this person, each cut down to what they may see. Lists start from here, never from the registry itself."""
+    return [narrowed(c, user) for c in registry.clusters.values() if c.visible_to(user)]
+
+
 def visible_scopes(registry, user) -> dict[str, set[str]]:
     """Cluster id to namespaces the user may see now."""
-    scopes = {c.id: {*namespaces_of(c), CLUSTER_WIDE} for c in registry.clusters.values() if c.visible_to(user)}
+    scopes = {c.id: {*namespaces_of(c), *([CLUSTER_WIDE] if c._only is None else [])} for c in seen_by(registry, user)}
     # Nothing ties an external service to a cluster, so only people who may see every cluster see these.
-    if user.role == "admin" or len(scopes) == len(registry.clusters): scopes[EXTERNAL] = external_sources()
+    if user.role == "admin" or getattr(user, "scopes", None) is None and len(scopes) == len(registry.clusters): scopes[EXTERNAL] = external_sources()
     return scopes
+
+
+def covers(scopes, cluster_id, namespace) -> bool:
+    """Whether a rule for this place is inside what the person may see. No namespace means the whole cluster."""
+    return (namespace or CLUSTER_WIDE) in scopes.get(cluster_id, ())
+
+
+def check_document(registry, user, document) -> None:
+    """An approval may be read, decided and run only by someone who may see every namespace it touches."""
+    binding = document.get("binding") or {}
+    limited = getattr(user, "scopes", None) is not None
+    if not binding.get("cluster_id"):
+        if limited: raise ClusterError("namespace_forbidden", 403)
+        return
+    cfg = registry.get(binding["cluster_id"], user)
+    names = {a.get("namespace") for a in document.get("actions") or []} | {(((binding.get("document") or {}).get("context")) or {}).get("namespace")} - {None}
+    if limited and (not names or not all(cfg.allows(str(n)) for n in names)): raise ClusterError("namespace_forbidden", 403)
 
 
 def safe_manifest(obj: dict) -> dict:

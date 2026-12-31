@@ -1,0 +1,41 @@
+# What the AIOps application may do in Argo CD: one repository, one namespace, and only the kinds the chart contains.
+# A mistake or a stolen account in this project cannot touch the rest of the cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: aiops
+  namespace: argocd
+spec:
+  description: AIOps control panel
+  sourceRepos:
+    - https://github.com/paviliondd/aiops-platform.git
+    # Add your own repository here when your values live there.
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: aiops}
+  # Reading the cluster needs these two. Argo CD must be allowed to grant them.
+  clusterResourceWhitelist:
+    - {group: rbac.authorization.k8s.io, kind: ClusterRole}
+    - {group: rbac.authorization.k8s.io, kind: ClusterRoleBinding}
+  namespaceResourceWhitelist:
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: PersistentVolumeClaim}
+    - {group: "", kind: Service}
+    - {group: "", kind: ServiceAccount}
+    - {group: apps, kind: Deployment}
+    - {group: apps, kind: StatefulSet}
+    - {group: batch, kind: CronJob}
+    - {group: batch, kind: Job}
+    - {group: networking.k8s.io, kind: Ingress}
+    - {group: networking.k8s.io, kind: NetworkPolicy}
+    - {group: rbac.authorization.k8s.io, kind: Role}
+    - {group: rbac.authorization.k8s.io, kind: RoleBinding}
+  # Secrets are not in the list on purpose: they are made in the cluster and never pass through Git or Argo CD.
+  orphanedResources:
+    warn: true
+  roles:
+    - name: deployer
+      description: May look at the application and start a sync. Bind it to a group of your single sign-on.
+      policies:
+        - p, proj:aiops:deployer, applications, get, aiops/*, allow
+        - p, proj:aiops:deployer, applications, sync, aiops/*, allow
+      groups: []

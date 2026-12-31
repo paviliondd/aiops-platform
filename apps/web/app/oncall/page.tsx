@@ -79,7 +79,7 @@ function OnCall({ me }: { me: Me }) {
     <header className="ops-heading"><div><h1>{data.schedules.length ? t("On call now: {names}", { names: [...new Set(data.schedules.map(s => s.now.username))].join(", ") }) : t("On-call")}</h1><p>{t("Who gets paged, and who is next when nobody answers.")}</p></div>
       {admin && <button className="ops-button" onClick={() => setEdit("new")}>{t("New schedule")}</button>}</header>
     <ErrorNote text={error || failed} />
-    {!data.delivery.enabled && <p className="ops-callout">{t("Alerts are off on the server, so nobody can be paged. Run ./install.sh notify to add a channel.")}</p>}
+    {!data.delivery.enabled && <p className="ops-callout">{t("No channel is on, so nobody can be paged.")} <a href="/connections">{t("Connect one")}</a></p>}
     {unreachable.length > 0 && <p className="ops-callout">{t("No contact details for: {names}. They cannot be paged.", { names: unreachable.join(", ") })}</p>}
     {edit && <ScheduleForm key={edit === "new" ? "new" : edit.id} start={edit === "new" ? null : edit} onDone={saved => { setEdit(null); if (saved) void reload(); }} />}
     {data.schedules.map(s => <section className="ops-panel" key={s.id}><h2>{s.name}</h2>

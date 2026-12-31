@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
 import { t } from "../../lib/i18n";
+import { atLeast, type Me } from "../../lib/useMe";
+import AwsGuide from "../AwsGuide";
 import Gate from "../Gate";
 import { Ago, ChangeRow, Empty, ErrorNote, Severity, useLoad, type Change } from "../shared";
 
@@ -9,12 +11,11 @@ type Finding = { id: string; rule: string; level: string; type: string; resource
 type Resource = { type: string; id: string; region: string; name: string; state: string; facts: Facts };
 type Account = { id: string; account_id: string; regions: string[]; at: string | null; read_at: string | null; error: string | null; coverage: Record<string, string>; resources: Resource[]; findings: Finding[]; truncated: boolean;
   nodes: Record<string, { cluster_id: string; node: string }> };
-type Data = { items: Account[]; policy: object };
+type Data = { items: Account[];  };
 
-function Setup({ policy }: { policy: object }) {
+function Setup({ me }: { me: Me }) {
   return <section className="ops-panel"><Empty title={t("AWS is not connected")}>{t("AIOps can watch the machines, load balancers, databases and alarms next to your clusters. It only reads.")}</Empty>
-    <ol className="aws-steps"><li>{t("Create a role in the account with this policy and nothing else.")}<details><summary>{t("The policy AIOps needs")}</summary><pre className="ops-code">{JSON.stringify(policy, null, 2)}</pre></details></li>
-      <li>{t("Let AIOps assume that role, as the guide docs/AWS.md describes.")}</li><li>{t("Install again with your list of accounts: ./install.sh install --aws accounts.json")}</li></ol></section>;
+    {atLeast(me.role, "admin") ? <a className="ops-button" href="/connections#aws_watch">{t("Connect AWS")}</a> : <><p>{t("Prepare the role below, then give the result to an administrator.")}</p><AwsGuide purpose="read" /></>}</section>;
 }
 
 const words = (facts: Facts) => Object.fromEntries(Object.entries(facts).map(([k, v]) => [k, v === null ? "—" : String(v)]));
@@ -39,14 +40,14 @@ function View({ account: a }: { account: Account }) {
   </section>;
 }
 
-function Aws() {
+function Aws({ me }: { me: Me }) {
   const { data, error } = useLoad<Data>("/api/aws", 120), { data: changes } = useLoad<{ items: Change[] }>(data?.items.length ? "/api/aws/changes" : "", 120);
   if (!data) return error ? <ErrorNote text={error} /> : <p role="status">{t("Loading…")}</p>;
   return <>
     <header className="ops-heading"><div><h1>AWS</h1><p>{t("Machines, load balancers, databases and alarms next to your clusters. Read only.")}</p></div></header>
     <ErrorNote text={error} />
-    {data.items.length ? data.items.map(a => <View key={a.id} account={a} />) : <Setup policy={data.policy} />}
+    {data.items.length ? data.items.map(a => <View key={a.id} account={a} />) : <Setup me={me} />}
     {changes && <section className="ops-panel"><h2>{t("Changes in AWS")}</h2>{changes.items.length ? <ul className="ui-changes">{changes.items.map(c => <ChangeRow key={c.id} change={c} />)}</ul> : <p>{t("Nobody changed anything in the last 24 hours.")}</p>}</section>}
   </>;
 }
-export default function Page() { return <main className="ops-workspace"><Gate min="viewer">{() => <Aws />}</Gate></main>; }
+export default function Page() { return <main className="ops-workspace"><Gate min="viewer">{me => <Aws me={me} />}</Gate></main>; }

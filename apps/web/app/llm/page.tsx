@@ -28,7 +28,7 @@ function Ai({ me }: { me: Me }) {
       <h2>{status.configured ? t("AI is on") : t("AI is off")}</h2>
       {status.config_error && <ErrorNote text={status.config_error} />}
       {status.refusal && <ErrorNote text={t(`error:${status.refusal}`)} />}
-      {!status.configured ? <p className="ops-copy">{t("Built-in rules still diagnose incidents. To add AI, run this on the machine that installed AIOps:")} <code>./install.sh ai</code></p>
+      {!status.configured ? <p className="ops-copy">{t("Built-in rules still diagnose incidents.")} {atLeast(me.role, "admin") ? <a href="/connections">{t("Connect an AI provider")}</a> : t("An administrator can connect an AI provider.")}</p>
         : <ul className="ui-findings">{status.providers.map((p, i) => <li key={i}><span className={p.has_key ? "coverage-ok" : "coverage-missing"}>{p.has_key ? t("Key present") : t("Key missing")}</span>
           <div><b>{p.model}</b><p>{i === 0 ? t("{name}, asked first", { name: p.provider }) : t("{name}, asked when the ones above fail", { name: p.provider })}</p></div></li>)}</ul>}
       <div className="ui-budget-day"><p>{t("Spent today: ${spent} of ${total}", { spent: status.spent_today_usd, total: status.daily_budget_usd })}</p>

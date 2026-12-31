@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .audit import AuditService
-from .auth import User, require_role
+from .auth import User, require_role, require_everything
 from .deps import get_audit_service, get_llm_gateway
 from .llm import LLMError, LLMGateway
 
@@ -24,7 +24,7 @@ def status(_: User = Depends(require_role("viewer")), gw: LLMGateway = Depends(g
 @router.get("/usage")
 def usage(
     limit: int = Query(50, ge=1, le=200),
-    _: User = Depends(require_role("approver")),
+    _: User = Depends(require_everything("approver")),
     gw: LLMGateway = Depends(get_llm_gateway),
 ) -> dict:
     return {"items": [r.to_dict() for r in gw.usage.recent(limit)]}

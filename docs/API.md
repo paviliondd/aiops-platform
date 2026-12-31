@@ -36,6 +36,13 @@ Cột vai trò là mức tối thiểu.
 | `GET /api/approvals` | Người xem | Yêu cầu chờ duyệt và đã quyết định |
 | `POST /api/approvals/{id}/approve` | Người duyệt | Duyệt |
 | `POST /api/approvals/{id}/reject` | Vận hành | Từ chối hoặc rút lại |
+| `GET /api/connections`, `POST /api/connections` | Quản trị | Xem và lưu [kết nối](CONNECTIONS.md); không bao giờ trả lại khóa |
+| `POST /api/connections/{key}/test`, `/switch`, `/delete` | Quản trị | Thử, tắt bật, xóa kết nối |
+| `GET /api/auth/users`, `GET /api/auth/teams`, `GET /api/auth/invites` | Quản trị | [Tài khoản, nhóm, lời mời](ACCOUNTS.md) |
+| `POST /api/auth/users/{username}/accept`, `/reject` | Quản trị | Trả lời yêu cầu tài khoản |
+| `GET /api/infra`, `POST /api/infra` | Vận hành | Xem [hạ tầng trên AWS](PROVISIONING.md), lập kế hoạch |
+| `POST /api/infra/{name}/approval`, `/remove` | Vận hành | Gửi duyệt kế hoạch; lập kế hoạch xóa |
+| `POST /api/infra/{name}/apply` | Quản trị | Chạy kế hoạch đã duyệt |
 | `GET /api/services`, `/api/changes`, `/api/error-logs`, `/api/warnings` | Người xem | Dịch vụ, thay đổi, log lỗi, cảnh báo sớm |
 | `GET /api/resources`, `/api/usage/pods`, `/api/capacity`, `/api/slos` | Người xem | Tài nguyên, biểu đồ pod, đề xuất tài nguyên, SLO |
 | `GET /api/coverage` | Người xem | Nguồn nào chưa đọc được |

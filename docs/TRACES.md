@@ -2,6 +2,8 @@
 
 Trace theo một request đi qua từng service. Khi ứng dụng của bạn đã gửi trace vào Tempo hoặc Jaeger, trang sự cố có thêm mục **Request bị lỗi**: request vào từ đâu, đi qua những service nào, hỏng ở service nào.
 
+**Trên giao diện:** mở **Cài đặt → Kết nối** và chọn Tempo hoặc Jaeger. Có hiệu lực sau vài giây. Xem [Kết nối](CONNECTIONS.md). Khai báo bằng tệp khi cần đủ mọi trường.
+
 AIOps chỉ hỏi khi có người mở sự cố hoặc AI phân tích, trong khoảng 15 phút trước và sau lúc bắt đầu. Trace không được lưu lại.
 
 1. Viết tệp `traces.json`:

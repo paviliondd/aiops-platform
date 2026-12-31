@@ -2,6 +2,10 @@
 
 AIOps nhận cảnh báo từ Alertmanager, Grafana, Sentry, AWS CloudWatch, Fluent Bit và mọi hệ thống gửi được JSON.
 
+**Trên giao diện:** mở **Cài đặt → Kết nối** và chọn hệ thống trong phần **Nhận cảnh báo**. Trang tạo mã bí mật và cho sẵn địa chỉ để chép. Có hiệu lực sau vài giây. Xem [Kết nối](CONNECTIONS.md).
+
+Bằng dòng lệnh:
+
 ```bash
 ./install.sh webhook
 ```

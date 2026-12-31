@@ -16,7 +16,8 @@ from jwt.exceptions import PyJWKClientConnectionError
 
 from .audit import AuditService
 from .config import settings
-from .deps import get_audit_service
+from .deps import get_audit_service, get_documents
+from . import teams
 from .local_auth import LocalAuth, LocalAuthError, PostgresUserStore
 
 # Thu tu tang dan: vai tro cao hon bao gom quyen cua vai tro thap hon.
@@ -33,6 +34,8 @@ class User:
     email: str | None
     roles: list[str]
     role: str | None  # vai tro cao nhat trong cac vai tro hop le
+    # None: every cluster the installer opened to this person. Otherwise cluster id to namespaces, ("*",) for all of them.
+    scopes: dict[str, list[str]] | None = None
 
 
 def get_signing_key(token: str):
@@ -74,14 +77,19 @@ def get_local_auth() -> LocalAuth:
 _BEFORE_PASSWORD_CHANGE = {"/api/me", "/api/auth/password"}
 
 
-def _local_user(token: str, path: str, auth: LocalAuth) -> "User":
+def _local_user(token: str, path: str, auth: LocalAuth, documents) -> "User":
     try:
         row = auth.verify(token)
     except LocalAuthError:
         raise _unauthorized("Token khong hop le hoac da het han") from None
     if row["must_change"] and path not in _BEFORE_PASSWORD_CHANGE:
         raise HTTPException(status_code=403, detail={"code": "password_change_required"})
-    return User(sub="local:" + row["username"], username=row["username"], email=None, roles=[row["role"]], role=row["role"])
+    return account_user(row, documents)
+
+
+def account_user(row, documents) -> "User":
+    limits = None if row["role"] == "admin" or row["teams"] is None else teams.scopes_of(documents(), row["teams"])
+    return User(sub="local:" + row["username"], username=row["username"], email=None, roles=[row["role"]], role=row["role"], scopes=limits)
 
 
 def current_user(
@@ -94,7 +102,7 @@ def current_user(
     token = creds.credentials
     if settings.auth_mode == "local":
         provider = request.app.dependency_overrides.get(get_local_auth, get_local_auth)
-        return _local_user(token, request.url.path, provider())
+        return _local_user(token, request.url.path, provider(), request.app.dependency_overrides.get(get_documents, get_documents))
     try:
         key = get_signing_key(token)
         claims = jwt.decode(
@@ -151,6 +159,17 @@ def require_role(minimum: str):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Can vai tro toi thieu: {minimum}",
             )
+        return user
+
+    return checker
+
+
+def require_everything(minimum: str):
+    """For pages that show the whole installation at once, such as the audit log. People limited to teams do not see them."""
+    role = require_role(minimum)
+
+    def checker(user: User = Depends(role)) -> User:
+        if user.scopes is not None: raise HTTPException(status_code=403, detail={"code": "needs_every_namespace"})
         return user
 
     return checker

@@ -7,7 +7,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import re
 import smtplib
 import ssl
@@ -20,6 +19,7 @@ from urllib.error import HTTPError
 
 from aiops_scrubber import scrub_text
 from .config import settings
+from .runtime_env import ENV
 
 EMAIL = re.compile(r'^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$')
 SLACK_WEBHOOK = re.compile(r'https://hooks\.slack\.com/services/[A-Z0-9]{4,32}/[A-Z0-9]{4,32}/[A-Za-z0-9_-]{16,128}')
@@ -192,7 +192,7 @@ def teams_card(row, text=None):
 class Notifier:
     def __init__(self, channels, enabled=False, env=None, post=telegram_post, smtp=smtplib.SMTP_SSL,outbox_enabled=False,revision='initial',
                  slack=slack_post,teams=teams_post,providers=None,contacts=None,templates=None,suppressor=None):
-        self.channels,self.enabled,self.env,self.post,self.smtp=channels,enabled,os.environ if env is None else env,post,smtp
+        self.channels,self.enabled,self.env,self.post,self.smtp=channels,enabled,ENV if env is None else env,post,smtp
         self.slack,self.teams=slack,teams
         self.providers={'lark':lark_post,'viber':viber_post,**(providers or {})}
         self.outbox_enabled,self.revision=outbox_enabled,revision

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -21,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .clusters import EXTERNAL, LABEL
 from .incident_history import _time
 from .logsources import ENV, check_url
+from .runtime_env import ENV as ENV_VALUES
 
 BEFORE, AFTER = timedelta(minutes=15), timedelta(minutes=15)
 TRACES, READ, LIMIT = 20, 8, 5_000_000
@@ -156,7 +156,7 @@ def around(row, sources, snapshots, now=None, env=None, transport=None) -> dict:
     if source is None or row["cluster_id"] == EXTERNAL or row["workload"]["kind"] == "Node": return {"state": "not_configured", "items": [], "broke_in": []}
     opened = _time(row.get("opened_at") or row["first_seen"])
     try:
-        with httpx.Client(base_url=source.url.rstrip("/"), timeout=8, trust_env=False, follow_redirects=False, transport=transport, headers=_headers(source, os.environ if env is None else env)) as client:
+        with httpx.Client(base_url=source.url.rstrip("/"), timeout=8, trust_env=False, follow_redirects=False, transport=transport, headers=_headers(source, ENV_VALUES if env is None else env)) as client:
             items = _find(source, names_of(row, snapshots), opened - BEFORE, min(now, opened + AFTER), client)
     except TraceError as error: return {"state": error.code, "items": [], "broke_in": []}
     items.sort(key=lambda i: i["at"], reverse=True)
@@ -171,7 +171,7 @@ def for_model(found) -> list[dict]: return [{k: i[k] for k in ("broke_in", "oper
 def reachable(source, env=None, transport=None) -> str:
     """'available' or why not. Used by the coverage page's hourly check."""
     try:
-        with httpx.Client(base_url=source.url.rstrip("/"), timeout=5, trust_env=False, follow_redirects=False, transport=transport, headers=_headers(source, os.environ if env is None else env)) as client:
+        with httpx.Client(base_url=source.url.rstrip("/"), timeout=5, trust_env=False, follow_redirects=False, transport=transport, headers=_headers(source, ENV_VALUES if env is None else env)) as client:
             if source.type == "tempo": _get(client, "/api/search", limit=1)
             else: _get(client, "/api/services")
         return "available"

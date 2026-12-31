@@ -33,7 +33,12 @@ Gõ tiếp vào ô **Thay đổi thiết kế này**, ví dụ "thêm Postgres v
 
 ## Triển khai
 
-AIOps **không tự tạo tài nguyên cloud**. Tệp ZIP có đủ để chạy qua GitHub Actions với người duyệt:
+Có hai cách, đều cần người duyệt:
+
+- **Ngay trong AIOps**, với AWS: xem [Tạo tài nguyên AWS từ AIOps](PROVISIONING.md). Phần này tắt sẵn.
+- **Qua pipeline của bạn**, với cả ba nhà cung cấp, như dưới đây.
+
+Tệp ZIP có đủ để chạy qua GitHub Actions:
 
 | Thư mục | Nội dung |
 |---|---|

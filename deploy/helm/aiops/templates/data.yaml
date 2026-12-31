@@ -8,7 +8,10 @@ spec:
 ---
 apiVersion: apps/v1
 kind: StatefulSet
-metadata: {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-postgres") | nindent 2 }}
+metadata:
+  {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-postgres") | nindent 2 }}
+  # The database is never removed by a sync, not even when a wrong value makes it disappear from the chart.
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
 spec:
   serviceName: aiops-postgres
   replicas: 1
@@ -100,8 +103,8 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-backup") | nindent 2 }}
-  # Backups outlive the release on purpose.
-  annotations: {helm.sh/resource-policy: keep}
+  # Backups outlive the release on purpose. Many clusters create the disk only when the first backup runs, so waiting for it is not a problem.
+  annotations: {helm.sh/resource-policy: keep, argocd.argoproj.io/sync-options: "Prune=false,Delete=false", argocd.argoproj.io/ignore-healthcheck: "true"}
 spec:
   accessModes: [ReadWriteOnce]
   {{- with .Values.persistence.storageClass }}
@@ -119,45 +122,19 @@ spec:
   failedJobsHistoryLimit: 2
   jobTemplate:
     spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 1800
-      ttlSecondsAfterFinished: 604800 # also cleans up after ./install.sh backup
-      template:
-        metadata:
-          labels:
-            app.kubernetes.io/name: aiops-backup
-            {{- include "aiops.labels" . | nindent 12 }}
-        spec:
-          restartPolicy: Never
-          automountServiceAccountToken: false
-          {{- include "aiops.pullSecrets" . | nindent 10 }}
-          securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 999) | nindent 12 }}
-          containers:
-            - name: backup
-              image: {{ .Values.images.postgres }}
-              imagePullPolicy: {{ .Values.images.pullPolicy }}
-              command: [bash, -ceu]
-              args:
-                - |
-                  set -o pipefail
-                  # Networks that enforce policies let a new pod in only after a few seconds.
-                  for _ in $(seq 60); do pg_isready -q -h aiops-postgres && break; sleep 1; done
-                  file=/backup/aiops-$(date -u +%Y%m%dT%H%M%SZ).dump
-                  pg_dump -h aiops-postgres -U aiops -d aiops -Fc -f "$file.part"
-                  # A dump that cannot be listed cannot be restored.
-                  test "$(pg_restore --list "$file.part" | grep -c 'TABLE DATA')" -ge 5
-                  mv "$file.part" "$file"
-                  ls -1t /backup/aiops-*.dump | tail -n +{{ add1 .Values.backup.keep }} | xargs -r rm --
-                  ls -lh "$file"
-                  # The API reads this line and says so when no new one arrives. The backup is good either way.
-                  psql -h aiops-postgres -U aiops -d aiops -qc "INSERT INTO collector_status (id, at, document) VALUES ('backup', now(), jsonb_build_object('every_seconds', {{ mul .Values.backup.maxAgeHours 1200 }}, 'bytes', $(stat -c %s "$file"), 'kept', $(ls -1 /backup/aiops-*.dump | wc -l))) ON CONFLICT (id) DO UPDATE SET at=EXCLUDED.at, document=EXCLUDED.document" || echo "the backup is good, but its time was not recorded"
-              env:
-                - name: PGPASSWORD
-                  valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: POSTGRES_PASSWORD}}
-              securityContext: {{- include "aiops.containerSecurity" . | nindent 16 }}
-              resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
-              volumeMounts: [{name: backup, mountPath: /backup}, {name: tmp, mountPath: /tmp}]
-          volumes:
-            - {name: backup, persistentVolumeClaim: {claimName: aiops-backup}}
-            - {name: tmp, emptyDir: {}}
+      {{- include "aiops.backupJob" . | nindent 6 }}
+{{- if .Values.backup.beforeUpgrade }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "aiops.meta" (dict "ctx" $ "name" "aiops-backup-before-upgrade") | nindent 2 }}
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  {{- include "aiops.backupJob" . | nindent 2 }}
+{{- end }}
 {{- end }}

@@ -30,6 +30,7 @@ Những lần `./install.sh install` sau giữ lại các giá trị này. Khóa
 | `notify` | Thêm kênh cảnh báo |
 | `webhook` | Xem địa chỉ và mã để hệ thống khác gửi cảnh báo vào |
 | `fixes on`, `fixes off` | Cho phép hoặc ngừng chạy thay đổi đã duyệt |
+| `terraform on`, `terraform off` | Bật hoặc tắt việc [tạo tài nguyên AWS](PROVISIONING.md) từ kế hoạch đã duyệt |
 | `backup`, `restore` | [Sao lưu và khôi phục](BACKUP.md) |
 | `uninstall` | Gỡ, giữ dữ liệu; `--delete-data` xóa hẳn |
 
@@ -98,7 +99,7 @@ Chart nằm ở `deploy/helm/aiops`. Các giá trị trong bảng là mặc đ�
 | `llm.providers` | `[]` | Danh sách mô hình, thử lần lượt từ trên xuống. Xem [AI phân tích](AI-ANALYSIS.md) |
 | `llm.dailyBudgetUsd` | `5` | Mức trần chi phí mỗi ngày |
 | `llm.autoAnalyze` | `true` | Tự phân tích sự cố mới |
-| `notifications.channels` | `[]` | Kênh gửi. Nên thêm bằng `./install.sh notify` |
+| `notifications.channels` | `[]` | Kênh gửi. Nên thêm ở [trang Kết nối](CONNECTIONS.md) |
 | `notifications.sendResolved` | `true` | Gửi tin khi sự cố kết thúc |
 | `chatopsIdentities` | `{}` | Người dùng chat được phép duyệt. Xem [duyệt từ ứng dụng chat](ON-CALL.md#duyet-tu-ung-dung-chat) |
 
@@ -119,6 +120,9 @@ Chart nằm ở `deploy/helm/aiops`. Các giá trị trong bảng là mặc đ�
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
 | `executor.enabled` | `false` | Tạo tài khoản có quyền ghi và phần chạy thay đổi. Đổi bằng `./install.sh fixes on` |
+| `provisioner.enabled` | `false` | Chạy Terraform cho kế hoạch đã duyệt. Đổi bằng `./install.sh terraform on` |
+| `images.api`, `images.web` | trống | Trống là image công khai đúng phiên bản của chart |
+| `images.terraform` | xem `values.yaml` | Image chứa Terraform, ghim theo mã băm |
 
 ### Lưu trữ
 
@@ -137,6 +141,7 @@ Chart nằm ở `deploy/helm/aiops`. Các giá trị trong bảng là mặc đ�
 | `backup.keep` | `14` | Số bản giữ lại |
 | `backup.maxAgeHours` | `30` | Báo khi bản tốt gần nhất cũ hơn mức này; `0` là không báo |
 | `backup.size` | `5Gi` | Ổ đĩa của bản sao lưu |
+| `backup.beforeUpgrade` | `false` | Sao lưu trước mỗi lần `helm upgrade` hoặc đồng bộ của [Argo CD](ARGOCD.md); hỏng thì dừng nâng cấp. Chỉ bật sau lần cài đầu |
 
 ### Truy cập và mạng
 
@@ -154,7 +159,7 @@ Chart nằm ở `deploy/helm/aiops`. Các giá trị trong bảng là mặc đ�
 
 ## Khóa trong Secret aiops-integrations
 
-`install.sh` ghi giúp phần lớn. Tự thêm thì dùng `kubectl patch` rồi khởi động lại `aiops-api` và `aiops-collector`.
+Cách dễ nhất là nhập ở [trang Kết nối](CONNECTIONS.md); khóa nhập ở đó không nằm trong Secret này. `install.sh` cũng ghi giúp phần lớn. Tự thêm thì dùng `kubectl patch` rồi khởi động lại `aiops-api` và `aiops-collector`.
 
 | Biến | Dùng cho |
 |---|---|

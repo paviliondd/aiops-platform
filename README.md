@@ -28,13 +28,15 @@ Chỉ muốn xem giao diện trên máy có Docker thì xem [chạy thử](docs/
 - **Kiểm định** 10 phút sau mỗi thay đổi và tự hoàn tác khi không ổn.
 - **Học** từ nguyên nhân mà con người đã xác nhận để gợi ý cho lần sau.
 - **Cảnh báo sớm** trước khi ổ đĩa đầy, chứng chỉ hết hạn, bộ nhớ chạm giới hạn.
+- **Kết nối ngay trên giao diện** với Slack, Prometheus, Loki, AI, AWS và hơn 20 hệ thống khác; khóa được mã hóa và không bao giờ hiện lại.
+- **Nhiều tài khoản, nhiều nhóm**: mời đồng đội, mỗi nhóm chỉ thấy namespace của mình.
 - **Trực và thông báo** qua Telegram, Slack, Teams, email, PagerDuty, điện thoại và nhiều kênh khác.
-- **Hạ tầng và chi phí**: sinh Terraform từ mô tả bằng lời, so tài nguyên đã đặt với mức dùng thật, tìm nơi chi phí thay đổi.
+- **Hạ tầng và chi phí**: sinh Terraform từ mô tả bằng lời và tạo luôn trên AWS khi có người duyệt, so tài nguyên đã đặt với mức dùng thật, tìm nơi chi phí thay đổi.
 
 ## An toàn từ đầu
 
 - Mặc định chỉ đọc, không bao giờ đọc Secret.
-- Quyền thay đổi cụm phải bật riêng. Mỗi thay đổi cần người khác duyệt, `production` cần hai người.
+- Quyền thay đổi cụm và quyền tạo tài nguyên AWS phải bật riêng. Mỗi thay đổi cần người khác duyệt, `production` cần hai người.
 - AI không chạy lệnh; chỉ chọn trong danh mục hành động có sẵn.
 - Bí mật được che trước khi lưu và trước khi gửi cho AI.
 - Mọi việc quan trọng nằm trong nhật ký chỉ thêm, có chuỗi băm.
@@ -47,6 +49,7 @@ Xem [bảo mật](docs/SECURITY.md) và [kiến trúc](docs/ARCHITECTURE.md).
 |---|---|---|
 | [Cài đặt](docs/INSTALL.md) | [Kubernetes](docs/KUBERNETES.md) | [Hướng dẫn sử dụng](docs/USER-GUIDE.md) |
 | [Cấu hình](docs/CONFIGURATION.md) | [AI](docs/AI-ANALYSIS.md) | [Bốn chặng của một sự cố](docs/FOUR-STAGES.md) |
+| [Argo CD](docs/ARGOCD.md) | [Trang Kết nối](docs/CONNECTIONS.md) | [Tài khoản và nhóm](docs/ACCOUNTS.md) |
 | [Kiến trúc](docs/ARCHITECTURE.md) | [Kênh cảnh báo](docs/ON-CALL.md) | [Runbook vận hành](docs/OPERATIONS-RUNBOOK.md) |
 | [Phạm vi hỗ trợ](docs/COMPATIBILITY.md) | [AWS](docs/AWS.md) | [Sao lưu và khôi phục](docs/BACKUP.md) |
 

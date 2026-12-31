@@ -23,7 +23,7 @@ def test_the_release_tool_updates_every_version_line():
     # A plain .yaml path makes the tool rewrite the file and drop the marker comments, so appVersion would stay behind.
     assert not [f for f in config if isinstance(f, str) and f.endswith((".yaml", ".yml", ".json"))]
     marked = [f if isinstance(f, str) else f["path"] for f in config if isinstance(f, str) or f["type"] == "generic"]
-    assert set(marked) == {"install.sh", "apps/api/app/version.py", "deploy/helm/aiops/Chart.yaml"}
+    assert set(marked) == {"install.sh", "apps/api/app/version.py", "deploy/helm/aiops/Chart.yaml", "deploy/argocd/application.yaml"}
     for path in marked:
         lines = [line for line in (ROOT / path).read_text().splitlines() if "x-release-please-version" in line]
         assert lines and all(VERSION in line for line in lines), path

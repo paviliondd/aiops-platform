@@ -62,7 +62,7 @@ Toàn bộ lệnh và tùy chọn nằm ở [bảng cấu hình](CONFIGURATION.m
     ./install.sh notify
     ```
 
-5. **Tạo tài khoản cho đồng đội** ở **Cài đặt → Tài khoản**. Xem [vai trò](USER-GUIDE.md#ang-nhap-va-vai-tro).
+5. **Tạo tài khoản cho đồng đội** ở **Cài đặt → Tài khoản & nhóm**. Xem [vai trò](USER-GUIDE.md#ang-nhap-va-vai-tro).
 
 6. **Thử một sự cố thật** trong namespace riêng `aiops-demo`. Script triển khai một ứng dụng mẫu, làm hỏng, chờ AIOps phát hiện, sửa lại rồi dọn sạch:
 
