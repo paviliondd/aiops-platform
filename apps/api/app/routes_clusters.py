@@ -6,7 +6,7 @@ from .auth import User, require_role
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from . import lifecycle
-from .clusters import EXTERNAL, ClusterError, KubeReader, Registry, safe_manifest, visible_scopes
+from .clusters import EXTERNAL, ClusterError, KubeReader, Registry, safe_manifest, seen_by, visible_scopes
 from .config import settings
 from .deps import get_audit_service, get_documents, get_llm_gateway, get_telemetry
 from .incidents import IncidentService, PostgresIncidentStore
@@ -36,7 +36,7 @@ def checked(fn):
 
 @router.get("/clusters")
 def clusters(user: User = Depends(require_role("viewer")), registry=Depends(get_registry)):
-    return {"items": [c.public() for c in registry.clusters.values() if c.visible_to(user)]}
+    return {"items": [c.public() for c in seen_by(registry, user)]}
 
 @router.get("/clusters/{cluster_id}/pods")
 def pods(cluster_id: str, namespace: str, user: User = Depends(require_role("viewer")), registry=Depends(get_registry), audit=Depends(get_audit_service)):

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .approvals import ApprovalError, ApprovalService
-from .auth import User, require_role
+from .auth import User, require_role, require_everything
 from .deps import get_approval_service, get_audit_service, get_llm_gateway
 from .iac_catalog import Manifest, catalog, validate_value
 from .iac_cloud import (
@@ -392,7 +392,7 @@ class EphemeralCredsRequest(BaseModel):
 def issue_cloud_credentials(
     body: EphemeralCredsRequest,
     response: Response,
-    user: User = Depends(require_role("approver")),
+    user: User = Depends(require_everything("approver")),
     approvals: ApprovalService = Depends(get_approval_service),
     audit=Depends(get_audit_service),
 ):
@@ -439,7 +439,7 @@ class CreateCloudPlanBody(BaseModel):
 @router.post("/cloud/plans", status_code=201)
 def create_cloud_plan_approval(
     body: CreateCloudPlanBody,
-    user: User = Depends(require_role("operator")),
+    user: User = Depends(require_everything("operator")),
     approvals: ApprovalService = Depends(get_approval_service),
     audit=Depends(get_audit_service),
 ):
@@ -528,7 +528,7 @@ class ApplyCloudPlanBody(BaseModel):
 def apply_cloud_plan(
     approval_id: str,
     body: ApplyCloudPlanBody,
-    user: User = Depends(require_role("approver")),
+    user: User = Depends(require_everything("approver")),
     approvals: ApprovalService = Depends(get_approval_service),
     audit=Depends(get_audit_service),
 ):
@@ -717,7 +717,7 @@ class DriftCheckBody(BaseModel):
 @router.post("/cloud/drift-check")
 def check_drift_and_ttl(
     body: DriftCheckBody,
-    user: User = Depends(require_role("operator")),
+    user: User = Depends(require_everything("operator")),
     audit=Depends(get_audit_service),
 ):
     """Checklist 6.2: Periodic Terraform drift detection & ephemeral environment TTL check."""

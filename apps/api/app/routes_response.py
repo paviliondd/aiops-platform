@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import digest, oncall
 from .auth import ROLE_RANK, User, require_role
-from .clusters import visible_scopes
+from .clusters import covers, visible_scopes
 from .deps import get_audit_service, get_documents
 from .noise import FatigueSettings
 from .notifications import CHAT_CHANNELS, REQUIRED, TEMPLATE_FIELDS, get_notifier, message, render
@@ -140,7 +140,7 @@ class SilenceRequest(BaseModel):
 def noise(user: User = Depends(require_role("viewer")), registry=Depends(get_registry), documents=Depends(get_documents)):
     scopes, at = visible_scopes(registry, user), now().isoformat()
     seen = [{"id": key, **doc, "sent": len(doc["sent"])} for key, doc in documents.list("noise") if doc["namespace"] in scopes.get(doc["cluster_id"], ())]
-    silences = [{"id": key, **doc, "active": doc["from"] <= at < doc["until"]} for key, doc in documents.list("silence") if doc["cluster_id"] in scopes and doc["until"] > at]
+    silences = [{"id": key, **doc, "active": doc["from"] <= at < doc["until"]} for key, doc in documents.list("silence") if covers(scopes, doc["cluster_id"], doc["namespace"]) and doc["until"] > at]
     return {"settings": FatigueSettings.model_validate(documents.get("settings", "fatigue", {})).model_dump(), "silences": silences,
             "items": sorted((n for n in seen if n["total"] > 1 or n["decision"]), key=lambda n: -n["total"])[:200]}
 
@@ -170,7 +170,7 @@ def decide_noise(fingerprint: str, body: NoiseDecision, user: User = Depends(req
 @router.post("/silences")
 def silence(body: SilenceRequest, user: User = Depends(require_role("operator")), registry=Depends(get_registry), documents=Depends(get_documents), audit=Depends(get_audit_service)):
     scopes = visible_scopes(registry, user)
-    if body.cluster_id not in scopes or (body.namespace and body.namespace not in scopes[body.cluster_id]): raise HTTPException(404, detail={"code": "scope_not_found"})
+    if not covers(scopes, body.cluster_id, body.namespace): raise HTTPException(404, detail={"code": "scope_not_found"})
     if not body.namespace and ROLE_RANK.get(user.role or "", 0) < ROLE_RANK["approver"]: raise HTTPException(403, detail={"code": "cluster_silence_needs_approver"})
     key = str(uuid.uuid4())
     doc = {"cluster_id": body.cluster_id, "namespace": body.namespace, "workload": body.workload, "reason": scrub_text(body.reason), "created_by": user.username,
@@ -183,7 +183,7 @@ def silence(body: SilenceRequest, user: User = Depends(require_role("operator"))
 @router.post("/silences/{silence_id}/end")
 def end_silence(silence_id: str, user: User = Depends(require_role("operator")), registry=Depends(get_registry), documents=Depends(get_documents), audit=Depends(get_audit_service)):
     doc = documents.get("silence", silence_id)
-    if doc is None or doc["cluster_id"] not in visible_scopes(registry, user): raise HTTPException(404, detail={"code": "silence_not_found"})
+    if doc is None or not covers(visible_scopes(registry, user), doc["cluster_id"], doc["namespace"]): raise HTTPException(404, detail={"code": "silence_not_found"})
     documents.delete("silence", silence_id)
     audit.record(user.username, "silence.ended", silence_id, {})
     return {"ended": silence_id}

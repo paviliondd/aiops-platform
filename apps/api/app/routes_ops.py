@@ -19,7 +19,7 @@ from . import foresight, oncall, posture, rca_cases, selfwatch
 from .approvals import ApprovalService
 from .audit import AuditService
 from .auth import User, require_role
-from .clusters import visible_scopes
+from .clusters import seen_by, visible_scopes
 from .collector_status import view as heartbeat_view, worker_state
 from .config import settings
 from .deps import get_approval_service, get_audit_service, get_documents, get_llm_gateway, get_log_store, get_status_store
@@ -277,7 +277,7 @@ def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_
         "services": {state: states.count(state) for state in ORDER},
         "oncall": sorted({oncall.on_duty(s, now)["username"] for s in oncall.load_schedules(documents).values()}),
         "slos_at_risk": at_risk[:10], "warnings": {"high": levels.count("high"), "medium": levels.count("medium")},
-        "clusters": [c.public() for c in registry.clusters.values() if c.visible_to(user)],
+        "clusters": [c.public() for c in seen_by(registry, user)],
         "incidents": {"active": active["total"], "critical": sum(r["severity"] == "critical" for r in rows), "unacknowledged": sum(r["status"] == "open" for r in rows),
                       "problems": problems["problems"], "stages": {**problems["counts"], "done": incidents.resolved_count(scopes, since)},
                       "items": [{k: r[k] for k in ("id", "cluster_id", "namespace", "pod", "workload", "signals", "severity", "status", "assignee",
@@ -285,7 +285,7 @@ def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_
                                 | {"title": ((r.get("diagnosis") or {}).get("findings") or [{}])[0].get("title"), "observation": r["observation"]["state"],
                                    "stage": problems["stages"][r["id"]], "opened_at": r.get("opened_at"), "affected": (problems["related"].get(r["id"]) or {"affected": []})["affected"]}
                                 for r in rows[:8]]},
-        "approvals_pending": approvals.counts().get("pending", 0) if user.role in ("approver", "admin") else None,
+        "approvals_pending": approvals.counts().get("pending", 0) if user.role in ("approver", "admin") and user.scopes is None else None,
         "error_logs": {"patterns_24h": pattern_total, "items": [pattern_view(p) | {"analysis": None} for p in patterns]},
         "workers": {name: worker_state(beats, name) for name in ("collector", "log-scanner", "auto-analyst")} | {"backup": selfwatch.stored_backup_state(beats, documents, now)},
         "llm_configured": bool(gateway.providers), "llm_available": gateway.available(), "llm_refusal": gateway.refusal(),

@@ -10,7 +10,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from .approvals import ApprovalError
 from .auth import User, require_role
-from .clusters import ClusterError
+from .clusters import ClusterError, check_document
 from .config import settings
 from .deps import get_approval_service, get_audit_service, _approval_store, _audit_store, _policy_client
 from .audit import AuditService
@@ -65,7 +65,7 @@ async def dispatch(approval_id: str,body: DispatchBody,user: User=Depends(requir
         binding=a.doc().get('binding')
         if not binding or a.action_hash!=body.expected_hash: raise ClusterError('bound_approval_required',409)
         if binding.get('route') not in (None,'hotfix'):raise ClusterError('use_gitops_execution',409)
-        service.registry.get(binding['cluster_id'],user)
+        check_document(service.registry,user,a.doc())
         # Check status before queueing; worker rechecks everything including TTL/policy.
         from datetime import datetime, timezone
         service.approvals._require_open(a,datetime.now(timezone.utc),expect='approved')
@@ -88,7 +88,7 @@ def result(approval_id: str,user: User=Depends(require_role('viewer')),service=D
         a=service.approvals.get(approval_id)
         binding=a.doc().get('binding')
         if not binding: raise ClusterError('bound_approval_required',404)
-        service.registry.get(binding['cluster_id'],user)
+        check_document(service.registry,user,a.doc())
         return service.store.get(a.id) or {'approval_id':a.id,'state':'not_claimed'}
     except ClusterError as e: raise HTTPException(e.status,detail={'code':e.code}) from None
     except ApprovalError as e: raise HTTPException(e.http_status,detail={'code':e.code}) from None

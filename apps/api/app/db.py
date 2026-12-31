@@ -281,6 +281,15 @@ MIGRATIONS: tuple[tuple[int, str, str], ...] = (
         CREATE INDEX incidents_active_idx ON incidents ((document->>'last_seen') DESC)
             WHERE COALESCE(document->>'status','open')<>'resolved';
     """),
+    (9, "people who sign themselves up, and teams", """
+        ALTER TABLE local_users
+            ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','pending')),
+            ADD COLUMN display_name TEXT NOT NULL DEFAULT '',
+            ADD COLUMN note TEXT NOT NULL DEFAULT '',
+            -- NULL: everything the role allows. A list, even an empty one: only what these teams may see.
+            ADD COLUMN teams JSONB CHECK (teams IS NULL OR jsonb_typeof(teams) = 'array'),
+            ADD COLUMN last_login_at TIMESTAMPTZ;
+    """),
 )
 
 
