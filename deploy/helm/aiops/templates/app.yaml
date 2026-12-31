@@ -29,7 +29,7 @@ spec:
       securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 1000) | nindent 8 }}
       containers:
         - name: {{ $svc }}
-          image: {{ $.Values.images.api }}
+          image: {{ include "aiops.image" (dict "ctx" $ "part" "api") }}
           imagePullPolicy: {{ $.Values.images.pullPolicy }}
           {{- include "aiops.apiEnv" $ | nindent 10 }}
             {{- if $writer }}
@@ -70,7 +70,7 @@ spec:
       securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 1000) | nindent 8 }}
       containers:
         - name: collector
-          image: {{ .Values.images.api }}
+          image: {{ include "aiops.image" (dict "ctx" $ "part" "api") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           command: [python, -m, app.watcher]
           {{- include "aiops.apiEnv" . | nindent 10 }}
@@ -122,7 +122,7 @@ spec:
       securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 1000) | nindent 8 }}
       containers:
         - name: web
-          image: {{ .Values.images.web }}
+          image: {{ include "aiops.image" (dict "ctx" $ "part" "web") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
             # Only the panel container next to it may talk to the web server.
@@ -143,7 +143,7 @@ spec:
           resources: {{- toYaml .Values.resources.web | nindent 12 }}
           volumeMounts: [{name: tmp, mountPath: /tmp}, {name: cache, mountPath: /app/.next/cache}]
         - name: panel
-          image: {{ .Values.images.web }}
+          image: {{ include "aiops.image" (dict "ctx" $ "part" "web") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           command: [node, --max-old-space-size=96, panel.cjs]
           env:

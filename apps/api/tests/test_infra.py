@@ -97,7 +97,11 @@ def world(documents, monkeypatch, tmp_path, approval_store):  # noqa: F811
     w.client = TestClient(main.app); w.status.beat("provisioner", {})
     w.post = lambda path, body=None, role="operator", name="lan": w.client.post("/api/infra" + path, headers=auth(role, name), json=body or {})
     w.order = lambda **more: w.post("", {"name": "tf-shop", "connection": w.key, "environment": "dev", "files": design(queue=True), **more})
-    w.step = lambda: w.runner.work(w.runner.claim())
+
+    def step():
+        w.runner.work(w.runner.claim())
+        w.status.beat("provisioner", {})  # what the service does all the time; a real run of Terraform takes minutes
+    w.step = step
     w.stack = lambda: w.client.get("/api/infra/tf-shop", headers=auth("operator")).json()
     w.calls = lambda: [json.loads(line) for line in (work / "calls.log").read_text().splitlines()]
     return w
@@ -217,7 +221,8 @@ def test_with_the_real_terraform(world, tmp_path):
     inside = botocore.session.Session().create_client("sqs", region_name="ap-southeast-1", endpoint_url=endpoint, aws_access_key_id=role["AccessKeyId"], aws_secret_access_key=role["SecretAccessKey"], aws_session_token=role["SessionToken"])
     queues = lambda: [q for q in inside.list_queues().get("QueueUrls", []) if "tf-shop" in q]
     assert queues()
-    world.order(); world.step(); assert world.stack()["status"] == "unchanged", world.stack()["plan"]
+    # The saved state is found again: a second plan creates nothing anew. (The stand-in forgets one setting of the queue, hence "update".)
+    world.order(); world.step(); counts = world.stack()["plan"]["counts"]; assert not counts["create"] + counts["replace"] + counts["delete"], world.stack()["plan"]
     world.post("/tf-shop/remove"); world.step(); world.post("/tf-shop/apply", approve(world), role="admin"); world.step(); found = world.stack()
     assert found["status"] == "removed" and found["resources"] == 0, found["error"]
     assert not queues()

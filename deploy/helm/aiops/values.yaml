@@ -1,10 +1,13 @@
 # Defaults for a small cluster. install.sh fills in what it detects; run it instead of helm where possible.
 
 images:
-  api: aiops-api:local
-  web: aiops-web:local
+  # Empty: the published images of this chart's version.
+  api: ""
+  web: ""
   postgres: pgvector/pgvector:pg16
   opa: openpolicyagent/opa:1.23.3-static
+  # Only used when provisioner.enabled is true.
+  terraform: hashicorp/terraform:1.14.9@sha256:1d10ec4073f4ddbdf34a28540a3b9250852ab500cb1c53f68c8bd17d82f474d8
   pullPolicy: IfNotPresent
   # Name of an existing docker-registry Secret, for private registries.
   pullSecret: ""
@@ -92,6 +95,11 @@ prometheus:
 executor:
   enabled: false
 
+# Off by default. When on, a separate service without any Kubernetes permission runs Terraform for plans that an administrator
+# approved, with the "AWS, create resources" connection of the interface. See docs/PROVISIONING.md.
+provisioner:
+  enabled: false
+
 persistence:
   enabled: true
   size: 10Gi
@@ -103,6 +111,9 @@ backup:
   keep: 14
   # People are told when the newest good backup is older than this. Raise it with a rarer schedule; 0 never tells.
   maxAgeHours: 30
+  # Also back up before every upgrade: a Helm hook, and a PreSync hook in Argo CD. Turn it on after the first installation,
+  # because there is nothing to back up before that.
+  beforeUpgrade: false
   size: 5Gi
 
 ingress:
@@ -140,6 +151,7 @@ resources:
   api: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 768Mi}}
   collector: {requests: {cpu: 100m, memory: 192Mi}, limits: {memory: 768Mi}}
   executor: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 512Mi}}
+  provisioner: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 2Gi}}
   web: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
   panel: {requests: {cpu: 10m, memory: 40Mi}, limits: {memory: 192Mi}}
   postgres: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}

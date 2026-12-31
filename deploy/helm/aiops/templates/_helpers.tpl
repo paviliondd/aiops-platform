@@ -35,6 +35,11 @@ imagePullSecrets: [{name: {{ . }}}]
 {{- end }}
 {{- end }}
 
+{{- /* call with (dict "ctx" $ "part" "api") */ -}}
+{{- define "aiops.image" -}}
+{{- get .ctx.Values.images .part | default (printf "ghcr.io/paviliondd/aiops-platform/aiops-%s:%s" .part .ctx.Chart.AppVersion) -}}
+{{- end }}
+
 {{- define "aiops.wildcard" -}}
 {{- if has "*" .Values.cluster.namespaces }}true{{ end -}}
 {{- end }}
@@ -76,7 +81,55 @@ env:
   - name: {{ $key }}
     valueFrom: {secretKeyRef: {name: {{ $.Values.secretName }}, key: {{ $key }}}}
   {{- end }}
+  # Optional. A key of its own for stored connections and Terraform state; without it LOCAL_AUTH_SECRET protects them.
+  - name: CONNECTIONS_KEY
+    valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: CONNECTIONS_KEY, optional: true}}
   # Links in alerts carry the secret part of the address, so they open for whoever receives them.
   - name: PANEL_ENTRY
     valueFrom: {secretKeyRef: {name: {{ .Values.panel.entrySecretName }}, key: PANEL_ENTRY, optional: true}}
+{{- end }}
+
+{{- /* The spec of a Job that makes one backup. */ -}}
+{{- define "aiops.backupJob" -}}
+backoffLimit: 1
+activeDeadlineSeconds: 1800
+ttlSecondsAfterFinished: 604800 # also cleans up after ./install.sh backup
+template:
+  metadata:
+    labels:
+      app.kubernetes.io/name: aiops-backup
+      {{- include "aiops.labels" . | nindent 6 }}
+  spec:
+    restartPolicy: Never
+    automountServiceAccountToken: false
+    {{- include "aiops.pullSecrets" . | nindent 4 }}
+    securityContext: {{- include "aiops.podSecurity" (dict "ctx" $ "uid" 999) | nindent 6 }}
+    containers:
+      - name: backup
+        image: {{ .Values.images.postgres }}
+        imagePullPolicy: {{ .Values.images.pullPolicy }}
+        command: [bash, -ceu]
+        args:
+          - |
+            set -o pipefail
+            # Networks that enforce policies let a new pod in only after a few seconds.
+            for _ in $(seq 60); do pg_isready -q -h aiops-postgres && break; sleep 1; done
+            file=/backup/aiops-$(date -u +%Y%m%dT%H%M%SZ).dump
+            pg_dump -h aiops-postgres -U aiops -d aiops -Fc -f "$file.part"
+            # A dump that cannot be listed cannot be restored.
+            test "$(pg_restore --list "$file.part" | grep -c 'TABLE DATA')" -ge 5
+            mv "$file.part" "$file"
+            ls -1t /backup/aiops-*.dump | tail -n +{{ add1 .Values.backup.keep }} | xargs -r rm --
+            ls -lh "$file"
+            # The API reads this line and says so when no new one arrives. The backup is good either way.
+            psql -h aiops-postgres -U aiops -d aiops -qc "INSERT INTO collector_status (id, at, document) VALUES ('backup', now(), jsonb_build_object('every_seconds', {{ mul .Values.backup.maxAgeHours 1200 }}, 'bytes', $(stat -c %s "$file"), 'kept', $(ls -1 /backup/aiops-*.dump | wc -l))) ON CONFLICT (id) DO UPDATE SET at=EXCLUDED.at, document=EXCLUDED.document" || echo "the backup is good, but its time was not recorded"
+        env:
+          - name: PGPASSWORD
+            valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: POSTGRES_PASSWORD}}
+        securityContext: {{- include "aiops.containerSecurity" . | nindent 10 }}
+        resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
+        volumeMounts: [{name: backup, mountPath: /backup}, {name: tmp, mountPath: /tmp}]
+    volumes:
+      - {name: backup, persistentVolumeClaim: {claimName: aiops-backup}}
+      - {name: tmp, emptyDir: {}}
 {{- end }}

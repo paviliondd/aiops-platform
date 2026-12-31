@@ -1,0 +1,59 @@
+# AIOps from a released version of its chart. Change targetRevision to upgrade, revert the commit to go back.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: aiops
+  namespace: argocd
+  annotations:
+    # Compare the way the API server sees it, so its defaults do not show up as differences.
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+  # Without a finalizer: deleting this Application leaves AIOps and its database running.
+spec:
+  project: aiops
+  source:
+    repoURL: https://github.com/paviliondd/aiops-platform.git
+    path: deploy/helm/aiops
+    # Always a released tag. A branch would install code that nobody released.
+    targetRevision: v0.10.0 # x-release-please-version
+    helm:
+      releaseName: aiops
+      valuesObject:
+        cluster:
+          id: production
+          displayName: Production
+          # Two different people approve every change.
+          environment: production
+        language: vi
+        publicUrl: https://aiops.example.com
+        # Argo CD cannot keep a certificate that the chart makes itself, so the way in is an Ingress with your own.
+        panel: {expose: none}
+        ingress:
+          enabled: true
+          className: nginx
+          host: aiops.example.com
+          tlsSecret: aiops-tls
+          annotations: {cert-manager.io/cluster-issuer: letsencrypt}
+        persistence: {size: 20Gi}
+        backup:
+          keep: 30
+          size: 20Gi
+          # Turn this on after the first sync: there is no database to back up before it.
+          beforeUpgrade: false
+        # Passwords, tokens and channels are typed into the Connections page, not written here.
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aiops
+  syncPolicy:
+    automated:
+      # Changes made by hand in the cluster are put back. Nothing is deleted without a person: see "Prune" in docs/ARGOCD.md.
+      selfHeal: true
+      prune: false
+    retry:
+      limit: 3
+      backoff: {duration: 30s, factor: 2, maxDuration: 5m}
+    syncOptions:
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - PruneLast=true
+      - FailOnSharedResource=true
+  revisionHistoryLimit: 10
