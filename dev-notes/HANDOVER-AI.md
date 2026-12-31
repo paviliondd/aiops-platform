@@ -4,17 +4,16 @@ Dành cho người hoặc AI tiếp nhận dự án. Đọc theo thứ tự: `AG
 
 **Hai nơi viết khác nhau.** `docs/` là tài liệu chính thức cho người dùng: chỉ nói về AIOps, đầy đủ và cùng một giọng, không so sánh với sản phẩm khác, không nhắc công cụ phát triển hay lịch sử nội bộ. Mọi ghi chú phát triển nằm ở `dev-notes/`. Test `test_docs_hold_the_published_pages_only` giữ ranh giới này.
 
-Cập nhật: 30/12/2026.
+Cập nhật: 31/12/2026.
 
 ## Hiện trạng
 
-| | Trạng thái ngày 30/12/2026 |
+| | Trạng thái ngày 31/12/2026 |
 |---|---|
-| Bản phát hành mới nhất | 0.8.0 |
-| Chờ phát hành | Phần "Đợt lấp khoảng trống" đã vào `main` qua [pull request số 5](https://github.com/paviliondd/aiops-platform/pull/5). release-please đã đề xuất bản 0.9.0 |
-| Chờ gộp | Nhánh `fix/weak-points`: phần "Đợt sửa điểm yếu" bên dưới, gồm cả nhánh `fix/last-week-hourly` |
+| Bản phát hành mới nhất | 0.10.0 |
+| Chờ phát hành | Không có |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
-| Cụm kubeadm ba node của chủ dự án | Chạy 0.8.0, chưa có gì của hai đợt bên dưới |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.10.0, nâng cấp từ 0.8.0 ngày 31/12/2026. Bản sao lưu trước nâng cấp nằm trên máy cp1 |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
 Bảng này cũ đi nhanh. Trước khi tin, hãy xem những gì đã gộp mà chưa phát hành:
@@ -23,13 +22,13 @@ Bảng này cũ đi nhanh. Trước khi tin, hãy xem những gì đã gộp mà
 git fetch origin --tags && git log --oneline "$(git tag --sort=-v:refname | head -1)"..origin/main
 ```
 
-**Các bước kế tiếp, theo thứ tự.** Cả ba bước chỉ làm khi chủ dự án đồng ý.
+**Các bước kế tiếp, theo thứ tự.** Hỏi chủ dự án trước khi phát hành hay đụng vào cụm.
 
-1. Gộp nhánh `fix/weak-points` vào `main` khi chủ dự án đồng ý.
-2. Gộp pull request phát hành do release-please mở để có 0.9.0: [cách phát hành](../docs/RELEASING.md).
-3. Sao lưu rồi nâng cấp cụm ba node, sau đó đo chất lượng ngay trên cụm đó.
+1. Xem các pull request nâng thư viện của Dependabot. TypeScript 7 và Next.js 16 là bản lớn, phải thử giao diện kỹ.
+2. Đo chất lượng trên cụm ba node: mục 1 trong [Điểm yếu và việc cần nâng cấp](WEAKNESSES.md).
+3. Các mục còn lại trong trang đó.
 
-Nếu một việc macOS trên GitHub báo "not acquired by Runner" thì đó là GitHub thiếu máy, chỉ cần chạy lại.
+Nếu một việc macOS trên GitHub báo "not acquired by Runner" thì đó là GitHub thiếu máy, chỉ cần chạy lại. Không có quyền bấm chạy lại thì đẩy đúng commit đó lên một nhánh `fix/...` tạm.
 
 Còn sót từ trước, chưa ai xem lại: pull request số 1 (`codex/aws-sandbox-preflight`) và nhánh `codex/phase2-3-20261108` có 24 commit không nằm trong `main`. Hỏi chủ dự án trước khi gộp hay xóa.
 

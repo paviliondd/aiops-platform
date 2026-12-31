@@ -1,6 +1,6 @@
 # Điểm yếu và việc cần nâng cấp
 
-Rà soát ngày 30/12/2026, cập nhật cùng ngày sau đợt sửa trên nhánh `fix/weak-points`. Mỗi mục có bằng chứng, hậu quả, cách sửa và điều kiện để coi là xong. Sửa xong mục nào thì xóa mục đó và ghi vào `dev-notes/PROGRESS-LOG.md`.
+Rà soát ngày 30/12/2026, cập nhật cùng ngày sau đợt sửa có trong bản 0.10.0. Mỗi mục có bằng chứng, hậu quả, cách sửa và điều kiện để coi là xong. Sửa xong mục nào thì xóa mục đó và ghi vào `dev-notes/PROGRESS-LOG.md`.
 
 Mức công sức: **S** dưới nửa ngày, **M** một tới hai ngày, **L** nhiều hơn. Đây là ước lượng cho một người.
 

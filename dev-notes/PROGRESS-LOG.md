@@ -273,3 +273,10 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Giấy phép MIT, CONTRIBUTING, SECURITY.
 - `docs/` viết lại thành tài liệu chính thức, chỉ nói về AIOps, có ảnh giao diện mới. Ghi chú phát triển và báo cáo cũ chuyển sang `dev-notes/`; bỏ các trang so sánh sản phẩm khác.
 - Chưa làm: chưa gộp vào `main`, chưa phát hành 0.9.0, cụm ba node vẫn chạy 0.8.0.
+
+## 31/12/2026: phát hành 0.10.0 và nâng cấp cụm ba node
+
+- Gộp đợt sửa điểm yếu và tài liệu mới vào `main`, phát hành 0.10.0.
+- Sao lưu rồi nâng cụm ba node từ 0.8.0 lên 0.10.0 bằng `install.sh install --yes --no-build`. Dữ liệu, mật khẩu, cổng và địa chỉ giữ nguyên; migration lên 8.
+- Sửa bài kiểm thử khóa Postgres: khóa được nhả trễ tới 80 ms khi database chậm nên phải chờ, không hỏi một lần.
+- Còn mở: các pull request của Dependabot. TypeScript 7 và psycopg 3.3 đang lỗi CI.
