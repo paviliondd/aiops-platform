@@ -68,7 +68,7 @@ def session(values, secrets, connect=None) -> dict:
     key = {"AccessKeyId": secrets["access_key_id"], "SecretAccessKey": secrets["secret_access_key"], "SessionToken": None}
     sts = (connect or aws_watch.Reader._connect)("sts", values["region"], key)
     try: answer = sts.assume_role(RoleArn=values["role_arn"], RoleSessionName="aiops-deployer", DurationSeconds=3600, **({"ExternalId": secrets["external_id"]} if secrets.get("external_id") else {}))
-    except ClientError as error: raise infra.InfraError("aws_access_denied" if error.response.get("Error", {}).get("Code") in ("AccessDenied", "InvalidClientTokenId", "SignatureDoesNotMatch") else "aws_request_failed") from None
+    except ClientError as error: raise infra.InfraError(aws_watch.sign_in_refused(error.response.get("Error", {}).get("Code", ""))) from None
     except BotoCoreError: raise infra.InfraError("aws_unreachable") from None
     if answer["AssumedRoleUser"]["Arn"].split(":")[4] != values["account_id"]: raise infra.InfraError("aws_wrong_account")
     return answer["Credentials"]

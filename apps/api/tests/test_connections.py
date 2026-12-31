@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import aws_watch, connections, deps, logsources, main, prom, traces
+from app import aws_watch, connections, deps, infra, logsources, main, prom, provisioner, traces
 from app.config import settings
 from app.connections import KINDS, ConnectionProblem, live, probe
 from app.deps import get_audit_service
@@ -178,7 +178,9 @@ def test_a_test_of_aws_uses_only_the_key_of_that_connection():
     public, secret = {k: AWS[k] for k in ("account_id", "regions", "role_arn")}, {k: AWS[k] for k in ("access_key_id", "secret_access_key", "external_id")}
     assert probe(KINDS["aws_watch"], "main", public, secret, connect=connect) == "available"
     assert seen == [("sts", "ap-southeast-1", {"AccessKeyId": AWS["access_key_id"], "SecretAccessKey": AWS["secret_access_key"], "SessionToken": None})]
-    assert probe(KINDS["aws_watch"], "main", public, secret, connect=Cloud(assume_role=denied())) == "aws_access_denied"
+    for code, said in (("AccessDenied", "aws_role_refused"), ("InvalidClientTokenId", "aws_key_refused"), ("SignatureDoesNotMatch", "aws_key_refused"), ("Throttling", "aws_throttled"), ("Other", "aws_request_failed")):
+        assert probe(KINDS["aws_watch"], "main", public, secret, connect=Cloud(assume_role=denied(code))) == said
+        with pytest.raises(infra.InfraError, match=said): provisioner.session({**public, "region": "ap-southeast-1"}, secret, connect=Cloud(assume_role=denied(code)))
 
 
 def test_a_removed_connection_is_not_brought_back_by_a_test(documents, monkeypatch):  # noqa: F811
