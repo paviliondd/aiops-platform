@@ -2,6 +2,22 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.11.0](https://github.com/paviliondd/aiops-platform/compare/v0.10.0...v0.11.0) (2026-12-31)
+
+
+### Features
+
+* a light and a dark interface with connections, teams and AWS stacks ([22de895](https://github.com/paviliondd/aiops-platform/commit/22de895f61057cfcf0e33c17929ac0c599a06945))
+* account requests, invitations and teams that limit clusters and namespaces ([4f17db9](https://github.com/paviliondd/aiops-platform/commit/4f17db99bf94aa13ff3a2cacc453f97f0d49eed3))
+* connections for channels, metrics, logs, traces, AI and AWS from the interface ([380d61a](https://github.com/paviliondd/aiops-platform/commit/380d61a110e4678ec1566171e99508f87d1d562c))
+* create AWS resources from an approved Terraform plan ([f6f5c5f](https://github.com/paviliondd/aiops-platform/commit/f6f5c5f4db7a2573717fc16fe21d386f83946334))
+* run AIOps from Argo CD, and Terraform in the chart and the installer ([9df9cc8](https://github.com/paviliondd/aiops-platform/commit/9df9cc807e9c821ecb0c780035bb8bba42db76c9))
+
+
+### Fixes
+
+* never lose track of AWS resources when a run is cut short ([938fa21](https://github.com/paviliondd/aiops-platform/commit/938fa2112df6e6be24e418987dc931c356757044))
+
 ## [0.10.0](https://github.com/paviliondd/aiops-platform/compare/v0.9.0...v0.10.0) (2026-12-30)
 
 

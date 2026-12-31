@@ -2,6 +2,6 @@ apiVersion: v2
 name: aiops
 description: AIOps control panel for one Kubernetes cluster. Includes its database, policy engine, API, web console and collector.
 type: application
-version: 0.10.0 # x-release-please-version
-appVersion: "0.10.0" # x-release-please-version
+version: 0.11.0 # x-release-please-version
+appVersion: "0.11.0" # x-release-please-version
 kubeVersion: ">=1.26.0-0"
