@@ -1550,6 +1550,7 @@ export const vi: Record<string, string> = {
   "error:connection_field_invalid": "Giá trị này không đúng dạng.",
   "error:connection_field_required": "Còn thiếu một mục bắt buộc.",
   "error:connection_field_unknown": "Có mục mà loại kết nối này không dùng.",
+  "error:connection_role_is_user": "Đây là ARN của user. Hãy nhập ARN của role, có chữ \":role/\", ví dụ arn:aws:iam::111122223333:role/aiops-reader.",
   "error:connection_address_refused": "Không dùng được địa chỉ này: nó trỏ về chính máy đang chạy AIOps hoặc dịch vụ nội bộ của cloud.",
   "error:connection_refused": "AIOps không nhận thiết lập này. Hãy kiểm tra từng mục.",
   "error:connection_secret_again": "Địa chỉ đã đổi, nên hãy nhập lại khóa hoặc mật khẩu. Nhờ vậy khóa cũ không bị gửi tới nơi khác.",

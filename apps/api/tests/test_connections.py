@@ -1,6 +1,8 @@
 """Connections from the interface: they reach the parts that use them, and what was entered as a secret never comes back out."""
 import json
 import os
+import re
+from pathlib import Path
 
 import httpx
 import pytest
@@ -111,11 +113,19 @@ def test_a_secret_stays_when_left_out_but_not_when_the_address_moves(api, docume
     ("openai_compatible", {"base_url": "http://127.0.0.1:8000"}, "connection_address_refused", "base_url"), ("loki", {"url": "http://loki.example.com"}, "connection_refused", "url"),
     ("slack", {"webhook_url": "https://evil.example.com/x"}, "connection_field_invalid", "webhook_url"), ("slack", {"webhook_url": ""}, "connection_field_required", "webhook_url"),
     ("prometheus", {"cluster_id": "other"}, "connection_field_invalid", "cluster_id"), ("loki", {"shell": "x"}, "connection_field_unknown", "shell"), ("loki", {"token": "", "username": "u"}, "connection_field_required", "token"),
-    ("aws_watch", {"role_arn": "arn:aws:iam::999999999999:role/x"}, "connection_refused", None)])
+    ("aws_watch", {"role_arn": "arn:aws:iam::111122223333:user/aiops"}, "connection_role_is_user", "role_arn"), ("aws_deploy", {"role_arn": "arn:aws:iam::111122223333:root"}, "connection_role_is_user", "role_arn"),
+    ("aws_watch", {"role_arn": "aiops-reader"}, "connection_field_invalid", "role_arn"), ("aws_watch", {"role_arn": "arn:aws:iam::999999999999:role/x"}, "connection_refused", None)])
 def test_wrong_values_are_refused_with_the_field(api, documents, kind, change, code, field):  # noqa: F811
     answer = post(api, body={"kind": kind, "name": "main", "values": {**EXAMPLES[kind], **change}})
     assert answer.status_code == 422 and answer.json()["detail"]["code"] == code and answer.json()["detail"].get("field") == field
     assert not documents.list(connections.KIND)
+
+
+def test_the_form_of_the_web_console_knows_the_same_aws_settings():
+    text = (Path(__file__).resolve().parents[2] / "web/tests/connections.test.cjs").read_text(encoding="utf-8")
+    for kind in ("aws_watch", "aws_deploy"):
+        listed = json.loads(re.search(rf'"{kind}": (\[[^\]]*\])', text)[1])
+        assert listed == [f.name for f in connections.KINDS[kind].fields]
 
 
 @pytest.mark.parametrize("role", ["viewer", "operator", "approver"])

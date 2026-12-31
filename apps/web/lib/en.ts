@@ -667,6 +667,7 @@ export const en: Record<string, string> = {
   "error:connection_field_invalid": "This value does not have the right form.",
   "error:connection_field_required": "A required value is missing.",
   "error:connection_field_unknown": "This kind of connection has no such setting.",
+  "error:connection_role_is_user": "This is the ARN of a user. Enter the ARN of the role instead. It contains \":role/\", for example arn:aws:iam::111122223333:role/aiops-reader.",
   "error:connection_address_refused": "This address cannot be used: it points to the machine AIOps runs on or to the cloud's internal service.",
   "error:connection_refused": "AIOps does not accept these settings. Check each value.",
   "error:connection_secret_again": "The address changed, so enter the key or password again. That way the old one is never sent somewhere else.",

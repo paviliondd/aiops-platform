@@ -80,6 +80,7 @@ AI = (Field("model", pattern=r"[A-Za-z0-9._:/@-]{1,120}"), Field("api_key", secr
       Field("effort", required=False, type="choice", options=EFFORTS))
 AWS_KEY = (Field("access_key_id", secret=True, pattern=ACCESS_KEY, example="AKIA…"), Field("secret_access_key", secret=True, pattern=r"[A-Za-z0-9/+=]{16,128}"))
 ROLE = r"arn:aws(-cn|-us-gov)?:iam::\d{12}:role/[A-Za-z0-9/_+=,.@-]{1,128}"
+USER = r"arn:aws(-cn|-us-gov)?:(iam::\d{12}:(user/.+|root)|sts::.+)"  # a signed-in identity, which is easily taken for the role
 
 KINDS = {k.id: k for k in (
     Kind("slack", "notify", (_hook("slack", "https://hooks.slack.com/services/…"),)),
@@ -132,6 +133,7 @@ def check_values(kind: Kind, given: dict, old: dict) -> tuple[dict, dict]:
     for f in kind.fields:
         value = str(given.get(f.name) or "").strip()
         if not value and not f.secret: value = f.default
+        if f.name == "role_arn" and re.fullmatch(USER, value): raise ConnectionProblem("connection_role_is_user", field=f.name)
         if value and not re.fullmatch(f.pattern, value): raise ConnectionProblem("connection_field_invalid", field=f.name)
         if value and f.type == "url": _safe_address(value, f.name)
         if value and f.name == "webhook_url": _safe_address(value, f.name)
