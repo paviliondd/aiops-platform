@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."; ROOT=$PWD; OUT=$ROOT/.local/preview; N=aiops-preview
 down() { docker rm -f $N-web $N-api $N-db >/dev/null 2>&1 || true; docker network rm $N >/dev/null 2>&1 || true; }
 case ${1:-} in
   up)
-    down; scripts/dev/check.sh build || exit 1
+    down; [ "${2:-}" = --built ] || scripts/dev/check.sh build || exit 1  # --built: the pages have not changed since the last build
     tag=aiops-check:$(cat apps/api/requirements*.txt scripts/dev/Dockerfile | sha256sum | cut -c1-12)
     docker image inspect "$tag" >/dev/null 2>&1 || docker build -q -t "$tag" -f scripts/dev/Dockerfile . >/dev/null
     (umask 077; head -c 15 /dev/urandom | base64 | tr -d '+/=' >"$OUT/.password")
@@ -31,7 +31,7 @@ case ${1:-} in
   shot)
     shift; docker image inspect $N-shot >/dev/null 2>&1 || docker build -q -t $N-shot scripts/dev/preview >/dev/null
     id=$(docker logs $N-api 2>&1 | awk '/^incident/{id=$2} END{print id}')
-    docker run --rm --network container:$N-api -e "PW=$(cat "$OUT/.password")Aa1" -v "$ROOT/scripts/dev/preview/shot.js:/s/shot.js:ro" -v "$OUT:/out" $N-shot timeout 100 node shot.js "${@//INCIDENT/$id}"
+    docker run --rm --network container:$N-api -e "THEME=${THEME:-light}" -e "TALL=${TALL:-}" -e "PW=$(cat "$OUT/.password")Aa1" -v "$ROOT/scripts/dev/preview/shot.js:/s/shot.js:ro" -v "$OUT:/out" $N-shot timeout 100 node shot.js "${@//INCIDENT/$id}"
     echo "pictures are in .local/preview";;
   down) down;;
   *) sed -n '2,7p' "$0"; exit 2;;

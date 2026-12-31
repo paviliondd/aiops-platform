@@ -1,5 +1,6 @@
 "use client";
 
+import { isDark } from "../../lib/theme";
 import { t } from "../../lib/i18n";
 import { useEffect, useRef } from "react";
 import { editor } from "monaco-editor/editor/editor.api.js";
@@ -31,7 +32,7 @@ export default function DraftEditor({ filename, value, readOnly, onChange }: Pro
       ariaLabel: filename,
       readOnly,
       minimap: { enabled: false },
-      theme: "vs-dark",
+      theme: isDark() ? "vs-dark" : "vs",
       scrollBeyondLastLine: false,
       tabSize: 2,
     });

@@ -52,14 +52,14 @@ function Alerts() {
     <ErrorNote text={error} />
     <section className="ops-panel"><h2>{t("Channels in use")}</h2>
       {active.map(c => <ChannelRow key={c.type} channel={c} data={data} onSaved={reload} />)}
-      {!active.length && <p className="ops-callout">{t("No channel yet. Run ./install.sh notify on the server to add one.")}</p>}
-      <details><summary>{t("{n} more channels available", { n: more.length })}</summary><ul className="ui-facts">{more.map(c => <li key={c.type}><b>{t(`channel:${c.type}`)}</b> <code>./install.sh notify --channel {c.type}</code></li>)}</ul></details>
+      {!active.length && <p className="ops-callout">{t("No channel yet.")} <a href="/connections">{t("Connect one")}</a></p>}
+      {more.length > 0 && <div className="kinds-list">{more.map(c => <a key={c.type} href={`/connections#${c.type}`}>{t(`channel:${c.type}`)}</a>)}</div>}
       <p className="ops-subtle">{t("Alerts carry incident facts only, never log text. Credentials stay on the server.")} <a href="/oncall">{t("Choose who gets paged")}</a></p></section>
     {queue && <section className="ops-panel"><h2>{t("Delivery queue")}</h2><div className="ui-counts">{["pending", "sending", "sent", "failed", "unknown", "canceled"].map(s => <div key={s}><strong>{queue.counts[s] ?? 0}</strong><small>{t(`delivery:${s}`)}</small></div>)}</div>
       <p className="ops-subtle">{t("Sent means the provider accepted the message.")} <a href="/audit">{t("Open audit log")}</a></p></section>}
     <section className="ops-panel"><h2>{t("Summary report")}</h2>{report && <ReportForm key={getLang()} start={report} enabled={data.enabled} />}</section>
     <section className="ops-panel"><h2>{t("Receive alerts from other systems")}</h2>
-      {sources && !sources.items.some(s => s.configured) && <p className="ops-callout">{t("Run ./install.sh webhook on the server to create the access token.")}</p>}
+      {sources && !sources.items.some(s => s.configured) && <p className="ops-callout">{t("No access token yet.")} <a href="/connections#intake">{t("Create one")}</a></p>}
       <ul className="ui-facts">{sources?.items.map(s => <li key={s.source}><b>{t(`source-name:${s.source}`)}</b> <code>{origin}{s.path}</code>{!s.configured && <small>, {t("not configured")}</small>}</li>)}<li><b>Alertmanager</b> <code>{origin}/api/integrations/alertmanager/webhook</code></li></ul>
       <p className="ops-subtle">{t("Alerts that name a watched namespace and workload join its incident. Others are kept under the external scope.")}</p></section>
   </>;

@@ -9,12 +9,14 @@ import Gate from "../Gate";
 import { Difference } from "../incidents/IncidentChange";
 import { Ago, Empty, ErrorNote, usePolling } from "../shared";
 import { Watch } from "../Track";
+import { Changes, type StackChange } from "../iac/Stacks";
 
 type Approval = {
   id: string; status: string; environment: string; requested_by: string; required_approvals: number;
   approvals: string[]; created_at: string | null; expires_at: string | null; executed_at: string | null;
   decided_by: string | null; decided_reason: string | null; action_hash: string; hash_ok: boolean;
-  binding?: { route?: string; cluster_id: string; incident_id?: string; snapshot?: Snapshot; rollback?: { action: Action; window_minutes: number } };
+  binding?: { route?: string; cluster_id: string; incident_id?: string; snapshot?: Snapshot; rollback?: { action: Action; window_minutes: number };
+    stack?: string; operation?: "create" | "destroy"; account_id?: string; region?: string; counts?: { create: number; update: number; replace: number; delete: number }; changes?: StackChange[] };
   actions: Action[]; argv_preview: string[][];
 };
 type Execution = { state: string; watch?: Sample[]; recovery?: { verdict: string; basis?: string; reasons?: string[] }; rollback?: { state: string } };
@@ -60,10 +62,10 @@ function Request({ a, me, onDone }: { a: Approval; me: Me; onDone: () => void })
 
   async function act(what: "approve" | "reject" | "execute") {
     const endpoint = what !== "execute" || !a.binding ? `/api/approvals/${a.id}/${what}`
-      : route === "runbook_save" ? `/api/runbooks/executions/${a.id}` : route === "gitops_pr" ? `/api/gitops/executions/${a.id}` : `/api/executions/${a.id}`;
+      : route === "runbook_save" ? `/api/runbooks/executions/${a.id}` : route === "gitops_pr" ? `/api/gitops/executions/${a.id}` : route === "infra_apply" ? `/api/infra/${a.binding.stack}/apply` : `/api/executions/${a.id}`;
     setBusy(true); setNote(null);
     try {
-      const r = await apiFetch(endpoint, "POST", what === "reject" ? { reason } : what === "execute" ? { expected_hash: a.action_hash } : {});
+      const r = await apiFetch(endpoint, "POST", what === "reject" ? { reason } : what === "execute" ? { expected_hash: a.action_hash, ...(route === "infra_apply" ? { approval_id: a.id } : {}) } : {});
       if (r.status === 200 || r.status === 202) {
         setRejecting(false);
         setNote({ ok: true, text: what === "execute" ? t("The change was sent. The result appears here.") : `${t(`action:${what}`)}: ${t("succeeded")}` });
@@ -80,6 +82,8 @@ function Request({ a, me, onDone }: { a: Approval; me: Me; onDone: () => void })
     {a.actions.filter(x => KINDS.includes(x?.type)).map((x, i) => <Difference key={i} action={x} before={a.binding?.snapshot} />)}
     {open && a.binding?.rollback && <p className="promise">{a.binding.rollback.action.type === "rollout_undo" ? t("If the workload is not healthy within {n} minutes, revision {revision} is put back automatically. You approve this step too.", { n: a.binding.rollback.window_minutes, revision: a.binding.rollback.action.to_revision ?? "" })
       : t("If the workload is not healthy within {n} minutes, the old values are put back automatically. You approve this step too.", { n: a.binding.rollback.window_minutes })}</p>}
+    {route === "infra_apply" && a.binding?.counts && <div><p><strong>{a.binding.stack}</strong>, {a.binding.account_id}, {a.binding.region}. {a.binding.operation === "destroy" ? t("This deletes everything AIOps created for this stack.") : t("AWS charges for what is created.")}</p>
+      <Changes counts={a.binding.counts} changes={a.binding.changes ?? []} /></div>}
     {a.binding?.incident_id && <p><a href={`/incidents?incident=${a.binding.incident_id}`}>{t("Open the incident")}</a></p>}
     {a.decided_reason && <p>{t("Reason:")} {a.decided_reason} ({a.decided_by})</p>}
     {a.status === "executed" && a.binding && (!route || route === "hotfix") && <Outcome id={a.id} />}

@@ -15,7 +15,7 @@ open("/tmp/ca", "w").close()
 open("/tmp/token", "w").write("h." + base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + 86400}).encode()).decode().rstrip("=") + ".s")
 cluster = {"id": "prod", "display_name": "Production", "environment": "production", "server": "https://127.0.0.1:1", "ca_file": "/tmp/ca", "token_file": "/tmp/token",
            "namespaces": ["shop", "payments"], "subjects": ["*"]}
-os.environ.update(AUTH_MODE="local", LOCAL_AUTH_SECRET="preview" * 8, LOCAL_ADMIN_PASSWORD=os.environ["PW"], CORS_ORIGINS="http://localhost:3000", EXECUTION_BACKEND="inline", K8S_CLUSTERS=json.dumps([cluster]))
+os.environ.update(AUTH_MODE="local", LOCAL_AUTH_SECRET="preview" * 8, LOCAL_ADMIN_PASSWORD=os.environ["PW"], CORS_ORIGINS="http://localhost:3000", EXECUTION_BACKEND="inline", CONNECTIONS_KEY="preview-key-" * 4, K8S_CLUSTERS=json.dumps([cluster]))
 sys.path[:0] = ["/w/apps/api", "/w/workers/sandbox-runner", *glob.glob("/w/packages/*")]
 
 import psycopg  # noqa: E402
@@ -25,7 +25,7 @@ with psycopg.connect(URL, autocommit=True) as c:
     c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     c.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-from app import aws_watch, db, experience, foresight, inventory, main, resources, routes_clusters, traces  # noqa: E402
+from app import aws_watch, collector_status, connections, db, experience, foresight, inventory, main, resources, routes_clusters, traces  # noqa: E402
 from app.analyzer import recognise  # noqa: E402
 from app.approvals import ApprovalService, PostgresApprovalStore  # noqa: E402
 from app.clusters import KubeReader  # noqa: E402
@@ -224,5 +224,31 @@ def failed_request(n, *path, operation="INSERT orders", message="connection refu
 
 FAILED = [failed_request(i, "web", "checkout", "orders", "orders-db") for i in range(3)]
 traces.around = lambda row, *_: {"state": "ready", "source": "tempo", "items": FAILED, "read": 3, "broke_in": [{"service": "orders-db", "operation": "INSERT orders", "count": 3}]} if row["workload"]["name"] == "orders" else {"state": "ready", "items": [], "broke_in": []}
+
+# Connections, people and a stack, saved the way the interface saves them. Every credential is made up.
+from app.auth import get_local_auth  # noqa: E402
+fake = "0123456789abcdefghij"
+for kind, name, given, code in (
+        ("slack", "", {"webhook_url": "https://hooks.slack.com/services/T0000/B0000/" + fake}, "available"),
+        ("prometheus", "", {"cluster_id": "prod", "url": "http://prometheus-server.monitoring.svc"}, "available"),
+        ("loki", "main", {"url": "http://loki.monitoring.svc:3100"}, "connection_unreachable"),
+        ("openai", "", {"model": "gpt-5-mini", "api_key": "sk-" + fake}, "available"),
+        ("aws_deploy", "main", {"account_id": "111122223333", "region": "ap-southeast-1", "role_arn": "arn:aws:iam::111122223333:role/aiops-deployer", "prefix": "tf", "access_key_id": "AKIAIOSFODNN7EXAMPLE", "secret_access_key": fake * 2}, "available")):
+    connections.save(documents, kind, name, given, True, "admin", ("prod",))
+    key = connections.key_of(connections.KINDS[kind], given.get("cluster_id") or name)
+    documents.update(connections.KIND, key, lambda d, code=code: {**d, "test": {"at": (now - timedelta(minutes=4)).isoformat(), "code": code}})
+for team, label, places in (("cua-hang", "Cửa hàng", ["shop"]), ("thanh-toan", "Thanh toán", ["payments"])): documents.put("team", team, {"id": team, "name": label, "description": "", "scopes": {"prod": places}})
+people, password = get_local_auth(), "Preview-" + os.environ["PW"]
+people.bootstrap("admin", os.environ["PW"])
+for username, label, role, teams in (("minh", "Minh Trần", "admin", None), ("lan", "Lan Phạm", "operator", ["cua-hang"]), ("quan", "Quân Lê", "approver", ["cua-hang", "thanh-toan"])): people.create(username, password, role, teams=teams, display_name=label)
+people.request("hoa", password, "Hoa Nguyễn", "Nhóm thanh toán, cần xem log của payments.")
+documents.put("settings", "registration", {"enabled": True})
+collector_status.PostgresStatusStore(URL).beat("provisioner", {"every_seconds": 10**6, "terraform": "1.14.9"})
+plan = {"sha256": "a" * 64, "at": now.isoformat(), "counts": {"create": 4, "update": 1, "replace": 0, "delete": 0}, "changes": [{"address": a, "type": a.split(".")[0], "action": v} for a, v in
+        (("aws_sqs_queue.main", "create"), ("aws_sqs_queue.dead", "create"), ("aws_cloudwatch_metric_alarm.oldest", "create"), ("aws_iam_policy.sender", "create"), ("aws_s3_bucket.archive", "update"))]}
+stack = {"environment": "staging", "connection": "aws_deploy:main", "account_id": "111122223333", "region": "ap-southeast-1", "operation": "create", "requested_by": "admin", "created_by": "admin", "created_at": now.isoformat(), "updated_at": now.isoformat(),
+         "resources": 0, "approval_id": None, "error": None, "progress": None, "outputs": {}, "request": "", "digest": "b" * 64, "files": {}, "history": []}
+documents.put("stack", "tf-orders", {**stack, "name": "tf-orders", "status": "planned", "plan": plan, "resources": 1})
+documents.put("stack", "tf-images", {**stack, "name": "tf-images", "status": "applied", "plan": plan, "resources": 6, "outputs": {"bucket": "tf-images-111122223333"}})
 print("incident", current["id"], flush=True)
 uvicorn.run(main.app, host="0.0.0.0", port=8000, log_level="warning")

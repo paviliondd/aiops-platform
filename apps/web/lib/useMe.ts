@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { apiFetch, errorText, getAccessToken } from "./auth";
 import { t } from "./i18n";
 
-export type Me = { username: string; email: string | null; roles: string[]; role: string | null };
+export type Me = { username: string; email: string | null; roles: string[]; role: string | null; scopes?: Record<string, string[]> | null };
 
 export const RANK: Record<string, number> = { viewer: 1, operator: 2, approver: 3, admin: 4 };
 
