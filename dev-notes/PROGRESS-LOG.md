@@ -297,3 +297,10 @@ Phát hành trong 0.11.0.
 - Rà lại mã Terraform trước khi phát hành và sửa ba lỗi: mất kết nối database giữa chừng làm mất state; lần chạy chết giữa chừng để số tài nguyên bằng 0 nên có thể xóa nhầm bản ghi; đổi môi trường từ `production` sang `dev` để chỉ cần một người duyệt.
 - Nâng cụm ba node từ 0.10.0 lên 0.11.0 bằng `install.sh install --yes --no-build`. Dữ liệu, bí mật và cổng giữ nguyên, migration lên 9, mọi phần báo nhịp đều. Có bản sao lưu trước và sau ở `/root/aiops-before-0.11.0` trên máy chủ. Chưa ai nhập kết nối nào trên giao diện mới; cụm mới có một tài khoản nên chưa duyệt được thay đổi nào.
 - Viết 16 bài blog về toàn dự án. Bài nằm ngoài kho này, chủ dự án tự đăng.
+
+## 31/12/2026: 0.11.1, sửa kết nối AWS
+
+- Các bước hướng dẫn AWS điền cả mục của loại kết nối kia (`prefix`, `region`), nên lưu là bị từ chối. Nay biểu mẫu chỉ gửi mục mà loại đó có. `test_connections.py` so danh sách trong test của web với danh sách thật.
+- ARN của user đặt nhầm vào ô role có lời báo riêng. Khóa bị từ chối và role bị từ chối cũng tách thành hai lời báo; trước đó cả hai đều hiện là "role thiếu quyền".
+- Cụm ba node đã lên 0.11.1, dữ liệu, bí mật và cổng giữ nguyên. Bản sao lưu ở `/root/aiops-before-0.11.1` trên máy chủ.
+- Lúc phát hành, ghcr.io trả 404 khoảng một lần trong mười cho cả bản cũ lẫn bản mới, nên lần cài đầu và bài `try` của Release dừng ở bước hỏi image. Chạy lại là được. `published()` trong `install.sh` và bước `plan` của `release.yml` chỉ hỏi một lần, nên cho hỏi lại vài lần.

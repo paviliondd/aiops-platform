@@ -10,10 +10,10 @@ Cập nhật: 31/12/2026.
 
 | | Trạng thái ngày 31/12/2026 |
 |---|---|
-| Bản phát hành mới nhất | 0.11.0 |
+| Bản phát hành mới nhất | 0.11.1 |
 | Chờ gộp | Không có nhánh tính năng nào |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
-| Cụm kubeadm ba node của chủ dự án | Chạy 0.11.0. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.11.1. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
 | Trang giới thiệu công khai | Chủ dự án tự quản lý ở nơi khác, không nằm trong kho này. Tài liệu mới cần được đăng lại ở đó |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
