@@ -3,7 +3,7 @@ import os
 import psycopg
 import pytest
 
-from app import auth, clusters, db, deps, main
+from app import auth, clusters, connections, db, deps, main
 from app.approvals import InMemoryApprovalStore, PostgresApprovalStore
 from app.audit import AuditService, InMemoryAuditStore, PostgresAuditStore
 from app.collector_status import MemoryStatusStore
@@ -33,6 +33,7 @@ def _isolate_app(monkeypatch):
     monkeypatch.setattr(auth, "get_signing_key", lambda token: helpers.good_key.public_key())
     yield audit
     main.app.dependency_overrides.clear()
+    connections.live.reset()
 
 
 def _reset_pg() -> None:

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from . import aws_watch, coverage, traces
+from . import aws_setup, aws_watch, coverage, traces
 from .auth import User, require_role
 from .clusters import EXTERNAL, visible_scopes
 from .config import settings
@@ -38,6 +38,12 @@ def accounts(user: User = Depends(require_role("viewer")), registry=Depends(get_
         items.append({"id": a.id, "account_id": a.account_id, "regions": a.regions, "at": None, "read_at": None, "error": None, "coverage": {}, "resources": [], "findings": [], "truncated": False,
                       **{k: v for k, v in (found or {}).items() if k != "cursors"}, "nodes": {k: v for k, v in nodes.items() if any(r["id"] == k for r in (found or {}).get("resources", []))}})
     return {"items": items, "policy": aws_watch.policy()}
+
+
+@router.post("/aws/setup")
+def setup(body: aws_setup.Setup, _: User = Depends(require_role("viewer"))):
+    """The documents and commands for this account, each with its place in AWS. Nothing is stored and AWS is not contacted."""
+    return aws_setup.guide(body)
 
 
 @router.get("/aws/changes")

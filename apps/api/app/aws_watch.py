@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,6 +21,7 @@ from .config import settings
 from .foresight import END_OF_LIFE
 from .incident_history import _time
 from .incidents import EARLY, new_incident
+from .runtime_env import ENV
 from .workloads import workload_key
 
 KIND, SOURCE = "aws", "aws"
@@ -52,6 +52,9 @@ class AwsAccount(BaseModel):
     regions: list[str] = Field(min_length=1, max_length=10)
     role_arn: str = Field(pattern=r"^arn:aws(-cn|-us-gov)?:iam::\d{12}:role/[A-Za-z0-9/_+=,.@-]{1,128}$")
     external_id_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{1,63}$")
+    # The key of this account alone. Without these two the identity of the pod is used.
+    access_key_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{1,63}$")
+    secret_key_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{1,63}$")
 
     @field_validator("regions")
     @classmethod
@@ -79,7 +82,7 @@ class Reader:
     """Short-lived access to one account. connect(service, region, credentials) returns a botocore client; tests pass their own."""
 
     def __init__(self, account, token_file="", env=None, connect=None):
-        self.account, self.token_file, self.env, self.calls, self.credentials, self.clients = account, token_file, os.environ if env is None else env, 0, None, {}
+        self.account, self.token_file, self.env, self.calls, self.credentials, self.clients = account, token_file, ENV if env is None else env, 0, None, {}
         self.connect = connect or self._connect
 
     @staticmethod
@@ -93,13 +96,14 @@ class Reader:
         """Exchange the pod's identity, or an access key that may do nothing else, for a session of fifteen minutes."""
         account = self.account
         request = {"RoleArn": account.role_arn, "RoleSessionName": "aiops-reader", "DurationSeconds": 900, "Policy": json.dumps(policy(), separators=(",", ":"))}
-        sts = self.connect("sts", account.regions[0], None)
-        if self.token_file:
+        key = {"AccessKeyId": self.env.get(account.access_key_env or "", ""), "SecretAccessKey": self.env.get(account.secret_key_env or "", ""), "SessionToken": None} if account.access_key_env else None
+        sts = self.connect("sts", account.regions[0], key)
+        if self.token_file and key is None:
             try: token = Path(self.token_file).read_text(encoding="ascii").strip()
             except (OSError, UnicodeError): raise AwsError("aws_identity_missing") from None
             answer = self._ask(lambda: sts.assume_role_with_web_identity(**request, WebIdentityToken=token))
         else:
-            if not any(self.env.get(name) for name in IDENTITY): raise AwsError("aws_identity_missing")
+            if not (key["AccessKeyId"] and key["SecretAccessKey"] if key else any(self.env.get(name) for name in IDENTITY)): raise AwsError("aws_identity_missing")
             external = self.env.get(account.external_id_env or "", "")
             if account.external_id_env and not external: raise AwsError("aws_identity_missing")
             answer = self._ask(lambda: sts.assume_role(**request, **({"ExternalId": external} if external else {})))

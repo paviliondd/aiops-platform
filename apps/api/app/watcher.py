@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import aws_watch, correlate, digest, foresight, inventory, learning, logsources, oncall, resources, slo, traces
+from . import aws_watch, connections, correlate, digest, foresight, inventory, learning, logsources, oncall, resources, slo, traces
 from .analyzer import analyze_incidents
 from .clusters import CLUSTER_WIDE, EXTERNAL, ClusterError, KubeReader, namespace_directory, namespaces_of
 from .config import settings
@@ -183,18 +183,24 @@ def prune(documents, telemetry, now=None, incidents=None):
         incidents.prune(now - timedelta(days=settings.incident_retention_days), taught)
     telemetry.prune(now - timedelta(days=settings.telemetry_retention_days))
     telemetry.prune_pod_usage(now - timedelta(hours=settings.pod_usage_hours))
-    for kind, days in ((learning.KIND, 7), ("silence", 31), ("noise", 90), ("chat", 180), (inventory.KIND, 7)):
+    for kind, days in ((learning.KIND, 7), ("silence", 31), ("noise", 90), ("chat", 180), ("invite", 60), (inventory.KIND, 7)):
         documents.prune(kind, now - timedelta(days=days))
 
 
-def every(stop, seconds, name, work, audit, status):
-    """Run work repeatedly in its own thread. One failing job never stops the others."""
+def every(stop, seconds, name, work, audit, status, idle=None):
+    """Run work repeatedly in its own thread. One failing job never stops the others.
+
+    With idle, work may return None when it has nothing to watch yet: it reports nothing and looks again after that many seconds."""
     def loop():
         failing = False
         while not stop.is_set():
             started = time.monotonic()
             try:
-                document = work() or {}
+                document = work()
+                if document is None and idle:
+                    failing = False
+                    stop.wait(min(idle, seconds)); continue
+                document = document or {}
                 status.beat(name, {**document, "every_seconds": seconds, "duration_ms": round((time.monotonic() - started) * 1000)})
                 failing = False
             except Exception as error:
@@ -218,10 +224,20 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     audit, status, logs = get_audit_service(), get_status_store(), get_log_store()
-    service = IncidentService(get_incident_store(), audit, get_notifier())
-    documents, telemetry, sources = get_documents(), get_telemetry(), logsources.load_sources(settings.log_sources)
+    documents, telemetry = get_documents(), get_telemetry()
+    service = IncidentService(get_incident_store(), audit)
     service.callers = correlate.callers(documents)
-    if service.notifier.suppressor is not None: service.notifier.suppressor.origin_of = correlate.origin_finder(service.store, documents)
+
+    def use_current_channels():
+        notifier = get_notifier()
+        if notifier.suppressor is not None: notifier.suppressor.origin_of = correlate.origin_finder(service.store, documents)
+        service.notifier = notifier
+    # What administrators add on the Connections page applies here within seconds, without a restart.
+    connections.live.listeners.append(use_current_channels)
+    try: connections.live.refresh(documents)
+    except Exception as error: print(f"connections_unavailable type={type(error).__name__}", flush=True)
+    use_current_channels()
+    connections.live.watch(get_documents, stop)
     # Each job owns its failure log: they run in different threads.
     failures, scanner = FailureLog(audit), LogScanner(logs)
     inventory_failures, source_failures, rates = FailureLog(audit), FailureLog(audit), resources.Rates()
@@ -244,33 +260,36 @@ def main():
 
     def analysis():
         done = analyze_incidents(service.store, audit, get_llm_gateway(), language=settings.default_language,
-                                 max_attempts=settings.auto_analyze_max_attempts, documents=documents, telemetry=telemetry, trace_sources=tracing)
+                                 max_attempts=settings.auto_analyze_max_attempts, documents=documents, telemetry=telemetry, trace_sources=traces.load_sources(settings.trace_sources))
         return {"analyzed": len(done), "llm_available": get_llm_gateway().available()}
 
     def reliability():
         sent = digest.run_scheduled(service.store, documents, service.notifier, audit)
         return {**slo.run(documents, get_registry(), telemetry, service), "report_sent": sent}
 
-    accounts, tracing = aws_watch.load_accounts(settings.aws_accounts), traces.load_sources(settings.trace_sources)
-
     def trace_check():
+        tracing = traces.load_sources(settings.trace_sources)
+        if not tracing: return None
         states = {s.id: traces.reachable(s) for s in tracing}
         documents.put("status", "traces", {"at": datetime.now(timezone.utc).isoformat(), "states": states})
         return {"sources": len(states), "failed": [k for k, v in states.items() if v != "available"]}
 
     def cloud():
+        accounts = aws_watch.load_accounts(settings.aws_accounts)
+        if not accounts: return None
         return aws_watch.scan(accounts, documents, telemetry, service, token_file=settings.aws_token_file, incidents=settings.aws_open_incidents)
+
+    def outside_logs():
+        sources = logsources.load_sources(settings.log_sources)
+        return scan_sources(sources, logs, source_failures) if sources else None
 
     jobs = [every(stop, settings.watcher_poll_seconds, "collector", pods, audit, status),
             every(stop, settings.inventory_seconds, "inventory", lambda: scan_inventory(get_registry(), documents, telemetry, inventory_failures, rates=rates, service=service), audit, status),
             every(stop, 60, "reliability", reliability, audit, status),
-            every(stop, settings.warning_scan_seconds, "early-warning", lambda: scan_warnings(service, get_registry(), documents, telemetry, logs=logs), audit, status)]
-    if tracing:
-        jobs.append(every(stop, 300, "traces", trace_check, audit, status))
-    if accounts:
-        jobs.append(every(stop, settings.aws_scan_seconds, "aws-watch", cloud, audit, status))
-    if sources:
-        jobs.append(every(stop, settings.log_scan_seconds, "log-sources", lambda: scan_sources(sources, logs, source_failures), audit, status))
+            every(stop, settings.warning_scan_seconds, "early-warning", lambda: scan_warnings(service, get_registry(), documents, telemetry, logs=logs), audit, status),
+            every(stop, 300, "traces", trace_check, audit, status, idle=30),
+            every(stop, settings.aws_scan_seconds, "aws-watch", cloud, audit, status, idle=30),
+            every(stop, settings.log_scan_seconds, "log-sources", outside_logs, audit, status, idle=30)]
     if settings.log_scan_enabled:
         jobs.append(every(stop, settings.log_scan_seconds, "log-scanner", errors, audit, status))
     if settings.auto_analyze_enabled:

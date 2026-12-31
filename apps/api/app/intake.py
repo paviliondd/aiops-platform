@@ -10,7 +10,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -30,6 +29,7 @@ from .logscan import MAX_LINE, add_line, severity
 from .logsources import service_name
 from .notifications import get_notifier
 from .routes_clusters import get_incident_store, get_registry
+from .runtime_env import ENV
 from .workloads import workload_key, workload_of
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
@@ -245,11 +245,11 @@ def token_given(request) -> str:
 
 def authenticate(source, request, raw):
     if source == "sentry" and request.headers.get("sentry-hook-signature"):
-        secret = os.environ.get("SENTRY_WEBHOOK_SECRET", "")
+        secret = ENV.get("SENTRY_WEBHOOK_SECRET", "")
         expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
         given = request.headers["sentry-hook-signature"]
     else:
-        secret = expected = os.environ.get("ALERT_INTAKE_TOKEN", "")
+        secret = expected = ENV.get("ALERT_INTAKE_TOKEN", "")
         given = token_given(request)
     if len(secret) < 16: raise HTTPException(503, detail={"code": "webhook_not_configured"})
     return bool(given) and hmac.compare_digest(given.encode(), expected.encode())
@@ -264,7 +264,7 @@ def documents_in(raw):
 
 @router.get("/webhook")
 def sources(_: User = Depends(require_role("admin"))):
-    ready, sentry = len(os.environ.get("ALERT_INTAKE_TOKEN", "")) >= 16, len(os.environ.get("SENTRY_WEBHOOK_SECRET", "")) >= 16
+    ready, sentry = len(ENV.get("ALERT_INTAKE_TOKEN", "")) >= 16, len(ENV.get("SENTRY_WEBHOOK_SECRET", "")) >= 16
     return {"items": [{"source": s, "path": f"/api/integrations/webhook/{s}", "configured": ready or (s == "sentry" and sentry)} for s in ALERT_SOURCES]}
 
 

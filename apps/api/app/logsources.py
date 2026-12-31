@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -18,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .clusters import ALERT_SOURCES, EXTERNAL, LABEL
 from .logscan import MAX_LINE, add_line, severity
+from .runtime_env import ENV as ENV_VALUES
 
 LIMIT = 1000
 ENV = r"^[A-Z][A-Z0-9_]{1,63}$"
@@ -93,7 +93,7 @@ def _auth(source, env):
 
 def fetch(source, since, until, env=None, transport=None, aws=None):
     """(time, service, line) rows, oldest first, at most LIMIT."""
-    env = os.environ if env is None else env
+    env = ENV_VALUES if env is None else env
     if source.type == "cloudwatch":
         if aws is None:
             import botocore.session

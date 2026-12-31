@@ -1,7 +1,6 @@
 import hmac
 import hashlib
 import json
-import os
 import time
 from typing import Literal
 from urllib.parse import urlsplit
@@ -11,14 +10,15 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .approvals import ApprovalError
-from .auth import User, require_role
-from .clusters import ClusterError
+from .auth import User, account_user, get_local_auth, require_role
+from .clusters import ClusterError, check_document
 from .config import settings
-from .deps import get_approval_service, get_audit_service, get_llm_gateway
+from .deps import get_approval_service, get_audit_service, get_documents, get_llm_gateway
 from .gitops import targets
 from .intake import AlertmanagerPayload, receive
 from .notifications import get_notifier
 from .routes_clusters import get_incident_store, get_registry
+from .runtime_env import ENV
 
 router = APIRouter(prefix="/api")
 
@@ -35,7 +35,7 @@ def status(
         ready = bool(
             settings.gitops_repository
             and targets(settings.gitops_targets)
-            and os.environ.get(settings.gitops_token_env)
+            and ENV.get(settings.gitops_token_env)
             and origin.scheme == "https"
             and origin.hostname
             and not origin.username
@@ -55,8 +55,8 @@ def status(
             "live_verified": False,
         },
         "on_call": {"voice_enabled": False, "escalation_enabled": bool(settings.escalate_minutes and settings.notification_outbox_enabled)},
-        "alertmanager": {"configured": len(os.environ.get("ALERTMANAGER_WEBHOOK_SECRET", "")) >= 16},
-        "chatops": {"configured": len(os.environ.get("CHATOPS_SIGNING_SECRET", "")) >= 16 and settings.chatops_identities.strip() not in ("", "{}")},
+        "alertmanager": {"configured": len(ENV.get("ALERTMANAGER_WEBHOOK_SECRET", "")) >= 16},
+        "chatops": {"configured": len(ENV.get("CHATOPS_SIGNING_SECRET", "")) >= 16 and settings.chatops_identities.strip() not in ("", "{}")},
     }
 
 
@@ -88,7 +88,7 @@ def alertmanager_webhook(
     store=Depends(get_incident_store),
 ):
     """Accept any alert that names a watched namespace and a pod or workload: 5xx rate, latency, disk, SLO burn..."""
-    secret = os.environ.get("ALERTMANAGER_WEBHOOK_SECRET", "")
+    secret = ENV.get("ALERTMANAGER_WEBHOOK_SECRET", "")
     if len(secret) < 16:
         raise HTTPException(503, detail={"code": "alertmanager_webhook_not_configured"})
     # Alertmanager itself can only send standard credentials: http_config.authorization.
@@ -128,6 +128,14 @@ def chat_identities(raw: str) -> dict[str, ChatIdentity]:
         raise HTTPException(503, detail={"code": "chatops_identities_invalid"}) from None
 
 
+def local_account(username, documents):
+    """The built-in account behind a chat identity. A disabled one must not keep deciding from a chat; None when accounts live elsewhere."""
+    if settings.auth_mode != "local": return None
+    row = get_local_auth().store.get(username)
+    if row is None or row["disabled"] or row["status"] != "active": raise HTTPException(403, detail={"code": "chatops_unknown_identity"})
+    return account_user(row, lambda: documents)
+
+
 @router.post("/integrations/chatops/decision")
 async def chatops_decision(
     request: Request,
@@ -135,8 +143,9 @@ async def chatops_decision(
     x_chatops_timestamp: str | None = Header(default=None),
     approvals=Depends(get_approval_service),
     audit=Depends(get_audit_service),
+    documents=Depends(get_documents),
 ):
-    secret = os.environ.get("CHATOPS_SIGNING_SECRET", "")
+    secret = ENV.get("CHATOPS_SIGNING_SECRET", "")
     identities = chat_identities(settings.chatops_identities)
     if len(secret) < 16 or not identities:
         raise HTTPException(503, detail={"code": "chatops_not_configured"})
@@ -159,18 +168,21 @@ async def chatops_decision(
         audit.record("chatops", "chatops.decision_rejected", payload.approval_id, {"reason": "unknown_identity", "channel": payload.channel})
         raise HTTPException(403, detail={"code": "chatops_unknown_identity"})
 
+    account = local_account(person.username, documents)
+    role = account.role if account is not None else person.role
     try:
         item = approvals.get(payload.approval_id)
+        if account is not None: check_document(get_registry(), account, item.doc())
         if item.action_hash != payload.expected_hash:
             raise ApprovalError("hash_mismatch", "Action hash mismatch", 409)
         if payload.decision == "approve":
-            updated = approvals.approve(payload.approval_id, user=person.username, role=person.role)
+            updated = approvals.approve(payload.approval_id, user=person.username, role=role)
         else:
             updated = approvals.reject(
-                payload.approval_id, user=person.username, role=person.role, reason=scrub_text(payload.reason)
+                payload.approval_id, user=person.username, role=role, reason=scrub_text(payload.reason)
             )
-    except ApprovalError as error:
-        raise HTTPException(error.http_status, detail={"code": error.code}) from None
+    except (ApprovalError, ClusterError) as error:
+        raise HTTPException(getattr(error, "http_status", None) or error.status, detail={"code": error.code}) from None
 
     audit.record(
         person.username,

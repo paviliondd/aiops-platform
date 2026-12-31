@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -26,6 +25,7 @@ import httpx
 from aiops_scrubber import scrub, scrub_text
 
 from . import db
+from .runtime_env import ENV
 
 SUPPORTED_PROVIDERS = ("anthropic", "openai", "groq", "openai_compatible")
 EFFORTS = ("low", "medium", "high")
@@ -345,7 +345,7 @@ class LLMGateway:
     max_output_tokens: int = 2000
     config_error: str | None = None
     impls: dict[str, Provider] = field(default_factory=dict)
-    env: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    env: Mapping[str, str] = field(default_factory=lambda: ENV)
 
     def __post_init__(self) -> None:
         self.impls.setdefault("anthropic", AnthropicProvider())

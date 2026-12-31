@@ -5,7 +5,6 @@ No shell/git commands, no main-branch writes, no cluster mutation, no raw manife
 import base64
 import copy
 import json
-import os
 import re
 from datetime import datetime,timezone
 from hashlib import sha256
@@ -21,6 +20,7 @@ from .clusters import ClusterError,KubeReader
 from .execution import target_identity
 from .incident_history import conclusion
 from .ownership import check_incident_target
+from .runtime_env import ENV
 from .explorer import containers
 
 
@@ -98,7 +98,7 @@ class GitHub:
     def __init__(self,repository,token_env='GITHUB_APP_TOKEN',transport=None,env=None):
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repository):raise ClusterError('gitops_not_configured',503)
         if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',token_env):raise ClusterError('gitops_not_configured',503)
-        self.repository,self.token_env,self.env=repository,token_env,os.environ if env is None else env
+        self.repository,self.token_env,self.env=repository,token_env,ENV if env is None else env
         self.client=httpx.Client(timeout=15,trust_env=False,follow_redirects=False,transport=transport)
 
     def request(self,method,path,body=None):
@@ -190,7 +190,7 @@ class GitLab:
             raise ClusterError('gitops_not_configured', 503)
         if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}', token_env):
             raise ClusterError('gitops_not_configured', 503)
-        self.repository, self.token_env, self.env = repository, token_env, os.environ if env is None else env
+        self.repository, self.token_env, self.env = repository, token_env, ENV if env is None else env
         self.client = httpx.Client(timeout=15, trust_env=False, follow_redirects=False, transport=transport)
 
     def _project_path(self):
