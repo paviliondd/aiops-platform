@@ -702,6 +702,7 @@ export const en: Record<string, string> = {
   "error:name_needs_prefix": "The name must start the way the AWS connection says.",
   "error:stack_busy": "This stack is being worked on. Wait until it is done.",
   "error:stack_in_other_account": "This name is used in another AWS account.",
+  "error:stack_environment_fixed": "The environment of a stack that already owns resources cannot change. Use another name.",
   "error:stack_not_found": "There is no stack with this name.",
   "error:nothing_to_remove": "There is nothing to remove.",
   "error:nothing_to_change": "The plan changes nothing, so nothing needs approval.",

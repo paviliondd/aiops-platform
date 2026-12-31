@@ -8,6 +8,7 @@ writes passwords into them.
 from __future__ import annotations
 
 import base64
+import json
 import re
 import zlib
 from datetime import datetime, timedelta, timezone
@@ -46,6 +47,11 @@ def get_blob(documents, stack, what) -> bytes | None:
     return zlib.decompress(base64.b64decode(box().open(found["sealed"], BLOB + "/" + owner))) if found else None
 
 
+def resources_in(state: bytes) -> int:
+    """How many things a Terraform state says exist. ValueError when it is not complete."""
+    return sum(len(r.get("instances", [])) for r in json.loads(state).get("resources", []) if r.get("mode") == "managed")
+
+
 def changed(documents, name, change):
     def apply(document):
         if document is None: raise InfraError("stack_not_found", 404)
@@ -71,6 +77,8 @@ def order_plan(documents, *, name, connection, environment, files, user, request
         if document and busy(document): raise InfraError("stack_busy")
         # A stack belongs to one account for life. Its state describes resources there and nowhere else.
         if document and (document["account_id"], document["region"]) != (values["account_id"], values["region"]) and document["resources"]: raise InfraError("stack_in_other_account")
+        # The environment decides how many people approve. Calling production "dev" must not be a way around the second one.
+        if document and document["resources"] and document["environment"] != environment: raise InfraError("stack_environment_fixed", detail=document["environment"])
         base = document or {"name": name, "created_by": user, "created_at": now().isoformat(), "resources": 0, "outputs": {}, "history": []}
         return event({**base, "environment": environment, "connection": connection, "account_id": values["account_id"], "region": values["region"], "files": code, "digest": content_hash(code), "request": request[:500],
                       "operation": "create", "status": "plan_waiting", "requested_by": user, "plan": None, "approval_id": None, "error": None, "progress": None}, user, "plan_asked")
@@ -79,7 +87,6 @@ def order_plan(documents, *, name, connection, environment, files, user, request
 
 def settled(code, name, environment, region):
     """Name, environment and region decide the approval and the limits of the role, so the form sets them, not the file."""
-    import json
     values = json.loads(code.get("terraform.tfvars.json", "{}"))
     for key, value in (("name", name), ("environment", environment), ("region", region)):
         if f'variable "{key}"' in "\n".join(code.values()): values[key] = value

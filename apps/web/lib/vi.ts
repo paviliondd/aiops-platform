@@ -1585,6 +1585,7 @@ export const vi: Record<string, string> = {
   "error:name_needs_prefix": "Tên phải bắt đầu đúng như kết nối AWS quy định.",
   "error:stack_busy": "Hạ tầng này đang được xử lý. Hãy đợi xong.",
   "error:stack_in_other_account": "Tên này đã dùng cho tài khoản AWS khác.",
+  "error:stack_environment_fixed": "Không đổi được môi trường của hạ tầng đã có tài nguyên. Hãy dùng tên khác.",
   "error:stack_not_found": "Không có hạ tầng tên này.",
   "error:nothing_to_remove": "Không còn gì để xóa.",
   "error:nothing_to_change": "Kế hoạch không thay đổi gì nên không cần duyệt.",

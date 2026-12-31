@@ -73,6 +73,7 @@ if what == "show":
 if what == "apply":
     state(0 if open("plan.bin").read() == "destroy" else 2)
     if mode == "apply_error": print(json.dumps({"diagnostic": {"severity": "error", "summary": "Quota"}})); sys.exit(1)
+    if mode == "slow": time.sleep(0.4)
 if what == "output": print(json.dumps({"url": {"value": "https://sqs/1", "sensitive": False}, "password": {"value": "db-password-1", "sensitive": True}}))
 '''
 
@@ -181,6 +182,36 @@ def test_an_interrupted_run_is_reported_and_never_repeated(world):
     world.runner.recover(); assert world.stack()["status"] == "planning"  # its lease still runs
     infra.changed(world.documents, "tf-shop", lambda d: {**d, "lease": time.time() - 1}); world.runner.recover()
     assert world.stack()["error"]["code"] == "run_interrupted" and world.runner.claim() is None
+
+
+def test_the_environment_of_existing_resources_is_fixed(world):
+    """Production needs two approvals. Planning the same stack as dev would need one."""
+    assert world.order(environment="production").status_code == 202  # nothing exists yet, so it may still change
+    world.step(); assert world.order().status_code == 202; world.step()
+    infra.changed(world.documents, "tf-shop", lambda d: {**d, "resources": 2, "environment": "production"})
+    assert world.order().json()["detail"]["code"] == "stack_environment_fixed" and world.stack()["environment"] == "production"
+    assert world.order(environment="production").status_code == 202
+
+
+def test_a_run_that_died_while_creating_still_knows_what_exists(world):
+    world.order(); world.step()
+    infra.put_blob(world.documents, "tf-shop", "state", json.dumps({"resources": [{"mode": "managed", "instances": [{}, {}]}, {"mode": "data", "instances": [{}]}]}).encode())
+    infra.changed(world.documents, "tf-shop", lambda d: {**d, "status": "applying", "lease": time.time() - 1}); world.runner.recover()
+    assert world.stack()["resources"] == 2 and world.post("/tf-shop/forget", role="admin").json()["detail"]["code"] == "stack_has_resources"
+    assert world.post("/tf-shop/remove").status_code == 202
+
+
+def test_losing_the_database_for_a_moment_loses_no_resource(world, monkeypatch):
+    world.order(); world.step(); plan = world.stack()["plan"]
+    infra.changed(world.documents, "tf-shop", lambda d: {**d, "status": "apply_waiting", "plan": plan})
+    monkeypatch.setattr(provisioner, "SYNC", 0.05); monkeypatch.setattr(provisioner.time, "sleep", lambda _: None)
+    real, failures = infra.put_blob, []
+
+    def flaky(documents, stack, what, raw):
+        if what == "state" and len(failures) < 3: failures.append(1); raise ConnectionError("database is away")
+        real(documents, stack, what, raw)
+    monkeypatch.setattr(infra, "put_blob", flaky); (world.work / "mode").write_text("slow"); world.step()
+    assert len(failures) == 3 and world.stack()["status"] == "applied" and world.stack()["resources"] == 2 and infra.get_blob(world.documents, "tf-shop", "state")
 
 
 def test_a_plan_without_changes_needs_no_approval(world):

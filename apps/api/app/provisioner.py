@@ -95,7 +95,10 @@ class Runner:
             while True:
                 try: code = self.process.wait(timeout=SYNC); break
                 except subprocess.TimeoutExpired:
-                    if each: each(output)
+                    # Losing the database for a moment must not abandon Terraform in the middle of its work.
+                    try:
+                        if each: each(output)
+                    except Exception as error: log.warning("progress_not_saved type=%s", type(error).__name__)
                     if time.monotonic() > until:
                         # An interrupt lets Terraform finish the call it is in and write its state. Killing it would lose track of resources.
                         self.process.send_signal(signal.SIGINT); until = time.monotonic() + 600
@@ -103,6 +106,17 @@ class Runner:
         with output.open("rb") as source:
             source.seek(max(0, output.stat().st_size - 4_000_000))
             return code, source.read().decode("utf-8", "replace")
+
+    def insist(self, work):
+        """Until it succeeds. What was just created in AWS is known only here, so giving up is not an option."""
+        wait, stopped = 1, None
+        while True:
+            try: return work()
+            except infra.InfraError: raise
+            except Exception as error:
+                if self.stopping: stopped = stopped or time.monotonic()
+                if stopped and time.monotonic() - stopped > 300: raise  # Kubernetes ends this pod soon after
+                log.warning("result_not_saved type=%s retry_in=%s", type(error).__name__, wait); time.sleep(wait); wait = min(wait * 2, 30)
 
     # ------------------------------------------------------------ one job
     def claim(self):
@@ -120,14 +134,16 @@ class Runner:
         """Work that a stopped process left behind. What it had created is in the saved state; a new plan continues from there."""
         for name, document in self.documents.list(infra.KIND):
             if document["status"] in infra.RUNNING and document.get("lease", 0) < time.time():
-                infra.changed(self.documents, name, lambda d: infra.event({**d, "status": "failed", "plan": None, "error": {"code": "run_interrupted", "lines": []}}, "provisioner", "interrupted"))
+                state = infra.get_blob(self.documents, name, "state")
+                known = infra.resources_in(state) if state else document["resources"]
+                infra.changed(self.documents, name, lambda d, known=known: infra.event({**d, "resources": known, "status": "failed", "plan": None, "error": {"code": "run_interrupted", "lines": []}}, "provisioner", "interrupted"))
                 self.audit.record("provisioner", "infra.interrupted", name, {})
 
     def save_state(self, name, folder):
         state = folder / "code" / "terraform.tfstate"
         try: raw = state.read_bytes()
         except OSError: return None
-        try: resources = sum(len(r.get("instances", [])) for r in json.loads(raw).get("resources", []) if r.get("mode") == "managed")
+        try: resources = infra.resources_in(raw)
         except ValueError: return None  # Terraform is writing it at this moment
         infra.put_blob(self.documents, name, "state", raw)
         return resources
@@ -151,12 +167,12 @@ class Runner:
             result = {"status": "failed", "plan": None, "error": {"code": "run_failed", "lines": []}}
         finally: shutil.rmtree(folder, ignore_errors=True)
         what = f"infra.{'apply' if applying else 'plan'}_{'failed' if result['status'] == 'failed' else 'finished'}"
-        infra.changed(self.documents, name, lambda d: infra.event({**d, **result, "progress": None}, "provisioner", what.partition(".")[2]))
+        self.insist(lambda: infra.changed(self.documents, name, lambda d: infra.event({**d, **result, "progress": None}, "provisioner", what.partition(".")[2])))
         self.audit.record("provisioner", what, name, {"operation": document["operation"], "resources": result.get("resources"), "code": (result.get("error") or {}).get("code")})
         return result
 
-    def alive(self, name, **progress):
-        infra.changed(self.documents, name, lambda d: {**d, "lease": time.time() + infra.LEASE.total_seconds(), **({"progress": progress} if progress else {})})
+    def alive(self, name, resources=None, **progress):
+        infra.changed(self.documents, name, lambda d: {**d, "resources": d["resources"] if resources is None else resources, "lease": time.time() + infra.LEASE.total_seconds(), **({"progress": progress} if progress else {})})
 
     def refuse(self, code, output):
         error = infra.InfraError(code); error.lines = problems(output)
@@ -190,12 +206,11 @@ class Runner:
         total = sum(document["plan"]["counts"].values())
 
         def each(output):
-            self.save_state(name, folder)
-            self.alive(name, done=output.read_bytes().count(b'"type":"apply_complete"'), total=total)
+            self.alive(name, self.save_state(name, folder), done=output.read_bytes().count(b'"type":"apply_complete"'), total=total)
         status, output = self.run(folder, env, "apply", "-json", "-lock=false", "plan.bin", seconds=APPLY_SECONDS, each=each)
-        resources = self.save_state(name, folder)
+        resources = self.insist(lambda: self.save_state(name, folder))
         resources = document["resources"] if resources is None else resources
-        self.documents.delete(infra.BLOB, f"{name}/plan")
+        self.insist(lambda: self.documents.delete(infra.BLOB, f"{name}/plan"))
         if status: return {"status": "failed", "plan": None, "resources": resources, "error": {"code": "terraform_apply_failed", "lines": problems(output)}}
         done = subprocess.run([self.binary, "output", "-json"], cwd=code, env=env, capture_output=True, timeout=120, check=False)
         shown = json.loads(done.stdout) if done.returncode == 0 and done.stdout else {}

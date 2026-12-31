@@ -39,7 +39,7 @@ Quay lại AIOps, bấm **Đã làm xong bên AWS, nhập khóa**, dán access k
 1. Mở **Xử lý → Tạo hạ tầng**, mô tả điều bạn cần, xem bản thiết kế và chi phí ước tính.
 2. Trong phần **Tạo trên AWS**, chọn tài khoản và tên rồi bấm **Lập kế hoạch**. Bước này chỉ đọc AWS.
 3. Đọc kế hoạch: tạo mới, sửa, xóa bao nhiêu và là những gì. Bấm **Gửi duyệt**.
-4. Một quản trị viên khác mở **Phê duyệt**, thấy cùng kế hoạch đó, và duyệt. `production` cần hai người.
+4. Một quản trị viên khác mở **Phê duyệt**, thấy cùng kế hoạch đó, và duyệt. `production` cần hai người. Khi đã có tài nguyên thì không đổi được môi trường của hạ tầng đó nữa.
 5. Bấm **Thực thi thay đổi đã duyệt**. Trang hiện số tài nguyên đã xong và các giá trị đầu ra như địa chỉ.
 
 Sửa thiết kế rồi lập kế hoạch lại với cùng tên thì AIOps chỉ thay đổi phần khác. **Xóa khỏi AWS** cũng đi qua đủ kế hoạch và phê duyệt.
