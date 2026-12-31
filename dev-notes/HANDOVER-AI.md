@@ -10,10 +10,10 @@ Cập nhật: 31/12/2026.
 
 | | Trạng thái ngày 31/12/2026 |
 |---|---|
-| Bản phát hành mới nhất | 0.10.0 |
-| Chờ gộp | Nhánh `feat/connections-users-provisioning`: kết nối trên giao diện, tài khoản và nhóm, tạo tài nguyên AWS, giao diện sáng và tối, Argo CD |
+| Bản phát hành mới nhất | 0.11.0 |
+| Chờ gộp | Không có nhánh tính năng nào |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
-| Cụm kubeadm ba node của chủ dự án | Chạy 0.10.0. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.11.0. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
 | Trang giới thiệu công khai | Chủ dự án tự quản lý ở nơi khác, không nằm trong kho này. Tài liệu mới cần được đăng lại ở đó |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
@@ -65,6 +65,8 @@ Những điều dễ làm hỏng:
 - Người bị giới hạn theo nhóm: mọi API gộp nhiều namespace phải dùng `require_everything`; danh sách cụm phải đi qua `seen_by`.
 - `infra_check.py` là danh sách **cho phép**. Thêm khối Terraform mới trong `apps/api/app/iac_blocks` thì loại tài nguyên được nhận theo; provider mới thì không.
 - Đổi quyền của `aiops-deployer` thì xem lại cả `aiops-boundary`: thiếu nó là một role do Terraform tạo có thể vượt quyền.
+- `provisioner.py`: lưu tiến độ thất bại không được làm dừng Terraform, và kết quả cuối phải thử lại tới khi lưu được (`insist`). Mất state là mất dấu tài nguyên đang tính tiền.
+- Môi trường của stack quyết định số người duyệt, nên không đổi được khi stack đã có tài nguyên.
 - `CONNECTIONS_KEY` thêm sau khi đã có kết nối sẽ làm khóa cũ không đọc được.
 - Màu chỉ khai báo ở `:root` bằng `light-dark(...)`. Đừng viết mã màu trong trang.
 

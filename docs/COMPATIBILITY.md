@@ -14,6 +14,7 @@ Cần Kubernetes 1.26 trở lên, node `amd64` hoặc `arm64`.
 | minikube, k3d, RKE2, MicroK8s, Docker Desktop, Rancher Desktop | Nhận dạng bằng quy tắc có kiểm thử, chưa cài thử thật |
 | EKS, GKE, AKS, DigitalOcean, OpenShift | Nhận dạng bằng quy tắc có kiểm thử, chưa cài thử thật |
 | Docker Compose, amd64 và arm64 | Chạy thật ở mỗi thay đổi, chỉ để xem thử |
+| Argo CD 3.6 trên k3s một node | Đã chạy trọn vòng: tiếp nhận, tự sửa, nâng cấp, gỡ. Chưa thử trên cụm nhiều node |
 
 Mỗi bản phát hành và mỗi tuần, bản công khai còn được cài lại trên máy không có Docker.
 
@@ -25,6 +26,7 @@ Mỗi bản phát hành và mỗi tuần, bản công khai còn được cài l�
 | Telegram | Đã gửi tin thật |
 | Các kênh cảnh báo khác, nguồn log, Tempo, Jaeger, AWS, GitHub | Kiểm thử với máy chủ giả lập theo tài liệu của nhà cung cấp, chưa chạy với dịch vụ thật |
 | Terraform sinh ra | `terraform test` với nhà cung cấp giả lập và quét Checkov, chưa tạo tài nguyên thật |
+| Tạo tài nguyên từ AIOps | Terraform thật với AWS giả lập: tạo, lập lại kế hoạch, xóa. Chưa chạy trên tài khoản AWS thật |
 
 Hãy thử những kết nối ở mức giả lập trong môi trường thử nghiệm trước.
 

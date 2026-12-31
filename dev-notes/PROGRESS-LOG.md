@@ -283,7 +283,7 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 
 ## 31/12/2026: kết nối, tài khoản, hạ tầng, giao diện mới, Argo CD
 
-Trên nhánh `feat/connections-users-provisioning`, chưa phát hành, chưa đụng cụm.
+Phát hành trong 0.11.0.
 
 - **Sửa hướng dẫn role AWS.** Trang cũ chỉ đưa permissions policy, nên người dùng dán nó vào ô Custom trust policy và bị AWS từ chối. Nay có đủ từng tài liệu, đúng số tài khoản, kèm chỗ dán.
 - **Trang Kết nối:** 28 loại, nhập, thử, tắt, xóa trên giao diện. Khóa được mã hóa, API không trả lại.
@@ -291,3 +291,9 @@ Trên nhánh `feat/connections-users-provisioning`, chưa phát hành, chưa đ�
 - **Tạo tài nguyên AWS** bằng Terraform sau khi có người duyệt đúng kế hoạch. Chạy trọn vòng tạo, lập lại, xóa với Terraform thật và AWS giả lập.
 - **Giao diện:** nền sáng và tối, menu theo bốn chặng, Ctrl K, bỏ các quy tắc CSS không dùng.
 - **Argo CD:** thử trên k3s: tiếp nhận bản Helm mà không khởi động lại database, tự sửa thay đổi làm tay, sao lưu trước nâng cấp, xóa Application vẫn giữ AIOps. Lỗi tìm được khi thử: ổ sao lưu chỉ được cấp khi có bản sao lưu đầu tiên nên Argo CD đứng mãi ở Progressing; đã thêm `ignore-healthcheck`.
+
+## 31/12/2026: phát hành 0.11.0 và nâng cấp cụm ba node
+
+- Rà lại mã Terraform trước khi phát hành và sửa ba lỗi: mất kết nối database giữa chừng làm mất state; lần chạy chết giữa chừng để số tài nguyên bằng 0 nên có thể xóa nhầm bản ghi; đổi môi trường từ `production` sang `dev` để chỉ cần một người duyệt.
+- Nâng cụm ba node từ 0.10.0 lên 0.11.0 bằng `install.sh install --yes --no-build`. Dữ liệu, bí mật và cổng giữ nguyên, migration lên 9, mọi phần báo nhịp đều. Có bản sao lưu trước và sau ở `/root/aiops-before-0.11.0` trên máy chủ. Chưa ai nhập kết nối nào trên giao diện mới; cụm mới có một tài khoản nên chưa duyệt được thay đổi nào.
+- Viết 16 bài blog về toàn dự án. Bài nằm ngoài kho này, chủ dự án tự đăng.
