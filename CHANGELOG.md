@@ -2,6 +2,14 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.11.1](https://github.com/paviliondd/aiops-platform/compare/v0.11.0...v0.11.1) (2026-12-31)
+
+
+### Fixes
+
+* save an AWS connection filled in from the setup steps ([ec04c7b](https://github.com/paviliondd/aiops-platform/commit/ec04c7bb10078455b13f8bea48e0430bf9674308))
+* say why AWS refused the sign-in to a role ([b941f51](https://github.com/paviliondd/aiops-platform/commit/b941f51cedc4aea0e1257369bfb68052dfe1ead2))
+
 ## [0.11.0](https://github.com/paviliondd/aiops-platform/compare/v0.10.0...v0.11.0) (2026-12-31)
 
 
