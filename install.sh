@@ -8,7 +8,7 @@
 set -euo pipefail
 umask 077
 
-VERSION="0.9.0" # x-release-please-version
+VERSION="0.10.0" # x-release-please-version
 REPO="${AIOPS_REPO:-paviliondd/aiops-platform}"
 REF="${AIOPS_REF:-main}"
 HELM_VERSION="v3.19.0"

@@ -2,6 +2,22 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.10.0](https://github.com/paviliondd/aiops-platform/compare/v0.9.0...v0.10.0) (2026-12-30)
+
+
+### Features
+
+* a content security policy for the interface ([181f4b0](https://github.com/paviliondd/aiops-platform/commit/181f4b0df441a8fbdb7adcee306c5bfdcaedb1b8))
+* restore a backup with one command, and copy backups to this machine ([ac87c92](https://github.com/paviliondd/aiops-platform/commit/ac87c9244ef09d61de14f587d41abd9b4fc5e13a))
+* tell people when a part of AIOps itself or its backup stops ([328ebf9](https://github.com/paviliondd/aiops-platform/commit/328ebf94fff12ea828ee08d0990a4a454f377ca5))
+
+
+### Fixes
+
+* images without known high vulnerabilities that have a fix ([50050bc](https://github.com/paviliondd/aiops-platform/commit/50050bc1446ba433983ea4050f4ec3e310dfa002))
+* reuse database connections, count exactly and read namespaces side by side ([7f6c3f3](https://github.com/paviliondd/aiops-platform/commit/7f6c3f3ec4a3bcac40fe7e316830b6cd926b95cf))
+* the nightly backup failed where network policies are enforced ([b04551c](https://github.com/paviliondd/aiops-platform/commit/b04551c6944c272bd250690eeb5f13bc327e2970))
+
 ## [0.9.0](https://github.com/paviliondd/aiops-platform/compare/v0.8.0...v0.9.0) (2026-12-30)
 
 
