@@ -117,7 +117,7 @@ Bản cài dùng hệ thống đăng nhập OIDC thì đặt lại mật khẩu 
 |---|---|
 | Mỗi tuần | Xem **Độ phủ dữ liệu** và **Cảnh báo sớm** |
 | Mỗi tuần | [Chép một bản sao lưu ra ngoài cụm](BACKUP.md#chep-mot-ban-ra-ngoai-cum) |
-| Mỗi tháng | Rà lại **Tài khoản**, khóa người đã nghỉ. Xem chi phí ở **Nhà cung cấp AI** |
+| Mỗi tháng | Rà lại **Tài khoản & nhóm**, khóa người đã nghỉ. Xem chi phí ở **Nhà cung cấp AI** |
 | Mỗi tháng | Nâng cấp lên bản mới. Chỉ bản mới nhất nhận bản vá |
 | Mỗi quý | Tập khôi phục trên cụm thử. Kiểm tra chuỗi **Nhật ký audit** |
 

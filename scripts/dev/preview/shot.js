@@ -1,5 +1,5 @@
 // Signs in, opens each path, reports page errors and sideways overflow, and saves a full-page picture.
-// A path may carry clicks: "/usage!button~24" clicks the first button whose text contains 24. "/users!input:=minh" types into a field. TALL=2000 makes the window that high.
+// A path may carry clicks: "/usage!button~24" clicks the first button whose text contains 24. "/users!input:=minh" types into a field, "!4000" waits. TALL=2000 makes the window that high.
 const puppeteer = require("puppeteer-core");
 const [, , lang, size, ...paths] = process.argv, base = "http://localhost:3000";
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -24,6 +24,7 @@ const wait = ms => new Promise(done => setTimeout(done, ms));
     await wait(1200);
     for (const click of clicks) {
       if (click.includes(":=")) { const [field, value] = click.split(":="); await page.type(field, value).catch(() => problems.add(`${path}: no field ${field}`)); continue; }
+      if (/^\d+$/.test(click)) { await wait(Number(click)); continue; }
       const [selector, text] = click.split("~");
       const hit = await page.evaluate((s, t) => { const e = [...document.querySelectorAll(s)].find(e => !t || e.textContent.includes(t)); e?.click(); return !!e; }, selector, text);
       if (!hit) problems.add(`${path}: nothing to click for ${click}`);

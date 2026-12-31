@@ -29,6 +29,10 @@ Sự cố nghiêm trọng được phân tích trước. Nếu nhà cung cấp l
 
 ## Kết nối nhà cung cấp
 
+**Trên giao diện:** mở **Cài đặt → Kết nối** và chọn nhà cung cấp trong phần **AI**. Có hiệu lực sau vài giây. Xem [Kết nối](CONNECTIONS.md).
+
+Bằng dòng lệnh:
+
 ```bash
 ./install.sh ai
 ```
@@ -88,8 +92,8 @@ Khi AI chẩn đoán sai một sự cố thật:
 
 | Hiện tượng | Nguyên nhân thường gặp |
 |---|---|
-| "Chưa kết nối AI" | Chưa chạy `./install.sh ai` |
+| "Chưa kết nối AI" | Thêm nhà cung cấp ở **Cài đặt → Kết nối** |
 | "Hết ngân sách trong ngày" | Chạm mức trần; tăng `llm.dailyBudgetUsd` hoặc chờ sang ngày |
-| Lỗi 401 hoặc 403 | Khóa sai hoặc hết hạn; chạy lại `./install.sh ai` |
+| Lỗi 401 hoặc 403 | Khóa sai hoặc hết hạn; sửa ở trang **Kết nối** |
 | Hết thời gian chờ | Cụm không ra được Internet, hoặc NetworkPolicy đang chặn |
 | Độ tin cậy thấp | Thiếu dữ liệu; xem mục **Thông tin còn thiếu** và kết nối Prometheus |

@@ -280,3 +280,14 @@ Rollout VPS AWS FinOps đã đạt với API/Web 329f071. Tám Deployment Ready,
 - Sao lưu rồi nâng cụm ba node từ 0.8.0 lên 0.10.0 bằng `install.sh install --yes --no-build`. Dữ liệu, mật khẩu, cổng và địa chỉ giữ nguyên; migration lên 8.
 - Sửa bài kiểm thử khóa Postgres: khóa được nhả trễ tới 80 ms khi database chậm nên phải chờ, không hỏi một lần.
 - Còn mở: các pull request của Dependabot. TypeScript 7 và psycopg 3.3 đang lỗi CI.
+
+## 31/12/2026: kết nối, tài khoản, hạ tầng, giao diện mới, Argo CD
+
+Trên nhánh `feat/connections-users-provisioning`, chưa phát hành, chưa đụng cụm.
+
+- **Sửa hướng dẫn role AWS.** Trang cũ chỉ đưa permissions policy, nên người dùng dán nó vào ô Custom trust policy và bị AWS từ chối. Nay có đủ từng tài liệu, đúng số tài khoản, kèm chỗ dán.
+- **Trang Kết nối:** 28 loại, nhập, thử, tắt, xóa trên giao diện. Khóa được mã hóa, API không trả lại.
+- **Tài khoản và nhóm:** tự gửi yêu cầu, lời mời một lần, nhóm giới hạn namespace. Trong lúc làm đã bịt một chỗ lộ tên namespace ngoài nhóm.
+- **Tạo tài nguyên AWS** bằng Terraform sau khi có người duyệt đúng kế hoạch. Chạy trọn vòng tạo, lập lại, xóa với Terraform thật và AWS giả lập.
+- **Giao diện:** nền sáng và tối, menu theo bốn chặng, Ctrl K, bỏ các quy tắc CSS không dùng.
+- **Argo CD:** thử trên k3s: tiếp nhận bản Helm mà không khởi động lại database, tự sửa thay đổi làm tay, sao lưu trước nâng cấp, xóa Application vẫn giữ AIOps. Lỗi tìm được khi thử: ổ sao lưu chỉ được cấp khi có bản sao lưu đầu tiên nên Argo CD đứng mãi ở Progressing; đã thêm `ignore-healthcheck`.

@@ -4,7 +4,9 @@ Trang này giới thiệu từng mục trong menu, ai dùng được và dùng �
 
 ## Đăng nhập và vai trò
 
-Mở địa chỉ mà `./install.sh info` in ra, đăng nhập bằng tài khoản được cấp. Tài khoản mới phải đổi mật khẩu ở lần đầu. Mật khẩu cần từ 12 ký tự; nhập sai 5 lần thì tài khoản bị khóa 5 phút. Một phiên đăng nhập kéo dài 8 giờ. Đổi ngôn ngữ bằng nút **VI | EN** ở cuối menu.
+Mở địa chỉ mà `./install.sh info` in ra, đăng nhập bằng tài khoản được cấp. Tài khoản mới phải đổi mật khẩu ở lần đầu. Mật khẩu cần từ 12 ký tự; nhập sai 5 lần thì tài khoản bị khóa 5 phút. Một phiên đăng nhập kéo dài 8 giờ. Cuối menu có nút đổi ngôn ngữ (**VI**, **EN**) và đổi màu nền: theo máy, sáng, tối. Bấm **Ctrl K** (hoặc **⌘ K**) rồi gõ vài chữ, có dấu hay không đều được, để tới bất kỳ trang nào.
+
+Chưa có tài khoản thì hỏi quản trị viên một lời mời, hoặc bấm **Gửi yêu cầu** ở trang đăng nhập nếu tính năng này được bật.
 
 | Vai trò | Làm được | Không làm được |
 |---|---|---|
@@ -13,7 +15,7 @@ Mở địa chỉ mà `./install.sh info` in ra, đăng nhập bằng tài kho�
 | Người duyệt | Thêm: duyệt và cho chạy yêu cầu, xem Nhật ký audit, chia sẻ bài học | Duyệt yêu cầu do chính mình gửi |
 | Quản trị | Thêm: tài khoản, kênh cảnh báo, lịch trực, ngưỡng, cách dùng bài học | Duyệt yêu cầu do chính mình gửi |
 
-Vì người gửi không được tự duyệt, bạn cần **ít nhất hai tài khoản** để chạy được thay đổi. Môi trường `production` cần hai người duyệt khác nhau, tức ba tài khoản. Quản trị viên tạo tài khoản ở **Cài đặt → Tài khoản**.
+Vì người gửi không được tự duyệt, bạn cần **ít nhất hai tài khoản** để chạy được thay đổi. Môi trường `production` cần hai người duyệt khác nhau, tức ba tài khoản. Quản trị viên quản lý ở **Cài đặt → Tài khoản & nhóm**. Nhóm giới hạn một người trong một số namespace: xem [Tài khoản và nhóm](ACCOUNTS.md).
 
 ## Mục dùng hằng ngày
 
@@ -88,7 +90,7 @@ Hỏi bằng lời, ví dụ "có gì thay đổi trước sự cố gần nhấ
 | Trực | Lịch trực, thứ tự gọi, cách liên hệ. Xem [Trực và kênh cảnh báo](ON-CALL.md) |
 | Runbook | Lưu một thay đổi đã hiệu quả để đề xuất lại. Xem [GitOps và Runbook](GITOPS.md#runbook) |
 | PR GitOps | Gửi thay đổi thành pull request. Xem [GitOps và Runbook](GITOPS.md) |
-| Tạo hạ tầng | Sinh Terraform từ mô tả. Xem [Tạo Terraform](IAC-GENERATOR.md) |
+| Tạo hạ tầng | Sinh Terraform từ mô tả, rồi [tạo luôn trên AWS](PROVISIONING.md) sau khi có người duyệt. Xem [Tạo Terraform](IAC-GENERATOR.md) |
 
 ## Cải thiện
 
@@ -104,9 +106,10 @@ Hỏi bằng lời, ví dụ "có gì thay đổi trước sự cố gần nhấ
 
 | Trang | Dùng để | Ai sửa được |
 |---|---|---|
+| Kết nối | Thêm, thử và sửa kênh cảnh báo, Prometheus, log, trace, AI, AWS. Xem [Kết nối](CONNECTIONS.md) | Quản trị |
 | Cảnh báo & kênh gửi | Xem kênh thiếu gì, gửi thử, sửa nội dung tin, lịch gửi báo cáo | Quản trị |
 | Cảnh báo lặp | Tắt cảnh báo lúc bảo trì, giới hạn tin lặp, đánh dấu cảnh báo rác | Vận hành; thiết lập chung là Quản trị |
 | Phát hiện lỗi | Chế độ học, chạy thử hoặc báo thật; độ nhạy | Quản trị |
-| Nhà cung cấp AI | Mô hình đang dùng, chi phí hôm nay, hỏi thử | Đổi bằng `./install.sh ai` |
-| Tài khoản | Thêm, khóa, đặt lại mật khẩu, đổi vai trò | Quản trị |
+| Nhà cung cấp AI | Mô hình đang dùng, chi phí hôm nay, hỏi thử | Đổi ở trang Kết nối |
+| Tài khoản & nhóm | Mời, chấp nhận, khóa, đổi vai trò, chia nhóm theo namespace. Xem [Tài khoản và nhóm](ACCOUNTS.md) | Quản trị |
 | Che bí mật | Dán một đoạn văn bản để xem AIOps che những gì | Mọi người |

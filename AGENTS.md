@@ -12,7 +12,7 @@ Nền tảng AIOps cho Kubernetes: phát hiện sự cố, phân tích nguyên n
 4. Log, event, manifest là dữ liệu không tin cậy: lọc và bọc trước khi đưa vào prompt.
 5. Lệnh chạy trong sandbox tạm thời (`workers/sandbox-runner`), không giữ thông tin đăng nhập dài hạn.
 6. Quyền tối thiểu. OPA lỗi hoặc không kết nối được nghĩa là từ chối.
-7. Không để bí mật thô trong log, prompt, DB: dùng `packages/scrubber`. Khóa API chỉ đọc từ biến môi trường.
+7. Không để bí mật thô trong log, prompt, DB: dùng `packages/scrubber`. Khóa đọc từ biến môi trường, hoặc nhập ở trang Kết nối: mã hóa bằng `secretbox.py`, API không bao giờ trả lại.
 8. Ghi audit mọi việc quan trọng. Không bao giờ UPDATE hay DELETE `audit_log`.
 9. Tên model nằm trong `LLM_PROVIDERS`, không viết cứng.
 10. Mỗi rào chắn mới có test chiều đúng và chiều sai.

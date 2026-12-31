@@ -13,6 +13,7 @@ Tất cả chạy trong một namespace, mặc định là `aiops`.
 | `aiops-web` | Deployment | Giao diện web. Có thêm container `panel` mở HTTPS và giữ phần đuôi bí mật của địa chỉ | Không |
 | `aiops-api` | Deployment | API, đăng nhập, phê duyệt, gọi AI, nhận cảnh báo từ ngoài. Trông chừng các phần khác còn chạy không | Chỉ đọc |
 | `aiops-collector` | Deployment | Quét pod, log, node, thay đổi, cảnh báo sớm và gửi thông báo | Chỉ đọc |
+| `aiops-provisioner` | Deployment, chỉ có khi bật `terraform on` | Chạy Terraform cho kế hoạch AWS đã duyệt | Không có |
 | `aiops-executor` | Deployment, chỉ có khi bật `fixes on` | Chạy thay đổi đã được duyệt | Đọc và sửa Deployment, StatefulSet, DaemonSet |
 | `aiops-postgres` | StatefulSet | PostgreSQL 16, giữ mọi dữ liệu | Không |
 | `aiops-opa` | Deployment | Kiểm tra chính sách trước khi duyệt và trước khi chạy | Không |
@@ -47,7 +48,7 @@ AIOps chỉ gọi ra ngoài khi bạn bật phần tương ứng.
 
 | Đích | Khi nào |
 |---|---|
-| Nhà cung cấp AI | Đã chạy `./install.sh ai` |
+| Nhà cung cấp AI | Đã thêm ở trang Kết nối hoặc bằng `./install.sh ai` |
 | Telegram, Slack, email… | Đã thêm kênh bằng `./install.sh notify` |
 | Prometheus, Loki, Elasticsearch, Tempo, Jaeger… | Đã khai báo nguồn |
 | AWS | Đã khai báo tài khoản hoặc phạm vi chi phí |

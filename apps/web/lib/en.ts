@@ -680,7 +680,7 @@ export const en: Record<string, string> = {
   "error:connection_denied": "The service refused this key or password.",
   "error:connection_not_delivered": "The test message was not delivered. Check the address and the key.",
   "error:connection_in_use": "AWS resources were created through this connection. Remove those first.",
-  "error:connections_key_missing": "There is no encryption key yet, so connections cannot be saved. Run ./install.sh upgrade on the machine that installed AIOps; it creates the key.",
+  "error:connections_key_missing": "There is no encryption key yet, so connections cannot be saved. Add CONNECTIONS_KEY with at least 32 characters to the Secret aiops-secrets.",
   "error:not_testable": "This kind cannot be tested without bothering people.",
   "error:prometheus_credential_missing": "The password or token of Prometheus is missing.",
   "error:prometheus_denied": "Prometheus refused the sign-in.",

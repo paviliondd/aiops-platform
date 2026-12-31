@@ -4,6 +4,10 @@ Trang này hướng dẫn gửi cảnh báo tới đúng người, đúng lúc v
 
 ## Bật kênh
 
+**Trên giao diện:** mở **Cài đặt → Kết nối** và bấm tên kênh trong phần **Gửi cảnh báo**. Có hiệu lực sau vài giây. Xem [Kết nối](CONNECTIONS.md).
+
+**Bằng dòng lệnh**, khi muốn cài tự động:
+
 ```bash
 ./install.sh notify --channel telegram
 ```

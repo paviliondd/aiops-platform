@@ -132,7 +132,7 @@ function Generator({ me }: { me: Me }) {
           <p className="ops-subtle">{pick(bundle.cost.note)}</p></section>
       </div>
 
-      {bundle.provider === "aws" && <section className="ops-panel"><CreateInAws key={bundle.slug} files={files} design={bundle.plan} request={request} onOrdered={() => { setOrdered(n => n + 1); setTimeout(() => document.getElementById("stacks")?.scrollIntoView({ block: "start" }), 400); }} /></section>}
+      {bundle.provider === "aws" && <section className="ops-panel"><CreateInAws key={bundle.slug} files={files} missing={bundle.missing_inputs} design={bundle.plan} request={request} onOrdered={() => { setOrdered(n => n + 1); setTimeout(() => document.getElementById("stacks")?.scrollIntoView({ block: "start" }), 400); }} /></section>}
 
       <section className="ops-panel">
         <h3>{t("Files")}</h3>

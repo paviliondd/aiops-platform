@@ -11,9 +11,10 @@ Cập nhật: 31/12/2026.
 | | Trạng thái ngày 31/12/2026 |
 |---|---|
 | Bản phát hành mới nhất | 0.10.0 |
-| Chờ phát hành | Không có |
+| Chờ gộp | Nhánh `feat/connections-users-provisioning`: kết nối trên giao diện, tài khoản và nhóm, tạo tài nguyên AWS, giao diện sáng và tối, Argo CD |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
-| Cụm kubeadm ba node của chủ dự án | Chạy 0.10.0, nâng cấp từ 0.8.0 ngày 31/12/2026. Bản sao lưu trước nâng cấp nằm trên máy cp1 |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.10.0. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
+| Trang giới thiệu công khai | Chủ dự án tự quản lý ở nơi khác, không nằm trong kho này. Tài liệu mới cần được đăng lại ở đó |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
 Bảng này cũ đi nhanh. Trước khi tin, hãy xem những gì đã gộp mà chưa phát hành:
@@ -45,6 +46,27 @@ Tempo/Jaeger┘   (một bản duy nhất)  incidents   └─> AI phân tích �
 - **Bộ thu thập** (`apps/api/app/watcher.py`) là nơi duy nhất đọc cụm và AWS theo lịch, rồi ghi kết quả. Trang web chỉ đọc kết quả đã ghi, trừ khi người dùng bấm xem trực tiếp. Trace là ngoại lệ: được hỏi khi mở sự cố.
 - **`documents`** giữ ảnh chụp mới nhất theo cặp `(kind, key)`. **`telemetry`** giữ số đo và dòng thay đổi theo thời gian. **`incidents`** giữ sự cố.
 - Mỗi kho có hai bản: bộ nhớ (test, demo) và Postgres. Sửa một bản thì phải sửa bản kia; fixture `backend` chạy test trên cả hai.
+
+## Đợt kết nối, tài khoản, hạ tầng
+
+| Phần | Mã | Test | Trang |
+|---|---|---|---|
+| Kết nối nhập trên giao diện, mã hóa | `apps/api/app/connections.py`, `secretbox.py`, `runtime_env.py`, `routes_connections.py` | `apps/api/tests/test_connections.py` | Kết nối |
+| Đăng ký, lời mời, nhóm theo namespace | `apps/api/app/teams.py`, `routes_people.py`, `local_auth.py`, `clusters.py` | `apps/api/tests/test_people.py` | Tài khoản & nhóm |
+| Soạn policy AWS đúng chỗ | `apps/api/app/aws_setup.py`, `apps/web/app/AwsGuide.tsx` | `apps/api/tests/test_aws_setup.py` | Kết nối, AWS |
+| Terraform đã duyệt | `apps/api/app/infra.py`, `infra_check.py`, `provisioner.py`, `routes_infra.py`, `apps/web/app/iac/Stacks.tsx` | `apps/api/tests/test_infra.py`, `scripts/dev/try-terraform.sh` | Tạo hạ tầng |
+| Argo CD | `deploy/argocd/` | `scripts/dev/check_chart.sh`, `scripts/dev/try-argocd.sh` | |
+| Hai nền màu, menu bốn chặng, tìm trang | `apps/web/app/globals.css` (đầu và cuối tệp), `Nav.tsx`, `Jump.tsx`, `apps/web/lib/theme.ts` | `apps/web/tests/i18n.test.cjs` | Mọi trang |
+
+Những điều dễ làm hỏng:
+
+- `connections.py` đè thiết lập lúc cài bằng `Live.apply`. Mỗi tiến trình tự nạp lại mỗi 10 giây; đừng đọc `settings` một lần rồi giữ lại.
+- Thêm loại kết nối: một dòng trong `KINDS`, phần `probe`, và chữ `kind:`, `kind-help:`, `field:` ở hai ngôn ngữ (test sẽ nhắc).
+- Người bị giới hạn theo nhóm: mọi API gộp nhiều namespace phải dùng `require_everything`; danh sách cụm phải đi qua `seen_by`.
+- `infra_check.py` là danh sách **cho phép**. Thêm khối Terraform mới trong `apps/api/app/iac_blocks` thì loại tài nguyên được nhận theo; provider mới thì không.
+- Đổi quyền của `aiops-deployer` thì xem lại cả `aiops-boundary`: thiếu nó là một role do Terraform tạo có thể vượt quyền.
+- `CONNECTIONS_KEY` thêm sau khi đã có kết nối sẽ làm khóa cũ không đọc được.
+- Màu chỉ khai báo ở `:root` bằng `light-dark(...)`. Đừng viết mã màu trong trang.
 
 ## Đợt sửa điểm yếu
 
@@ -104,7 +126,9 @@ Mã không có chữ dịch sẽ hiện thô trên giao diện. Test chỉ bắt
 
 Đừng ghi những mục này là đã chạy thật.
 
-- Tài khoản AWS thật, cả ba cách đăng nhập. Test dùng AWS giả lập.
+- Tài khoản AWS thật: cả ba cách đăng nhập để xem, và việc tạo tài nguyên. Test dùng AWS giả lập (moto), không kiểm quyền của `aiops-deployer`.
+- Argo CD trên cụm nhiều node. Mới thử trên k3s một node.
+- Thử kết nối với Slack, Teams, Splunk… thật. Test dùng máy chủ giả lập.
 - Tempo và Jaeger thật. Test dùng máy chủ giả lập.
 - Chất lượng phân tích của AI trên sự cố thật: khóa API hiện có báo hết số dư.
 - Tỷ lệ báo nhầm của phần so sánh trên cụm thật. Mới đo bằng tải mô phỏng: bản không đổi gì bị báo ở khoảng 1% số lần; bản tốn CPU gấp 1,6 chỉ được phát hiện khoảng một nửa số lần, gấp 2 thì gần 90%.

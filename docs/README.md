@@ -13,9 +13,9 @@ AIOps là nền tảng tự cài đặt, mã nguồn mở, giúp đội vận h�
 | Xử lý | Đề xuất khởi động lại, quay về bản cũ, đổi số bản sao, đổi CPU và bộ nhớ. Người khác duyệt rồi mới chạy |
 | Kiểm định | Theo dõi 10 phút sau thay đổi, không ổn thì tự hoàn tác |
 | Học | Nhớ nguyên nhân và cách sửa mà con người đã xác nhận, gợi ý lại khi gặp lỗi giống |
-| Hạ tầng và chi phí | Sinh Terraform từ mô tả bằng lời, đối chiếu cấu hình tài nguyên với mức dùng thật, phân tích chi phí cloud |
+| Hạ tầng và chi phí | Sinh Terraform từ mô tả bằng lời và tạo luôn trên AWS khi có người duyệt, đối chiếu cấu hình tài nguyên với mức dùng thật, phân tích chi phí cloud |
 
-Mặc định AIOps **chỉ đọc**. Quyền thay đổi cụm phải bật riêng, và mỗi thay đổi vẫn cần người duyệt.
+Mặc định AIOps **chỉ đọc**. Quyền thay đổi cụm và quyền tạo tài nguyên AWS phải bật riêng, và mỗi thay đổi vẫn cần người duyệt.
 
 ## Bắt đầu
 
@@ -25,7 +25,7 @@ git clone https://github.com/paviliondd/aiops-platform.git && cd aiops-platform 
 
 1. [Cài vào cụm Kubernetes](INSTALL.md) ([English](INSTALL-EN.md)), hoặc [chạy thử trên máy bằng Docker](QUICKSTART.md).
 2. [Đọc hướng dẫn sử dụng](USER-GUIDE.md) để biết từng trang và từng vai trò.
-3. [Kết nối AI](AI-ANALYSIS.md) và [kênh cảnh báo](ON-CALL.md).
+3. [Kết nối](CONNECTIONS.md) kênh cảnh báo và AI, rồi [mời đồng đội](ACCOUNTS.md).
 
 ## Tìm theo việc cần làm
 
@@ -34,10 +34,13 @@ git clone https://github.com/paviliondd/aiops-platform.git && cd aiops-platform 
 | Hiểu một sự cố được xử lý ra sao | [Một sự cố đi qua bốn chặng](FOUR-STAGES.md) |
 | Xem trạng thái dịch vụ, thay đổi, hỏi bằng lời | [Dịch vụ, thay đổi, phát hiện lỗi](SERVICES-AND-LEARNING.md) |
 | Đặt SLO, biết trước khi ổ đĩa đầy | [SLO, cảnh báo sớm, tài nguyên](RELIABILITY.md) |
+| Nối Slack, Prometheus, AI, AWS ngay trên giao diện | [Kết nối](CONNECTIONS.md) |
+| Chia quyền cho nhiều người, nhiều nhóm | [Tài khoản và nhóm](ACCOUNTS.md) |
 | Phân lịch trực, giảm tin nhắn thừa | [Trực và kênh cảnh báo](ON-CALL.md) |
 | Dùng lại kinh nghiệm cũ | [Học từ sự cố cũ](LEARNING.md) |
 | Sửa qua pull request thay vì sửa thẳng cụm | [GitOps và Runbook](GITOPS.md) |
-| Tạo hạ tầng AWS, Azure, Google Cloud | [Tạo Terraform từ mô tả](IAC-GENERATOR.md) |
+| Tạo hạ tầng AWS, Azure, Google Cloud | [Tạo Terraform từ mô tả](IAC-GENERATOR.md), [tạo luôn trên AWS](PROVISIONING.md) |
+| Quản lý AIOps bằng GitOps | [Triển khai bằng Argo CD](ARGOCD.md) |
 | Xem chi phí thay đổi vì đâu | [Phân tích chi phí](FINOPS.md) |
 | Đưa thêm dữ liệu vào AIOps | [Kubernetes](KUBERNETES.md), [Prometheus](PROMETHEUS.md), [cảnh báo](ALERT-SOURCES.md), [log](LOG-SOURCES.md), [trace](TRACES.md), [AWS](AWS.md) |
 | Xử lý khi có lỗi | [Runbook vận hành](OPERATIONS-RUNBOOK.md) |

@@ -1023,6 +1023,8 @@ dialog::backdrop { background: light-dark(rgb(27 26 46 / .35), rgb(5 5 12 / .6))
 .menu > div button { padding: 9px 12px; text-align: left; background: none; border: 0; border-radius: 7px; color: var(--text); font-size: 14px; } .menu > div button:hover { background: var(--hover); }
 .ui-table:has(.menu[open]) { overflow: visible; }
 
+.ops-app .ops-panel > :first-child, .ops-app .ops-panel > .create > h3 { margin-top: 0; }
+
 /* Stacks */
 .stack { padding: 16px 0; border-top: 1px solid var(--line); } .stack:first-child { border-top: 0; }
 .stack-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; } .stack-head strong { font-size: 16px; }

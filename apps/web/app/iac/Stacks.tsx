@@ -48,9 +48,15 @@ export function Stacks({ me, refresh }: { me: Me; refresh: number }) {
     <ul className="stacks">{data.items.map(s => <Row key={s.name} stack={s} me={me} runner={data.runner} onChange={reload} />)}</ul></section>;
 }
 
+/** Values only the reader knows, unless they already typed them into the file. */
+function unfilled(files: Record<string, string>, names: string[]) {
+  try { const values = JSON.parse(files["terraform.tfvars.json"] ?? "{}"); return names.filter(n => !values[n]); } catch { return names; }
+}
+
 /** Turns the design on the page into a plan in one of the connected accounts. */
-export function CreateInAws({ files, design, request, onOrdered }: { files: Record<string, string>; design: { name: string; environment: string }; request: string; onOrdered: () => void }) {
+export function CreateInAws({ files, missing, design, request, onOrdered }: { files: Record<string, string>; missing: string[]; design: { name: string; environment: string }; request: string; onOrdered: () => void }) {
   const { data } = useLoad<Data>("/api/infra", 30), { busy, error, run } = useRun(), [chosen, setChosen] = useState(""), [name, setName] = useState("");
+  const empty = unfilled(files, missing);
   if (!data) return null;
   if (data.runner === "unknown") return <Empty title={t("AIOps can also create this for you")}>{t("Turn it on once on the machine that installed AIOps, then add your AWS access key on the Connections page:")} <code>./install.sh terraform on</code></Empty>;
   if (!data.targets.length) return <Empty title={t("AIOps can also create this for you")}>{t("Connect an AWS account first. AIOps then plans, asks for approval and creates the resources.")} <a href="/connections#aws_deploy">{t("Connect AWS")}</a></Empty>;
@@ -59,6 +65,7 @@ export function CreateInAws({ files, design, request, onOrdered }: { files: Reco
     <h3>{t("Create it in AWS")}</h3><p>{t("First comes a plan: what would be created, changed or deleted. Another administrator approves exactly that plan. AWS charges for what is created.")}</p>
     <div className="ui-pair"><label>{t("Account")}<select value={target.key} onChange={e => setChosen(e.target.value)}>{data.targets.map(x => <option key={x.key} value={x.key}>{x.name}, {x.account_id}, {x.region}</option>)}</select></label>
       <label>{t("Name")}<input required maxLength={24} pattern="[a-z][a-z0-9\-]{1,22}[a-z0-9]" value={wanted} onChange={e => setName(e.target.value)} /><small>{t("Starts with {prefix}", { prefix: `${target.prefix}-` })}</small></label></div>
+    {empty.length > 0 && <p className="ui-warn">{t("Fill in first: {list}", { list: empty.join(", ") })}</p>}
     <ErrorNote text={error} />{data.runner !== "up" && <p className="ui-warn">{t("The Terraform service is not running, so nothing can be planned or changed now.")}</p>}
-    <button className="ops-button" disabled={!!busy || data.runner !== "up"}>{busy ? t("Sending…") : t("Plan it")}</button></form>;
+    <button className="ops-button" disabled={!!busy || data.runner !== "up" || empty.length > 0}>{busy ? t("Sending…") : t("Plan it")}</button></form>;
 }

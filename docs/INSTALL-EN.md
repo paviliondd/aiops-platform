@@ -43,6 +43,7 @@ Without a command the script opens a menu. The same actions are available direct
 | `./install.sh notify` | Adds an alert channel: Telegram, email, Slack, Teams, Lark, Discord, Viber, PagerDuty, incident.io, ServiceNow, phone calls or a webhook |
 | `./install.sh webhook` | Shows the address and key other systems use to send alerts in |
 | `./install.sh fixes on` | Allows approved changes to run. Off by default |
+| `./install.sh terraform on` | Lets approved Terraform plans create resources in your AWS account. Off by default |
 | `./install.sh backup`, `restore` | Backs up and restores the database |
 | `./install.sh uninstall` | Removes AIOps and keeps the data. `--delete-data` removes that too |
 
@@ -61,7 +62,7 @@ At the end the script prints an HTTPS address with a random secret part, the `ad
 1. Open **Detect → Data coverage** after about a minute. It shows what AIOps cannot read and the smallest permission that would change it.
 2. Connect AI if you want deeper analysis. Common failures are diagnosed without it.
 3. Add an alert channel. Without one, incidents appear in the interface only.
-4. Create accounts for your team in **Settings → Accounts**. The person who requests a change cannot approve it.
+4. Create accounts for your team in **Settings → Accounts & teams**. The person who requests a change cannot approve it.
 5. See it work on a real failure, in a namespace of its own that is removed afterwards:
 
     ```bash

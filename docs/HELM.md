@@ -1,6 +1,6 @@
 # Cài bằng Helm
 
-`install.sh` là cách nên dùng: script tự chọn cấu hình rồi gọi đúng chart ở đây. Dùng Helm trực tiếp khi bạn quản lý mọi thứ bằng GitOps hoặc cần hệ thống đăng nhập riêng.
+`install.sh` là cách nên dùng: script tự chọn cấu hình rồi gọi đúng chart ở đây. Dùng Helm trực tiếp khi bạn cần tự kiểm soát từng bước hoặc có hệ thống đăng nhập riêng. Nếu dùng GitOps, xem [Triển khai bằng Argo CD](ARGOCD.md).
 
 | Chart | Hợp với | Đăng nhập | Database, OPA |
 |---|---|---|---|
@@ -21,12 +21,9 @@ kubectl create namespace aiops
 DB=$(openssl rand -hex 20) && kubectl -n aiops create secret generic aiops-secrets --from-literal=POSTGRES_PASSWORD="$DB" --from-literal=DATABASE_URL="postgresql://aiops:$DB@aiops-postgres:5432/aiops" --from-literal=LOCAL_AUTH_SECRET="$(openssl rand -hex 32)" --from-literal=LOCAL_ADMIN_PASSWORD="$(openssl rand -base64 18)"; unset DB
 ```
 
-2. Viết `my-values.yaml`. Đặt image theo phiên bản muốn cài:
+2. Viết `my-values.yaml`. Image tự lấy theo phiên bản của chart; chỉ đặt `images` khi dùng registry riêng:
 
 ```yaml
-images:
-  api: ghcr.io/paviliondd/aiops-platform/aiops-api:0.8.0
-  web: ghcr.io/paviliondd/aiops-platform/aiops-web:0.8.0
 cluster:
   id: prod
   displayName: Production
@@ -68,8 +65,8 @@ Chart này cài web và API, thêm một bộ thu thập chỉ đọc **một na
 
 ```yaml
 images:
-  api: ghcr.io/paviliondd/aiops-platform/aiops-api:0.8.0
-  web: ghcr.io/paviliondd/aiops-platform/aiops-web:0.8.0
+  api: ghcr.io/paviliondd/aiops-platform/aiops-api:0.10.0
+  web: ghcr.io/paviliondd/aiops-platform/aiops-web:0.10.0
 runtime:
   connectionSecret: aiops-connections
   opaUrl: http://opa.policy.svc.cluster.local:8181
@@ -100,7 +97,7 @@ Chart tạo hai Service ClusterIP. Bạn tự cấu hình Ingress cho đúng hai
 ## Nâng cấp và quay lại
 
 1. Sao lưu: `./install.sh backup --to TỆP` với chart chính, hoặc cơ chế của database riêng.
-2. Lấy mã nguồn của phiên bản mới, đổi thẻ image trong values, chạy lại `helm upgrade`.
-3. Kiểm tra đăng nhập, danh sách sự cố và **Độ phủ dữ liệu**.
+2. Lấy mã nguồn của phiên bản mới, chạy lại `helm upgrade`.
+3. Kiểm tra đăng nhập, trang **Kết nối**, danh sách sự cố và **Độ phủ dữ liệu**.
 
 Quay lại bản trước bằng `helm rollback aiops`. Bảng mới trong database không tự gỡ; bản cũ bỏ qua chúng.
