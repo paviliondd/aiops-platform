@@ -36,6 +36,7 @@ class User:
     role: str | None  # vai tro cao nhat trong cac vai tro hop le
     # None: every cluster the installer opened to this person. Otherwise cluster id to namespaces, ("*",) for all of them.
     scopes: dict[str, list[str]] | None = None
+    must_change: bool = False  # holds a temporary password and may only set a new one
 
 
 def get_signing_key(token: str):
@@ -89,7 +90,7 @@ def _local_user(token: str, path: str, auth: LocalAuth, documents) -> "User":
 
 def account_user(row, documents) -> "User":
     limits = None if row["role"] == "admin" or row["teams"] is None else teams.scopes_of(documents(), row["teams"])
-    return User(sub="local:" + row["username"], username=row["username"], email=None, roles=[row["role"]], role=row["role"], scopes=limits)
+    return User(sub="local:" + row["username"], username=row["username"], email=None, roles=[row["role"]], role=row["role"], scopes=limits, must_change=bool(row["must_change"]))
 
 
 def current_user(

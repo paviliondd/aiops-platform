@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from aiops_scrubber import scrub_text
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .clusters import CLUSTER_WIDE
 from .incident_history import _time, history_view
 from .lifecycle import durations
 
@@ -31,13 +32,18 @@ class ReportSettings(BaseModel):
         return value
 
 
+def _where(r):
+    name = r["workload"]["name"]
+    return f"{r['workload']['kind']} {name}" if r["namespace"] == CLUSTER_WIDE else f"{r['namespace']}/{name}"  # a node belongs to no namespace
+
+
 def summarize(rows, slos, warnings, days, language, now, zone=timezone.utc) -> str:
     vi, since = language == "vi", (now - timedelta(days=days)).isoformat()
     views = [history_view(r) for r in rows]
     recent = [r for r in views if (r.get("opened_at") or r["first_seen"]) >= since]
     active = [r for r in views if r["status"] != "resolved"]
     solved = sorted(d for d in (durations(r)["time_to_resolve_seconds"] for r in recent) if d is not None)
-    top = Counter(f"{r['namespace']}/{r['workload']['name']}" for r in recent).most_common(5)
+    top = Counter(f"{_where(r)}" for r in recent).most_common(5)
     period = ("24 giờ qua" if days == 1 else "7 ngày qua") if vi else ("last 24 hours" if days == 1 else "last 7 days")
     lines = [f"AIOps – {'báo cáo' if vi else 'report'} {period}",
              (f"Sự cố mới: {len(recent)}, nghiêm trọng: {sum(r['severity'] == 'critical' for r in recent)}" if vi
@@ -49,7 +55,7 @@ def summarize(rows, slos, warnings, days, language, now, zone=timezone.utc) -> s
     oldest = sorted((r for r in active if r["severity"] == "critical"), key=lambda r: r["first_seen"])[:5]
     if oldest:
         lines += ["", "Nghiêm trọng và còn mở:" if vi else "Critical and still open:"]
-        lines += [f"- {r['namespace']}/{r['workload']['name']} ({_time(r['first_seen']).astimezone(zone):%d/%m %H:%M})" for r in oldest]
+        lines += [f"- {_where(r)} ({_time(r['first_seen']).astimezone(zone):%d/%m %H:%M})" for r in oldest]
     risky = [s for s in slos if (s.get("status") or {}).get("state") in ("burning", "exhausted")]
     if risky:
         lines += ["", "SLO cần chú ý:" if vi else "SLOs at risk:"]

@@ -37,6 +37,8 @@ Không thấy lỗi nào làm mất dữ liệu hay cho người lạ vào hệ 
 
 ### 2. Không có kiểm thử giao diện bằng trình duyệt
 
+Lần dùng thử ngày 01/01/2027 cho thấy giá phải trả: mọi sự cố cấp node trả 403, và người dùng mật khẩu tạm không bao giờ thấy form đổi mật khẩu. Cả hai đều lọt qua hơn 1.000 test. Nên có một kịch bản trình duyệt chạy trong CI trên k3s: cài, đăng nhập lần đầu, mở từng trang, mở sự cố đầu tiên, gửi và duyệt một thay đổi.
+
 - **Bằng chứng:** 61 test web chỉ kiểm hàm và chữ dịch. GitHub chỉ kiểm trang trả về 200. Màn hình được xem bằng mắt qua `scripts/dev/preview.sh`.
 - **Hậu quả:** nút hỏng hoặc mã chưa dịch hiện thô vẫn qua được CI.
 - **Cách sửa:** dùng lại máy chủ dữ liệu mẫu của bản xem trước, chạy Playwright: đăng nhập, mở từng trang ở hai ngôn ngữ và cỡ điện thoại, báo lỗi nếu có lỗi console, tràn ngang, hoặc chữ dạng `check:`, `why:`, `tool:`.

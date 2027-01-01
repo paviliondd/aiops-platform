@@ -1,13 +1,13 @@
 "use client";
 import { useState } from "react";
 import { getJson, postJson } from "../../lib/auth";
-import { t, when } from "../../lib/i18n";
+import { pick as pickText, t, when, type Localized } from "../../lib/i18n";
 import { describe, type Action } from "../../lib/story";
 import { atLeast, Me } from "../../lib/useMe";
 import Gate from "../Gate";
 import { Empty, ErrorNote, place, useLoad, useRun } from "../shared";
 
-type Incident = { id: string; namespace: string; workload: { kind: string; name: string }; signals: string[] };
+type Incident = { id: string; namespace: string; workload: { kind: string; name: string }; signals: string[]; diagnosis?: { findings?: { title: Localized }[] } | null };
 type Runbook = { id: string; source_execution: string; action?: Action; expires_at: string; enabled?: boolean; success_count?: number; failure_count?: number; requires_new_proposal_and_approval?: boolean };
 type Approval = { id: string; status: string; executed_at: string | null; actions: Action[]; binding?: { route?: string } };
 
@@ -20,7 +20,7 @@ function Suggestions({ me }: { me: Me }) {
   const pick = (id: string) => { setIncident(id); setItems(null); setCreated(false); if (id) void run("find", async () => setItems((await getJson<{ items: Runbook[] }>(`/api/runbooks/suggestions/${encodeURIComponent(id)}`)).items)); };
   return <section className="ops-panel"><h2>{t("Has this been fixed before?")}</h2>
     <form className="ui-form" onSubmit={e => e.preventDefault()}><label>{t("Incident")}<select value={incident} onChange={e => pick(e.target.value)}><option value="">{t("Choose an open incident")}</option>
-      {incidents?.items.map(i => <option key={i.id} value={i.id}>{i.workload.name}, {place(i.namespace)}: {i.signals.join(", ")}</option>)}</select></label></form>
+      {incidents?.items.map(i => <option key={i.id} value={i.id}>{i.workload.name}, {place(i.namespace)}: {pickText(i.diagnosis?.findings?.[0]?.title) || i.signals.join(", ")}</option>)}</select></label></form>
     <ErrorNote text={listError || error} />{busy && <p role="status">{t("Working…")}</p>}
     {items && !items.length && <Empty title={t("No saved fix matches this incident.")}>{t("A fix is only suggested when the workload, the settings and the error lines are the same.")}</Empty>}
     {items?.map(r => <div className="ui-line" key={r.id}><div><strong>{title(r)}</strong><small>{t("Worked {n} times, failed {m} times. Kept until {time}.", { n: r.success_count ?? 0, m: r.failure_count ?? 0, time: when(r.expires_at) })}</small></div>

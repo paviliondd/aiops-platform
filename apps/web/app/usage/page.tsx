@@ -2,10 +2,11 @@
 import { Fragment, useEffect, useState } from "react";
 import { t } from "../../lib/i18n";
 import { rate } from "../../lib/resources";
+import { startScope } from "../../lib/scope-link";
 import { bytes, cores, MIB, type Pod, type Usage } from "../../lib/usage";
 import { LineChart, Spark, UsageCharts } from "../Chart";
 import Gate from "../Gate";
-import { Empty, ErrorNote, ScopeFilter, useClusters, useLoad } from "../shared";
+import { Empty, ErrorNote, ScopeFilter, runningServices, useClusters, useLoad } from "../shared";
 
 const PERIODS = [1, 6, 24, 48];
 
@@ -45,9 +46,13 @@ function UsagePage() {
   useEffect(() => {
     if (!clusters.length) return;
     const asked = new URLSearchParams(window.location.search), chosen = clusters.find(c => c.id === asked.get("cluster")) ?? clusters[0], period = Number(asked.get("hours"));
-    setCluster(chosen.id); setNamespace(chosen.namespaces.find(n => n === asked.get("namespace")) ?? chosen.namespaces[0] ?? "");
     if (PERIODS.includes(period)) setHours(period);
     setPod(asked.get("pod") ?? "");
+    const named = chosen.namespaces.find(n => n === asked.get("namespace"));
+    if (named) { setCluster(chosen.id); setNamespace(named); return; }
+    let alive = true;
+    void runningServices().then(services => { if (alive) { const start = startScope(clusters, services, chosen.id); setCluster(start.cluster); setNamespace(start.namespace); } });
+    return () => { alive = false; };
   }, [clusters]);
   useEffect(() => {
     if (cluster && namespace) window.history.replaceState(null, "", `/usage?${new URLSearchParams({ cluster, namespace, hours: String(hours), ...(pod ? { pod } : {}) })}`);

@@ -11,14 +11,14 @@ from typing import Literal
 
 import httpx
 from aiops_scrubber import scrub_text
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import foresight, oncall, posture, rca_cases, selfwatch
 from .approvals import ApprovalService
 from .audit import AuditService
-from .auth import User, require_role
+from .auth import User, get_local_auth, require_role
 from .clusters import seen_by, visible_scopes
 from .collector_status import view as heartbeat_view, worker_state
 from .config import settings
@@ -254,8 +254,14 @@ def cluster_posture(cluster_id: str, namespace: str, user: User = Depends(requir
     return checked(lambda: (reader.namespace(namespace), posture.scan(reader, namespace))[1])
 
 
+def waiting_accounts(request: Request, user: User = Depends(require_role("viewer"))) -> int | None:
+    """People who asked for an account. Only an administrator can let them in."""
+    if settings.auth_mode != "local" or user.role != "admin": return None
+    return sum(u["status"] == "pending" for u in request.app.dependency_overrides.get(get_local_auth, get_local_auth)().store.list())
+
+
 @router.get("/api/overview")
-def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_registry), incidents=Depends(get_incident_store),
+def overview(user: User = Depends(require_role("viewer")), accounts_waiting=Depends(waiting_accounts), registry=Depends(get_registry), incidents=Depends(get_incident_store),
              approvals: ApprovalService = Depends(get_approval_service), logs=Depends(get_log_store), status_store=Depends(get_status_store),
              gateway: LLMGateway = Depends(get_llm_gateway), documents=Depends(get_documents), service=Depends(get_execution_service)) -> dict:
     """One call for the home page: what needs attention now."""
@@ -286,6 +292,7 @@ def overview(user: User = Depends(require_role("viewer")), registry=Depends(get_
                                    "stage": problems["stages"][r["id"]], "opened_at": r.get("opened_at"), "affected": (problems["related"].get(r["id"]) or {"affected": []})["affected"]}
                                 for r in rows[:8]]},
         "approvals_pending": approvals.counts().get("pending", 0) if user.role in ("approver", "admin") and user.scopes is None else None,
+        "accounts_waiting": accounts_waiting,
         "error_logs": {"patterns_24h": pattern_total, "items": [pattern_view(p) | {"analysis": None} for p in patterns]},
         "workers": {name: worker_state(beats, name) for name in ("collector", "log-scanner", "auto-analyst")} | {"backup": selfwatch.stored_backup_state(beats, documents, now)},
         "llm_configured": bool(gateway.providers), "llm_available": gateway.available(), "llm_refusal": gateway.refusal(),

@@ -32,7 +32,7 @@ Without a command the script opens a menu. The same actions are available direct
 | Command | What it does |
 |---|---|
 | `./install.sh detect` | Shows the cluster and the choices; changes nothing |
-| `./install.sh install --dry-run` | Shows what would be installed |
+| `./install.sh install --dry-run` | Shows what would be installed. `expose`, `fixes`, `terraform` and `uninstall` accept `--dry-run` too; every other command refuses it |
 | `./install.sh install --yes` | Installs or upgrades. Passwords, data and earlier options are kept |
 | `./install.sh status`, `doctor` | Shows the state; finds common problems and explains the fix |
 | `./install.sh info` | Shows the address, the account and the password again |
@@ -45,7 +45,7 @@ Without a command the script opens a menu. The same actions are available direct
 | `./install.sh fixes on` | Allows approved changes to run. Off by default |
 | `./install.sh terraform on` | Lets approved Terraform plans create resources in your AWS account. Off by default |
 | `./install.sh backup`, `restore` | Backs up and restores the database |
-| `./install.sh uninstall` | Removes AIOps and keeps the data. `--delete-data` removes that too |
+| `./install.sh uninstall` | Removes AIOps and keeps the data, the password and the address. `--delete-data` removes that too |
 
 ## Signing in
 

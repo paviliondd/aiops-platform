@@ -13,7 +13,7 @@ type Row = { id: string; namespace: string; pod: string; workload: { kind: strin
 type Pattern = { id: string; namespace: string; workload: string; severity: string; sample: string; total: number; last_seen: string; series?: { at: string; count: number }[] };
 type Overview = {
   clusters: Cluster[]; incidents: { active: number; critical: number; unacknowledged: number; problems: number; stages: { analyze: number; resolve: number; validate: number; done: number }; items: Row[] };
-  approvals_pending: number | null; error_logs: { patterns_24h: number; items: Pattern[] };
+  approvals_pending: number | null; accounts_waiting?: number | null; error_logs: { patterns_24h: number; items: Pattern[] };
   services: Record<string, number>; oncall: string[]; slos_at_risk: { id: string; name: string; state: string; budget_used: number | null }[]; warnings: { high: number; medium: number };
   workers: Record<string, "up" | "down" | "unknown" | "off">; llm_configured: boolean; llm_available: boolean; llm_refusal?: string | null;
 };
@@ -73,6 +73,7 @@ function View({ me }: { me: Me }) {
       <section><h2>{t("Around it")}</h2><dl className="around">
         <div><dt><a href="/services">{t("Services")}</a></dt><dd>{health.map(s => <span key={s}><State value={s} /> {data.services[s]}</span>)}{!health.length && t("No services yet.")}</dd></div>
         {data.approvals_pending !== null && <div><dt><a href="/approvals">{t("Waiting for approval")}</a></dt><dd>{data.approvals_pending || t("none")}</dd></div>}
+        {!!data.accounts_waiting && <div><dt><a href="/users">{t("People asking for an account")}</a></dt><dd>{data.accounts_waiting}</dd></div>}
         <div><dt><a href="/oncall">{t("On call now")}</a></dt><dd>{data.oncall.join(", ") || t("nobody")}</dd></div>
         <div><dt><a href="/warnings">{t("Early warnings")}</a></dt><dd>{data.warnings.high + data.warnings.medium || t("none")}{data.warnings.high > 0 && <span className="ui-warn">{t("{n} urgent", { n: data.warnings.high })}</span>}</dd></div>
         <div><dt><a href="/slo">{t("SLOs at risk")}</a></dt><dd>{data.slos_at_risk.map(s => s.name).join(", ") || t("none")}</dd></div>

@@ -18,7 +18,7 @@ from .config import settings
 from .deps import get_audit_service, get_documents
 from .local_auth import LocalAuthError, public_view
 from .routes_clusters import get_registry
-from .routes_local_auth import Role, checked, known_teams
+from .routes_local_auth import Role, checked, some_team
 
 router = APIRouter(prefix="/api/auth", tags=["people"])
 INVITES, MAX_INVITES = "invite", 200
@@ -54,6 +54,10 @@ class Join(Strict):
     display_name: str = Field(default="", max_length=80, pattern=r"^[^\r\n<>]*$")
 
 
+class Check(Strict):
+    token: str = Field(min_length=20, max_length=100)
+
+
 class Registration(Strict):
     enabled: bool
 
@@ -71,7 +75,7 @@ class Limiter:
             self.times.append(now)
 
 
-strangers = Limiter(10, 60)
+strangers, visitors = Limiter(10, 60), Limiter(60, 60)
 
 
 def registration_open(documents) -> bool: return settings.auth_mode == "local" and bool(documents.get("settings", "registration", {}).get("enabled"))
@@ -111,6 +115,15 @@ def join(body: Join, auth=Depends(get_local_auth), documents=Depends(get_documen
     return {"username": name}
 
 
+@router.post("/join/check")
+def check_invite(body: Check, _=Depends(get_local_auth), documents=Depends(get_documents)):
+    """Public. Tells the holder of a link that it was used or is too old before they fill in the form."""
+    visitors.check()
+    invite = documents.get(INVITES, digest(body.token))
+    if invite is None or invite.get("used_by") or invite["until"] < now().isoformat(): raise HTTPException(404, detail={"code": "invite_invalid"})
+    return {"state": "open"}
+
+
 @router.post("/registration")
 def set_registration(body: Registration, user: User = Depends(require_role("admin")), _=Depends(get_local_auth), documents=Depends(get_documents), audit=Depends(get_audit_service)):
     documents.put("settings", "registration", {"enabled": body.enabled})
@@ -120,7 +133,7 @@ def set_registration(body: Registration, user: User = Depends(require_role("admi
 
 @router.post("/users/{username}/accept")
 def accept(username: str, body: Accept, user: User = Depends(require_role("admin")), auth=Depends(get_local_auth), documents=Depends(get_documents), audit=Depends(get_audit_service)):
-    known_teams(documents, body.teams)
+    some_team(documents, body.teams)
     row = checked(lambda: auth.accept(username, body.role, body.teams))
     audit.record(user.username, "auth.account_accepted", username, {"role": body.role, "teams": body.teams})
     return public_view(row)
@@ -143,7 +156,7 @@ def invites(_: User = Depends(require_role("admin")), __=Depends(get_local_auth)
 
 @router.post("/invites", status_code=201)
 def invite(body: Invite, user: User = Depends(require_role("admin")), _=Depends(get_local_auth), documents=Depends(get_documents), audit=Depends(get_audit_service)):
-    known_teams(documents, body.teams)
+    some_team(documents, body.teams)
     if len(documents.list(INVITES)) >= MAX_INVITES: raise HTTPException(409, detail={"code": "too_many_invites"})
     token = secrets.token_urlsafe(32)
     document = documents.put(INVITES, digest(token), {"role": body.role, "teams": body.teams, "note": body.note, "until": (now() + timedelta(hours=body.hours)).isoformat(), "created_by": user.username, "used_by": None})

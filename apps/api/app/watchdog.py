@@ -8,7 +8,7 @@ import re
 import ssl
 from datetime import datetime, timezone
 import httpx
-from .clusters import ClusterError, KubeReader
+from .clusters import ClusterError, KubeReader, same_cluster
 from aiops_actions import content_hash, parse_action
 from .prom import headers
 
@@ -112,7 +112,7 @@ def verify_execution(service,approval_id):
     a=service.approvals.get(approval_id);binding=a.doc()['binding']
     if binding.get('route') not in (None,'hotfix'):raise ClusterError('not_a_hotfix_execution',409)
     cfg=service.registry.get(binding['cluster_id'])
-    if content_hash(cfg.model_dump(mode="json")) != binding["registry_hash"]:
+    if not same_cluster(cfg, binding['registry_hash']):
         raise ClusterError("watchdog_configuration_changed",409)
     action=a.doc()['actions'][0]
     workload=service.reader_factory(cfg).workload(action['namespace'],action['kind'],action['name'])
@@ -136,7 +136,7 @@ def validate_rollback(service,forward_id,rollback_id,user,expected_hash=None):
     cfg=service.registry.get(fb['cluster_id'],user)
     if user.role not in ('approver','admin') or not cfg.allows(original['namespace']):
         raise ClusterError('rollback_forbidden',403)
-    if content_hash(cfg.model_dump(mode='json')) != fb['registry_hash']:
+    if not same_cluster(cfg, fb['registry_hash']):
         raise ClusterError('rollback_configuration_changed',409)
     if expected_hash is not None and expected_hash != rollback.action_hash:
         raise ClusterError('rollback_hash_mismatch',409)

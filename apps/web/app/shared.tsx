@@ -6,7 +6,7 @@ import { ago, t, when } from "../lib/i18n";
 export type Cluster = { id: string; display_name: string; environment: string; namespaces: string[]; namespace_discovery?: boolean; reachable?: boolean; execution_configured: boolean };
 
 /** Services, worst first. A page still opens when this list cannot be read. */
-export const runningServices = () => getJson<{ items: { cluster_id: string; namespace: string }[] }>("/api/services").then(r => r.items, () => []);
+export const runningServices = () => getJson<{ items: { cluster_id: string; namespace: string; kind: string; name: string }[] }>("/api/services").then(r => r.items, () => []);
 
 export function useClusters() {
   const [clusters, setClusters] = useState<Cluster[]>([]), [error, setError] = useState("");

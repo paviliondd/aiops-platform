@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { apiFetch, errorText, postJson } from "../../lib/auth";
-import { fromAws, known } from "../../lib/connections";
+import { fromAws, known, invalidText } from "../../lib/connections";
 import { t } from "../../lib/i18n";
 import AwsGuide, { secret, type AwsFilled } from "../AwsGuide";
 import Copy from "../Copy";
@@ -37,7 +37,9 @@ function Editor({ kind, item, data, onSaved }: { kind: Kind; item?: Item; data: 
         if (kind.testable) await apiFetch(`/api/connections/${encodeURIComponent(key)}/test`, "POST", {});
         return onSaved();
       }
-      setWrong((r.body as { detail?: { field?: string } })?.detail?.field ?? ""); setError(errorText(r.status, r.body));
+      const detail = (r.body as { detail?: { field?: string; code?: string } })?.detail, field = kind.fields.find(f => f.name === detail?.field);
+      setWrong(detail?.field ?? "");
+      setError(detail?.code === "connection_field_invalid" && field ? invalidText(t(`field:${field.name}`), field.example, given[field.name] ?? "") : errorText(r.status, r.body));
     } catch { setError(t("Could not reach the API.")); }
     setBusy(false);
   }

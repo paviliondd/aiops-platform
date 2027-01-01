@@ -93,7 +93,7 @@ def test_first_passwords_are_strong_and_differ():
         assert all(re.search(kind, value) for kind in ("[a-z]", "[A-Z]", "[0-9]", "[^A-Za-z0-9]"))
 
 
-ACCESS = """tty() { return 1; }; say() { :; }; confirm() { return 1; }; find_helm() { :; }; h() { echo "$VALUES"; }; free_node_port() { echo 31000; }; machine_ip() { echo 10.0.0.5; }; internet_ip() { echo 203.0.113.7; }
+ACCESS = """tty() { return 1; }; say() { :; }; confirm() { return 1; }; find_helm() { :; }; h() { echo "$VALUES"; }; free_node_port() { echo 31000; }; last_node_port() { :; }; machine_ip() { echo 10.0.0.5; }; internet_ip() { echo 203.0.113.7; }
 node_ips() { echo 10.0.0.5; }; kn() { case "$*" in *aiops-panel*) printf '%s' "$SERVICE" ;; *) return 1 ;; esac; }; private_ip() { case "$1" in 10.*) return 0 ;; esac; return 1; }
 RELEASE=aiops; PANEL=x; PANEL_IPS=""; PANEL_ADDRESS=""; LOCAL_ONLY=${LOCAL_ONLY:-0}; LOAD_BALANCER=${LOAD_BALANCER:-0}; NODE_PORT=${NODE_PORT:-}; HOST=${HOST:-}; INSTALLED=${INSTALLED:-}
 """
@@ -131,3 +131,39 @@ def test_the_second_deployment_of_an_upgrade_keeps_the_new_chart(given, tmp_path
     stubs = f'REPO=o/r; SOURCE=/src; TMP={tmp_path}; INSTALLED=ns/ghcr.io/o/r/aiops-api:0.6.0; git() {{ :; }}; tar() {{ mkdir -p $TMP/chart/deploy/helm/aiops; touch $TMP/chart/deploy/helm/aiops/Chart.yaml; }}; curl() {{ :; }}\n'
     out = shell(stubs + functions("choose_chart") + f'\nchoose_chart {tmp_path}/address.json; echo "$CHART"', **given)
     assert out == ("/src" if given["IMG_API"] else f"{tmp_path}/chart") + "/deploy/helm/aiops"
+
+
+@pytest.mark.parametrize("args", [("password", "--reset"), ("backup",), ("restore",), ("ai",), ("notify",), ("webhook",), ("open",)])
+def test_a_dry_run_is_refused_where_it_would_change_something(machine, args):
+    """Seen in real use: password --reset --dry-run really changed the password."""
+    machine.stub("kubectl", "exit 0")
+    code, text, calls = machine(*args, "--dry-run", "--yes")
+    assert code == 1 and "has no --dry-run" in text and "kubectl" not in calls
+
+
+UNINSTALL = """installed() { :; }; find_helm() { :; }; say() { echo "$2"; }; ok() { echo "$2"; }; warn() { :; }; confirm() { return 0; }; remove_bridge() { :; }; h() { echo "helm $*"; }; kn() { echo "kubectl $*" >> "$LOG"; case "$*" in *nodePort*) echo 31555 ;; *-provisioner*) return 1 ;; esac; }
+NS=aiops; RELEASE=aiops; YES=1; BRIDGE=/nonexistent
+"""
+
+
+@pytest.mark.parametrize("dry, data", [("1", "0"), ("1", "1"), ("0", "0")])
+def test_a_dry_run_of_uninstall_only_lists(dry, data, tmp_path):
+    (tmp_path / "log").touch()
+    done = subprocess.run(["bash", "-euc", UNINSTALL + functions("cmd_uninstall") + "\ncmd_uninstall"], capture_output=True, text=True, timeout=30, env={"PATH": os.environ["PATH"], "DRY": dry, "DELETE_DATA": data, "LOG": str(tmp_path / "log")})
+    changes = [c for c in (tmp_path / "log").read_text().splitlines() if not c.startswith("kubectl get")]
+    assert done.returncode == 0, done.stderr
+    if dry == "1": assert changes == [] and "helm" not in done.stdout and "nothing was changed" in done.stdout
+    else: assert any("annotate secret aiops-panel aiops.io/node-port=31555" in c for c in changes) and "fixes on" in done.stdout
+
+
+@pytest.mark.parametrize("saved, used, expected", [("31555", "30001 30002", "31555"), ("31555", "31555", ""), ("", "", ""), ("80;id", "", "")])
+def test_an_installation_that_comes_back_keeps_its_port(saved, used, expected):
+    assert shell('kn() { echo "$SAVED"; }; k() { echo "$USED"; }\n' + functions("last_node_port") + "\nlast_node_port", SAVED=saved, USED=used) == expected
+
+
+@pytest.mark.parametrize("answers, asked, expected", [("404 404 200", 3, "yes"), ("404 404 404 404 200", 4, "no"), ("000 200", 1, "no"), ("200", 1, "yes")])
+def test_one_wrong_answer_of_the_registry_is_not_believed(answers, asked, expected, tmp_path):
+    """ghcr.io now and then answers 404 for an image that exists."""
+    stub = f'sleep() {{ :; }}; curl() {{ case "$*" in *token*scope*) echo \'{{"token":"t"}}\' ;; *) echo x >> {tmp_path}/n; set -- $ANSWERS; shift $(($(wc -l < {tmp_path}/n) - 1)); printf %s "$1" ;; esac; }}\n'
+    assert shell(stub + functions("published") + "\nif published o/r 1; then echo yes; else echo no; fi", ANSWERS=answers) == expected
+    assert len((tmp_path / "n").read_text().split()) == asked

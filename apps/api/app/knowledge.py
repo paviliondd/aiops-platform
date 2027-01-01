@@ -370,6 +370,8 @@ def diagnose(incident: dict) -> dict:
         facts = matcher(ctx)
         if facts is not None:
             if facts.pop("only_a_warning", False): weight -= 30
+            named = str((ctx.evidence.get("alert") or {}).get("name") or "")[:120] if rule == "alert" else ""
+            if named: title = _t(named, named)  # the sender knows better what this is about
             findings.append({"rule": rule, "category": category, "weight": weight, "title": title, "cause": cause,
                              "facts": facts, "steps": list(steps)})
     findings.sort(key=lambda item: -item["weight"])

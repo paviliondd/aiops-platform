@@ -32,7 +32,7 @@ Những lần `./install.sh install` sau giữ lại các giá trị này. Khóa
 | `fixes on`, `fixes off` | Cho phép hoặc ngừng chạy thay đổi đã duyệt |
 | `terraform on`, `terraform off` | Bật hoặc tắt việc [tạo tài nguyên AWS](PROVISIONING.md) từ kế hoạch đã duyệt |
 | `backup`, `restore` | [Sao lưu và khôi phục](BACKUP.md) |
-| `uninstall` | Gỡ, giữ dữ liệu; `--delete-data` xóa hẳn |
+| `uninstall` | Gỡ, giữ dữ liệu, mật khẩu và địa chỉ; `--delete-data` xóa hẳn; `--dry-run` chỉ liệt kê |
 
 ### Tùy chọn
 

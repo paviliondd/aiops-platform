@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { t } from "../../lib/i18n";
 import Gate from "../Gate";
-import { Ago, ChangeRow, Empty, ErrorNote, ScopeFilter, State, useClusters, useLoad, type Change } from "../shared";
+import { Ago, ChangeRow, Empty, ErrorNote, ScopeFilter, State, place, useClusters, useLoad, type Change } from "../shared";
 import Topology from "./Topology";
 
 type Service = { cluster_id: string; namespace: string; kind: string; name: string; state: string; reasons: string[]; replicas: number | null; ready: number | null; restarts: number; images: string[];
@@ -17,7 +17,7 @@ function Panel({ id }: { id: string }) {
   const { data, error } = useLoad<Detail>(`/api/services/detail?${new URLSearchParams({ cluster_id, namespace, workload })}`, 30);
   if (!data) return <section className="ops-panel">{error ? <ErrorNote text={error} /> : <p role="status">{t("Loading…")}</p>}</section>;
   return <section className="ops-panel ui-detail ui-sections" aria-live="polite">
-    <State value={data.state} /><h2>{data.name}</h2><p className="ops-subtle">{data.kind}, {data.cluster_id} / {data.namespace}{data.chart ? `, ${data.chart}` : ""}</p>
+    <State value={data.state} /><h2>{data.name}</h2><p className="ops-subtle">{data.kind}, {data.cluster_id} / {place(data.namespace)}{data.chart ? `, ${data.chart}` : ""}</p>
     {data.reasons.length > 0 && <ul className="ui-facts">{data.reasons.map(r => <li key={r}>{t(`reason:${r}`)}</li>)}</ul>}
     <dl className="ui-kv">
       <div><dt>{t("Ready pods")}</dt><dd>{data.replicas === null ? "—" : `${data.ready ?? 0} / ${data.replicas}`}</dd></div>
@@ -50,7 +50,7 @@ function Services() {
       <div className="ui-chips" role="group" aria-label={t("Filter by state")}>{STATES.map(s => <button key={s} aria-pressed={state === s} onClick={() => setState(state === s ? "" : s)}><State value={s} /> <b>{scoped.filter(r => r.state === s).length}</b></button>)}</div>
       {!data.items.length && <section className="ops-panel"><Empty title={t("No services yet.")}>{t("The first inventory appears about a minute after the collector starts.")}</Empty></section>}
       <div className={open ? "ui-split ui-split-even" : ""}>
-        <div>{spaces.map(space => <section className="ops-panel" key={space}><h2>{space.split("|")[1]} <small>{space.split("|")[0]}</small></h2>
+        <div>{spaces.map(space => <section className="ops-panel" key={space}><h2>{place(space.split("|")[1])} <small>{space.split("|")[0]}</small></h2>
           <div className="ui-tiles">{shown.filter(s => `${s.cluster_id}|${s.namespace}` === space).map(s => <button key={keyOf(s)} className={`ui-tile ui-tile-${s.state}`} aria-pressed={open === keyOf(s)} onClick={() => setOpen(open === keyOf(s) ? "" : keyOf(s))}>
             <strong>{s.name}</strong><State value={s.state} /><small>{s.replicas === null ? s.kind : t("{ready} of {total} pods ready", { ready: s.ready ?? 0, total: s.replicas })}{s.errors.lines ? `, ${t("{n} error lines", { n: s.errors.lines })}` : ""}</small></button>)}</div></section>)}</div>
         {open && <Panel key={open} id={open} />}

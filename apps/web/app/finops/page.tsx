@@ -6,6 +6,8 @@ import AwsCosts from './AwsCosts';
 import {apiFetch,errorText} from '../../lib/auth';
 import {parseCosts,analyzeCosts,displayCost,formatUnits,CostRow} from '../../lib/finops';
 type AiExplanation={summary:string;key_drivers:{service:string;direction:string;observation:string}[];assumptions:string[];missing_evidence:string[]};
+/** The reader of the file reports in English sentences that are also the keys of the translation. */
+function problem(e:unknown):string{const text=e instanceof Error?e.message:String(e),row=/^Record (\d+): (.+)$/.exec(text);return row?t("Row {n}: {problem}",{n:row[1],problem:t(row[2])}):t(text);}
 function FinOps({canAsk}:{canAsk:boolean}){
  const [spendBy,setSpendBy]=useState<'account'|'team'>('account');
  const [rows,setRows]=useState<CostRow[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -13,9 +15,9 @@ function FinOps({canAsk}:{canAsk:boolean}){
  const [question,setQuestion]=useState(''),[explaining,setExplaining]=useState(false),[aiResult,setAiResult]=useState<AiExplanation|null>(null),[aiError,setAiError]=useState('');
  const values=(key:'account'|'region'|'team'|'currency')=>[...new Set(rows.map(r=>r[key]))].sort();const months=[...new Set(rows.map(r=>r.date.slice(0,7)))].sort().reverse();
  const scope={month,compare,currency,account,region,team};
- const result=useMemo(()=>{if(!rows.length)return {data:null,error:''};try{return {data:analyzeCosts(rows,{month,compare,currency,account,region,team}),error:''};}catch(e){return {data:null,error:String(e)};}},[rows,month,compare,currency,account,region,team]);
+ const result=useMemo(()=>{if(!rows.length)return {data:null,error:''};try{return {data:analyzeCosts(rows,{month,compare,currency,account,region,team}),error:''};}catch(e){return {data:null,error:problem(e)};}},[rows,month,compare,currency,account,region,team]);
  const data=result.data;const money=(units:number|null)=>units===null?t("No data"):displayCost(units,currency);
- async function upload(file:File|undefined){if(!file)return;setBusy(true);setRows([]);setError('');try{if(file.size>2_000_000)throw new Error(t("Maximum file size is 2 MB."));const parsed=parseCosts(await file.text());const periods=[...new Set(parsed.map(r=>r.date.slice(0,7)))].sort().reverse();setRows(parsed);setMonth(periods[0]);setCompare(periods[1]??'');setCurrency(parsed[0].currency);setAccount('');setRegion('');setTeam('');}catch(e){setError(String(e));}finally{setBusy(false);}}
+ async function upload(file:File|undefined){if(!file)return;setBusy(true);setRows([]);setError('');try{if(file.size>2_000_000)throw new Error(t("Maximum file size is 2 MB."));const parsed=parseCosts(await file.text());const periods=[...new Set(parsed.map(r=>r.date.slice(0,7)))].sort().reverse();setRows(parsed);setMonth(periods[0]);setCompare(periods[1]??'');setCurrency(parsed[0].currency);setAccount('');setRegion('');setTeam('');}catch(e){setError(problem(e));}finally{setBusy(false);}}
  function exportData(){if(!data)return;const content={version:1,source:'local normalized CSV, not a cloud connector',coverage:'provided rows only; invoice completeness unverified',scope,...data,amount_unit:'integer millionths of selected currency',forecast:null,savings:null};const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=`aiops-finops-${month}-${currency}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  async function askAi(){
   if(!data||data.total===null||data.previous===null||data.delta===null)return;

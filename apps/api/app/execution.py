@@ -20,7 +20,7 @@ from aiops_sandbox.runner import SandboxSpec, run_sandbox
 
 from . import db
 from .approvals import _policy_input
-from .clusters import ClusterError, KubeReader, gitops_owner, short_token
+from .clusters import ClusterError, KubeReader, binding_hash, gitops_owner, same_cluster, short_token
 from .ownership import check_incident_target
 from .revisions import resolve_revision
 from .explorer import containers
@@ -265,7 +265,7 @@ class ExecutionService:
             preview = sandbox.preview(action, current, rollback_template=template)
         else:
             preview = sandbox.preview(action, current)
-        binding={"cluster_id":cfg.id,"registry_hash":content_hash(cfg.model_dump(mode='json')),
+        binding={"cluster_id":cfg.id,"registry_hash":binding_hash(cfg),
                  "target":target_identity(current),"preview":preview,
                  "snapshot":{'kind':parsed.kind,'namespace':parsed.namespace,'name':parsed.name,
                              'replicas':current['spec'].get('replicas'),
@@ -291,7 +291,7 @@ class ExecutionService:
             raise ClusterError('bound_approval_required',409)
         if binding.get('route') not in (None,'hotfix'):raise ClusterError('use_gitops_execution',409)
         cfg=self.registry.get(binding['cluster_id'],user)
-        if content_hash(cfg.model_dump(mode='json')) != binding['registry_hash'] or cfg.environment != a.environment:
+        if not same_cluster(cfg, binding['registry_hash']) or cfg.environment != a.environment:
             raise ClusterError('cluster_configuration_changed',409)
         if user.role not in ('approver','admin'): raise ClusterError('role_forbidden',403)
         self.approvals._require_open(a,datetime.now(timezone.utc),expect='approved')

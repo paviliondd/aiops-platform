@@ -19,7 +19,7 @@ from .prompting import compact_evidence, dumps
 from .clusters import EXTERNAL, KINDS, ClusterError, KubeReader, gitops_owner, safe_manifest
 from .watchdog import prometheus_values, resource_metrics
 from .ownership import pod_owner
-from .incident_history import history_view, _time, event, observe, pod_observation, search_memory
+from .incident_history import history_view, _time, event, observe, pod_observation, search_memory, settling
 from .outbox import MemoryOutbox,PostgresOutbox,drain
 from .changes import recent_changes
 from .config import settings
@@ -370,7 +370,10 @@ def observed_state(source, observations, at):
         # A log spike or firing alert keeps the incident active even while pod status looks healthy.
         return 'observed'
     if source['fingerprint'] in observations:
-        return observations[source['fingerprint']]
+        seen=observations[source['fingerprint']]
+        # Between two crashes the program looks healthy. A problem that was seen stays until it has run long enough.
+        if seen=='settling':return 'observed' if (source.get('observation') or {}).get('state')=='observed' else 'not_observed'
+        return seen
     if source.get('held_until') and not POD_SIGNALS&set(source.get('signals',[])):
         # Raised by a check that repeats while the problem lasts (logs, SLO, alert, early warning). It has stopped repeating.
         return 'not_observed'
@@ -427,6 +430,11 @@ def job_failed(pod, now) -> bool:
     return not ends or now - datetime.fromisoformat(max(ends)) >= JOB_WAIT
 
 
+def unproven_job(pod) -> bool:
+    """A run of a Job that has not succeeded yet says nothing about a run that failed before it."""
+    return workload_of(pod)[0] in ("Job", "CronJob") and pod.get("status", {}).get("phase") != "Succeeded"
+
+
 def without_retried(pods) -> list[dict]:
     """Failed pods of a Job stay around after a retry. Only the newest run of a Job says how it is doing."""
     newest = {}
@@ -438,7 +446,7 @@ def without_retried(pods) -> list[dict]:
 
 def worst_state(current, new):
     """A workload is healthy only when every pod is; one failing pod marks the whole workload."""
-    order = {"not_observed": 0, "unknown": 1, "observed": 2}
+    order = {"not_observed": 0, "settling": 1, "unknown": 2, "observed": 3}
     return new if current is None or order[new] > order[current] else current
 
 
@@ -554,7 +562,7 @@ class IncidentService:
                 if job_failed(pod, utcnow()): reasons = sorted({*reasons, "JobFailed"})
                 state = pod_observation(pod, reasons)
             observations[meta["uid"]] = state
-            observations[fingerprint] = worst_state(observations.get(fingerprint), state)
+            observations[fingerprint] = worst_state(observations.get(fingerprint), "settling" if settling(pod, utcnow()) and state == "not_observed" or unproven_job(pod) and state != "observed" else state)
             if reasons and state != "not_observed":
                 troubled.setdefault(fingerprint, []).append((pod, events, reasons))
         order = {f: self.callers(reader.cfg.id, ns, "/".join(workload_of(pods[0][0]))) for f, pods in troubled.items()} if self.callers and len(troubled) > 1 else {}

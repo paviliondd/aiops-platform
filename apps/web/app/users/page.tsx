@@ -25,8 +25,9 @@ function ReachFields({ value, teams, onChange }: { value: Reach; teams: Team[]; 
       <label><input type="radio" name="where" checked={all} onChange={() => onChange({ ...value, teams: null })} /><span><b>{t("Everywhere")}</b><small>{t("Every cluster and namespace, the audit log and AWS.")}</small></span></label>
       <label><input type="radio" name="where" disabled={value.role === "admin"} checked={!all} onChange={() => onChange({ ...value, teams: chosen })} /><span><b>{t("Only in these teams")}</b><small>{value.role === "admin" ? t("An administrator is never limited.") : t("They see and touch nothing outside the namespaces of their teams.")}</small></span></label>
       {!all && <div className="choice-list">{teams.map(x => <label key={x.id}><input type="checkbox" checked={chosen.includes(x.id)} onChange={e => onChange({ ...value, teams: e.target.checked ? [...chosen, x.id] : chosen.filter(id => id !== x.id) })} />{x.name}</label>)}
-        {!teams.length && <p className="ops-subtle">{t("No team yet. Create one first.")}</p>}{teams.length > 0 && !chosen.length && <p className="ui-warn">{t("Without a team this person sees nothing.")}</p>}</div>}</fieldset></>;
+        {!teams.length && <p className="ops-subtle">{t("No team yet. Create one first.")}</p>}{teams.length > 0 && !chosen.length && <p className="ui-warn">{t("Without a team this person sees nothing. Choose at least one.")}</p>}</div>}</fieldset></>;
 }
+const nowhere = (r: Reach) => r.role !== "admin" && r.teams !== null && !r.teams.length;
 const cleaned = (r: Reach) => ({ role: r.role, teams: r.role === "admin" ? null : r.teams });
 
 function PersonForm({ user, teams, onSaved }: { user?: User; teams: Team[]; onSaved: (note: string) => void }) {
@@ -43,7 +44,7 @@ function PersonForm({ user, teams, onSaved }: { user?: User; teams: Team[]; onSa
       <label>{t("Name")}<span className="optional"> {t("optional")}</span><input maxLength={80} autoComplete="off" value={name} onChange={e => setName(e.target.value)} /></label>
       <label>{t("Temporary password")}<input required minLength={12} autoComplete="off" spellCheck={false} value={password} onChange={e => setPassword(e.target.value)} /><small>{t("Give it to them in person or by phone. They choose their own at the first sign-in.")}</small></label></>}
     <ReachFields value={reach} teams={teams} onChange={setReach} /><ErrorNote text={error} />
-    <div className="ui-actions"><button className="ops-button" disabled={!!busy}>{pending ? t("Accept") : user ? t("Save") : t("Create account")}</button></div></form>;
+    <div className="ui-actions"><button className="ops-button" disabled={!!busy || ((!user || pending) && nowhere(reach))}>{pending ? t("Accept") : user ? t("Save") : t("Create account")}</button></div></form>;
 }
 
 function InviteForm({ teams, onMade }: { teams: Team[]; onMade: () => void }) {
@@ -51,7 +52,7 @@ function InviteForm({ teams, onMade }: { teams: Team[]; onMade: () => void }) {
   if (link) return <><p>{t("Send this link to one person. It works once, and nobody can show it again.")}</p><Copy title={t("Invitation")} text={link} /></>;
   return <form className="ui-form" onSubmit={async e => { e.preventDefault(); await run("make", async () => { const r = await postJson<{ path: string }>("/api/auth/invites", { ...cleaned(reach), note, hours: 72 }); setLink(window.location.origin + r.path); onMade(); }); }}>
     <label>{t("For whom")}<input required maxLength={100} value={note} onChange={e => setNote(e.target.value)} /><small>{t("Only a note for you. The person chooses a username and a password.")}</small></label>
-    <ReachFields value={reach} teams={teams} onChange={setReach} /><ErrorNote text={error} /><div className="ui-actions"><button className="ops-button" disabled={!!busy}>{t("Create the link")}</button></div></form>;
+    <ReachFields value={reach} teams={teams} onChange={setReach} /><ErrorNote text={error} /><div className="ui-actions"><button className="ops-button" disabled={!!busy || nowhere(reach)}>{t("Create the link")}</button></div></form>;
 }
 
 const slug = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);

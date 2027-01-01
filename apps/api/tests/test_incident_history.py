@@ -126,6 +126,24 @@ def test_ready_pod_does_not_reopen_from_old_oom_event(incident_store,tmp_path):
     assert len(incident_store.list())==1
 
 
+@pytest.mark.parametrize('ran_for,state',[(20,'observed'),(301,'not_observed')])
+def test_a_program_between_two_crashes_is_not_called_healthy(incident_store,tmp_path,ran_for,state):
+    """Seen in real use: a crashing pod looked healthy for a few seconds after every start, and each one was written down."""
+    svc=IncidentService(incident_store,AuditService(InMemoryAuditStore()));r=reader(config(tmp_path));row=svc.collect(r,'shop','operator')[0]
+    up=copy.deepcopy(POD);up['status'].update(phase='Running',conditions=[{'type':'Ready','status':'True'}])
+    started=(datetime.now(timezone.utc)-timedelta(seconds=ran_for)).isoformat()
+    up['status']['containerStatuses'][0].update(name='web',ready=True,restartCount=4,state={'running':{'startedAt':started}},lastState={'terminated':{'exitCode':1}})
+    r.pods=lambda ns:[up]
+    assert svc.collect(r,'shop','operator')==[] and incident_store.get(row['id'])['observation']['state']==state
+
+
+def test_one_restart_opens_no_incident(tmp_path):
+    store=MemoryIncidentStore();r=reader(config(tmp_path));up=copy.deepcopy(POD);up['status'].update(phase='Running',conditions=[{'type':'Ready','status':'True'}])
+    up['status']['containerStatuses'][0].update(name='web',ready=True,restartCount=1,state={'running':{'startedAt':datetime.now(timezone.utc).isoformat()}},lastState={'terminated':{'exitCode':1}})
+    r.pods=lambda ns:[up]
+    assert IncidentService(store,AuditService(InMemoryAuditStore())).collect(r,'shop','operator')==[] and not store.list()
+
+
 def test_observation_validation_and_readiness_missing_data():
     with pytest.raises(ValueError):observe(document('a'),'resolved',at(1))
     with pytest.raises(ValueError):observe(document('a'),'unknown','bad-time')
@@ -203,7 +221,11 @@ def test_a_failed_job_is_an_incident_until_a_retry_replaces_it(tmp_path):
     r.podlist = [job_pod("a", "2026-12-01T07:00:00Z", "Failed")]
     row = service.collect(r, "shop", "test")[0]
     assert (row["signals"], row["severity"], row["workload"], row["diagnosis"]["findings"][0]["rule"]) == (["JobFailed"], "warning", {"kind": "Job", "name": "export"}, "code-error")
-    r.podlist.append(job_pod("b", "2026-12-01T07:05:00Z", "Succeeded"))
+    state = lambda: (service.collect(r, "shop", "test"), store.get(row["id"])["observation"]["state"])[1]
+    for phase, ended in (("Pending", None), ("Running", None), ("Failed", just_now)):  # the next run has started; it has not succeeded
+        r.podlist[1:] = [job_pod("b", "2026-12-01T07:05:00Z", phase, **({"ended": ended} if ended else {}))]
+        assert state() == "observed", phase
+    r.podlist[1:] = [job_pod("b", "2026-12-01T07:05:00Z", "Succeeded")]
     service.collect(r, "shop", "test")
     assert store.get(row["id"])["observation"]["state"] == "not_observed"
 

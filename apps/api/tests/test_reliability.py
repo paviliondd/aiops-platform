@@ -232,6 +232,7 @@ def test_api(cluster, incident_store):
     body = {k: v for k, v in proposal.items() if k != "basis"}
     save = lambda role="operator", name="tester", **change: client.post("/api/slos", json={**body, **change}, headers=auth(role, name))
     assert save("viewer").status_code == 403 and save(name="outsider").status_code in (403, 404) and save(namespace="other").status_code == 403 and save(target=100).status_code == 422
+    assert save(workload="khong-co-that", id="typo").json()["detail"]["code"] == "workload_not_in_namespace"  # it would count as a complete outage
     assert save().json()["status"]["state"] == "unknown"
     assert save(source="prometheus", query="x{window}").json()["detail"]["code"] == "prometheus_not_configured"
     assert len(client.get("/api/slos", headers=auth()).json()["items"]) == 1 and client.get("/api/slos", headers=auth(name="outsider")).json()["items"] == []

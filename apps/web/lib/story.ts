@@ -41,6 +41,7 @@ export function lookText(look: Look): string {
   const values = Object.fromEntries(Object.entries(look).filter(([, v]) => typeof v === "string" || typeof v === "number")) as Record<string, string | number>;
   if (look.fact === "line_explains") return String(look.line);
   if (Array.isArray(look.signals)) values.signals = look.signals.join(", ");
+  if (typeof values.minutes === "number") values.when = values.minutes < 1 ? t("just before the incident") : t("{n} minutes before the incident", { n: values.minutes });
   return t(`look:${look.fact}`, values);
 }
 export const reasonsText = (reasons: string[]): string => reasons.map(r => t(`watch:${r}`)).join(", ");

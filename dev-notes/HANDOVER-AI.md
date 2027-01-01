@@ -4,14 +4,14 @@ Dành cho người hoặc AI tiếp nhận dự án. Đọc theo thứ tự: `AG
 
 **Hai nơi viết khác nhau.** `docs/` là tài liệu chính thức cho người dùng: chỉ nói về AIOps, đầy đủ và cùng một giọng, không so sánh với sản phẩm khác, không nhắc công cụ phát triển hay lịch sử nội bộ. Mọi ghi chú phát triển nằm ở `dev-notes/`. Test `test_docs_hold_the_published_pages_only` giữ ranh giới này.
 
-Cập nhật: 31/12/2026.
+Cập nhật: 01/01/2027.
 
 ## Hiện trạng
 
-| | Trạng thái ngày 31/12/2026 |
+| | Trạng thái ngày 01/01/2027 |
 |---|---|
 | Bản phát hành mới nhất | 0.11.1 |
-| Chờ gộp | Không có nhánh tính năng nào |
+| Đã gộp, chưa phát hành | Các lỗi tìm được khi dùng thử toàn bộ như người mới (mục 01/01/2027 trong `PROGRESS-LOG.md`). Nên phát hành 0.11.2 vì `--dry-run` của bản 0.11.1 gỡ cài đặt và đổi mật khẩu thật |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
 | Cụm kubeadm ba node của chủ dự án | Chạy 0.11.1. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
 | Trang giới thiệu công khai | Chủ dự án tự quản lý ở nơi khác, không nằm trong kho này. Tài liệu mới cần được đăng lại ở đó |
@@ -121,6 +121,8 @@ Ba phần đầu tự chạy sau khi nâng cấp. AWS và trace tắt cho tới 
 | Nguồn dữ liệu mới | Trả mã trạng thái, thêm một dòng trong `apps/api/app/coverage.py`; chữ `data:`, `lose:`, `why:` |
 | Hệ thống trace khác | Thêm loại trong `TraceSource` và hàm đổi về danh sách span chung trong `apps/api/app/traces.py` |
 | Công cụ hỏi đáp | `Toolbox.TOOLS` và hàm `_tên` trong `apps/api/app/chat.py`; chữ `tool:<tên>`. Phải lọc theo `self.scopes` |
+
+**Quyết định về định danh cụm.** Yêu cầu phê duyệt gắn với `binding_hash` trong `clusters.py`: máy chủ, chứng chỉ, quyền, namespace và ngưỡng; không gồm tên hiển thị và địa chỉ Prometheus, vì hai thứ này đổi được ở trang Kết nối trong lúc đang kiểm định. `same_cluster` vẫn nhận hash kiểu cũ.
 
 Mã không có chữ dịch sẽ hiện thô trên giao diện. Test chỉ bắt được một phần, nên hãy chụp màn hình bằng `scripts/dev/preview.sh`.
 

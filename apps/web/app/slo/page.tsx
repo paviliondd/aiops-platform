@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getJson, postJson } from "../../lib/auth";
 import { duration, t, when } from "../../lib/i18n";
 import { atLeast, type Me } from "../../lib/useMe";
 import Gate from "../Gate";
-import { Empty, ErrorNote, State, useClusters, useLoad, useRun } from "../shared";
+import { Empty, ErrorNote, State, runningServices, useClusters, useLoad, useRun } from "../shared";
 
 type Spec = { id: string; name: string; cluster_id: string; namespace: string; kind: string; workload: string; source: "prometheus" | "readiness"; query: string; target: number; window_days: number; alerting: boolean };
 type Result = { state: string; checked_at: string; success: number | null; budget_used: number | null; burn_1h: number | null; full_outage_minutes: number; error?: string; firing: { long: string; burn_long: number } | null };
@@ -36,7 +36,9 @@ function Editor({ start, prometheus, onDone }: { start: Partial<Spec>; prometheu
   const [v, setV] = useState({ ...BLANK, alerting: true, ...start });
   const set = (part: Partial<typeof v>) => setV({ ...v, ...part });
   const id = start.id ?? `${v.namespace}-${v.workload}-${v.source === "readiness" ? "readiness" : "availability"}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "");
-  const cluster = clusters.find(c => c.id === v.cluster_id);
+  const cluster = clusters.find(c => c.id === v.cluster_id), [running, setRunning] = useState<{ cluster_id: string; namespace: string; kind: string; name: string }[]>([]);
+  useEffect(() => { void runningServices().then(setRunning); }, []);
+  const names = running.filter(r => r.cluster_id === v.cluster_id && r.namespace === v.namespace && (v.kind === "Service" || r.kind === v.kind)).map(r => r.name);
   return <form className="ops-panel ui-form ui-form-wide" onSubmit={async e => { e.preventDefault(); if (await run("save", () => postJson("/api/slos", { ...v, id, query: v.source === "readiness" ? "" : v.query }))) onDone(true); }}>
     <h2>{start.id ? t("Change SLO") : t("New SLO")}</h2>
     <label>{t("Name")}<input required maxLength={120} value={v.name} onChange={e => set({ name: e.target.value })} /></label>
@@ -45,7 +47,7 @@ function Editor({ start, prometheus, onDone }: { start: Partial<Spec>; prometheu
     <div className="ui-pair"><label>{t("How it is measured")}<select disabled={!!start.id} value={v.source} onChange={e => set(e.target.value === "readiness" ? { source: "readiness", kind: "Deployment" } : { source: "prometheus", kind: "Service" })}>
         <option value="prometheus">{t("Failed requests, from Prometheus")}</option><option value="readiness">{t("Ready pods, checked every minute")}</option></select></label>
       <label>{t("Kind")}<select disabled={!!start.id} value={v.kind} onChange={e => set({ kind: e.target.value })}>{["Service", "Deployment", "StatefulSet", "DaemonSet"].filter(k => v.source === "prometheus" || k !== "Service").map(k => <option key={k}>{k}</option>)}</select></label>
-      <label>{t("Workload name")}<input required disabled={!!start.id} maxLength={253} value={v.workload} onChange={e => set({ workload: e.target.value })} /></label></div>
+      <label>{t("Workload name")}<input required list="slo-names" disabled={!!start.id} maxLength={253} value={v.workload} onChange={e => set({ workload: e.target.value })} /><datalist id="slo-names">{[...new Set(names)].map(n => <option key={n} value={n} />)}</datalist></label></div>
     {v.source === "prometheus" && <label>{t("Query for the share of failures, from 0 to 1")}<textarea required rows={4} className="ui-code" maxLength={2000} value={v.query} onChange={e => set({ query: e.target.value })} /><small>{t("Write {window} where the time range goes. Example: sum(rate(errors_total[{window}])) / sum(rate(requests_total[{window}]))", { window: "{window}" })}</small>
       {v.cluster_id && !prometheus.includes(v.cluster_id) && <small className="ui-warn">{t("This cluster has no Prometheus configured, so this cannot be measured.")}</small>}</label>}
     <div className="ui-pair"><label>{t("Target, %")}<input type="number" required min={50} max={99.999} step={0.001} value={v.target} onChange={e => set({ target: Number(e.target.value) })} /></label>
