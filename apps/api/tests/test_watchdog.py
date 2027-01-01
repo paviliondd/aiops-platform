@@ -132,3 +132,22 @@ def test_rollback_attachment_validation_is_non_consuming_and_hash_bound(svc):
 def test_prometheus_private_ca_missing_fails_closed(tmp_path):
     cfg=config(tmp_path).model_copy(update={'prometheus_url':'https://metrics.example','error_rate_query':'errors','latency_query':'latency','prometheus_ca_file':str(tmp_path/'not-found-ca')})
     assert prometheus_values(cfg,'shop','web')['status']=='unavailable'
+
+
+def test_a_new_metrics_address_does_not_stop_the_watch(svc):
+    """Seen in real use: saving a Prometheus connection ended the ten minutes and took back the promised undo."""
+    a=approve(svc);svc.execute(a.id,a.action_hash,AP)
+    cfg=svc.registry.get('local')
+    svc.registry.clusters['local']=cfg.model_copy(update={'prometheus_url':'https://prometheus.example','display_name':'Shop'})
+    assert verify_execution(svc,a.id)['recovery']['verdict'] in ('unknown','healthy')
+    svc.registry.clusters['local']=cfg.model_copy(update={'server':'https://another.example'})
+    with pytest.raises(ClusterError) as error:verify_execution(svc,a.id)
+    assert error.value.code=='watchdog_configuration_changed'
+
+
+def test_approvals_of_older_versions_still_name_their_cluster(tmp_path):
+    from aiops_actions import content_hash
+    from app.clusters import binding_hash,same_cluster
+    cfg=config(tmp_path);old=content_hash(cfg.model_dump(mode='json'))
+    assert old!=binding_hash(cfg) and same_cluster(cfg,old) and same_cluster(cfg,binding_hash(cfg))
+    assert not same_cluster(cfg.model_copy(update={'namespaces':('other',)}),old)

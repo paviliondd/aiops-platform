@@ -47,6 +47,12 @@ def known_teams(documents, names):
     if names and any(documents.get(teams.KIND, name) is None for name in names): raise HTTPException(422, detail={"code": "team_not_found"})
 
 
+def some_team(documents, names):
+    """A new account that sees nothing helps nobody, and the person only finds empty pages."""
+    if names == []: raise HTTPException(422, detail={"code": "team_required"})
+    known_teams(documents, names)
+
+
 def checked(fn):
     try:
         return fn()
@@ -90,7 +96,7 @@ def users(_: User = Depends(require_role("admin")), auth=Depends(get_local_auth)
 
 @router.post("/users", status_code=201)
 def create_user(body: NewUser, user: User = Depends(require_role("admin")), auth=Depends(get_local_auth), documents=Depends(get_documents), audit=Depends(get_audit_service)):
-    known_teams(documents, body.teams)
+    some_team(documents, body.teams)
     row = checked(lambda: auth.create(body.username.strip().lower(), body.password, body.role, teams=body.teams, display_name=body.display_name.strip()))
     audit.record(user.username, "auth.user_created", row["username"], {"role": row["role"], "teams": row["teams"]})
     return public_view(row)

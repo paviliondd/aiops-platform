@@ -34,6 +34,7 @@ Lệnh không tham số mở bảng điều khiển trong terminal: cài, xem tr
 |---|---|
 | Xem script nhận ra gì, không thay đổi | `./install.sh detect` |
 | Xem trước những gì sẽ cài | `./install.sh install --dry-run` |
+| Xem trước `expose`, `fixes`, `terraform` hay `uninstall` sẽ làm gì | Thêm `--dry-run`, ví dụ `./install.sh uninstall --dry-run`. Lệnh khác từ chối tùy chọn này và không làm gì |
 | Cài thẳng, không hỏi | `./install.sh install --yes --lang vi` |
 | Chỉ theo dõi vài namespace | `./install.sh install --watch shop,api` |
 | Cụm production, mỗi thay đổi cần hai người duyệt | `./install.sh install --env production` |
@@ -156,7 +157,7 @@ Muốn dùng một phiên bản cụ thể thì `git checkout` tag của nó tr�
 ./install.sh uninstall
 ```
 
-Lệnh này giữ database, bản sao lưu và mật khẩu để cài lại được. Thêm `--delete-data` để xóa hẳn; không thể khôi phục.
+Lệnh này giữ database, bản sao lưu, mật khẩu và địa chỉ truy cập để cài lại được; cổng cũ được dùng lại nếu còn trống. Quyền thực thi thay đổi và quyền chạy Terraform không tự bật lại: sau khi cài, chạy `./install.sh fixes on` hoặc `terraform on` nếu cần. Xem trước những gì sẽ bị gỡ bằng `--dry-run`. Thêm `--delete-data` để xóa hẳn; không thể khôi phục.
 
 ## Khi cài bị lỗi
 

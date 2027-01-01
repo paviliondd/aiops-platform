@@ -111,8 +111,8 @@ export default function IncidentChange({ incident, requested, onProposed }: { in
     {!gitops && <label className="ui-check"><input type="checkbox" checked={undo && canUndo} disabled={busy || !canUndo} onChange={e => { setUndo(e.target.checked); setProposal(null); }} />
       <span>{t("Undo it automatically if the workload is not healthy within 10 minutes")}<small>{canUndo ? t("The undo step is part of what the reviewer approves.") : t("A restart changes no setting, so there is nothing to undo.")}</small></span></label>}
     <div className="ops-filters">
-      <button className="ops-button" disabled={busy || gitops} onClick={() => propose("hotfix")}>{t("Preview and request approval")}</button>
-      {matching.length > 0 && <button className="ui-button" disabled={busy || !target || !canProposePr} onClick={() => propose("gitops")}>{t("Preview GitOps PR")}</button>}
+      <button className="ops-button" disabled={busy || gitops || !!proposal} onClick={() => propose("hotfix")}>{t("Preview and request approval")}</button>
+      {matching.length > 0 && <button className="ui-button" disabled={busy || !target || !canProposePr || !!proposal} onClick={() => propose("gitops")}>{t("Preview GitOps PR")}</button>}
     </div>
     {busy && <p role="status">{t("Preparing preview and approval request…")}</p>}
     {error && <p className="ops-callout" role="alert">{error}</p>}

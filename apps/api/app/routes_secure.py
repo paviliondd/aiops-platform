@@ -16,6 +16,7 @@ def me(user: User = Depends(current_user)) -> dict:
         "roles": user.roles,
         "role": user.role,
         "scopes": user.scopes,
+        "must_change": user.must_change,
     }
 
 

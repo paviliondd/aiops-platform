@@ -37,6 +37,8 @@ Ví dụ một công ty nhỏ:
 | Tự gửi yêu cầu | Nhiều người cùng vào | Bật **Cho phép gửi yêu cầu tài khoản**. Trang đăng nhập có thêm đường dẫn. Yêu cầu nằm ở **Đang chờ bạn** cho tới khi quản trị viên chọn vai trò và nhóm |
 | Tạo sẵn | Tài khoản cho máy, hoặc người không dùng được hai cách trên | **Thêm tài khoản**, đưa mật khẩu tạm. Người đó phải đổi ở lần đăng nhập đầu |
 
+Tài khoản mới phải ở trong ít nhất một nhóm, hoặc được thấy **Mọi nơi**. Yêu cầu đang chờ hiện số lượng ở trang **Tổng quan** của quản trị viên.
+
 Tự gửi yêu cầu tắt sẵn. Người chưa được chấp nhận không đăng nhập được. Trang gửi yêu cầu luôn trả lời như nhau, nên không ai dò được tên nào đã có. Tối đa 50 yêu cầu chờ cùng lúc.
 
 ## Thay đổi quyền

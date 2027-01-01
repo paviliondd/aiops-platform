@@ -17,6 +17,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
+from aiops_actions import content_hash
 from aiops_scrubber import scrub, scrub_text
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
@@ -123,6 +124,20 @@ class ClusterConfig(BaseModel):
                 "execution_configured": bool(self.remote_executor or (self.write_token_file and self.sandbox_server))}
 
 
+# Where numbers are read from and what the cluster is called. Changing these on the Connections page does not make it another cluster.
+METRICS_SOURCE = {"display_name", "prometheus_url", "prometheus_ca_file", "prometheus_username_env", "prometheus_token_env"}
+
+
+def binding_hash(cfg: ClusterConfig) -> str:
+    """What an approval is tied to: the cluster itself, its credentials, its namespaces and its limits."""
+    return content_hash(cfg.model_dump(mode="json", exclude=METRICS_SOURCE))
+
+
+def same_cluster(cfg: ClusterConfig, bound: str) -> bool:
+    """Whether an approval still means this cluster. Approvals and runbooks of 0.11.1 and older were tied to every setting."""
+    return bound in (binding_hash(cfg), content_hash(cfg.model_dump(mode="json")))
+
+
 class Registry:
     def __init__(self, raw: str = "[]"):
         try:
@@ -189,6 +204,7 @@ class KubeReader:
             with httpx.Client(verify=context, transport=self.transport, timeout=10, trust_env=False, follow_redirects=False) as client:
                 with client.stream("GET", self.cfg.server.rstrip("/") + path, params=params,
                                    headers={"Authorization": "Bearer " + token, **({"Accept": accept} if accept else {})}) as res:
+                    if text and res.status_code == 400: raise ClusterError("container_not_started", 409)  # only logs are text: there is nothing to read yet
                     if res.status_code != 200:
                         raise ClusterError("kubernetes_request_denied" if res.status_code in (401,403) else "kubernetes_unavailable", 502, missing=res.status_code == 404)
                     body = bytearray()
@@ -239,9 +255,15 @@ class KubeReader:
 
     def logs(self, ns: str, name: str, container: str, previous=False):
         self.namespace(ns); self.name(name); self.name(container)
-        return self._get(f"/api/v1/namespaces/{ns}/pods/{name}/log", {
+        return self._present(self._get(f"/api/v1/namespaces/{ns}/pods/{name}/log", {
             "container": container, "previous": str(previous).lower(), "tailLines": 200,
-            "limitBytes": 24000, "timestamps": "true", "sinceSeconds": 900}, text=True)
+            "limitBytes": 24000, "timestamps": "true", "sinceSeconds": 900}, text=True))
+
+    @staticmethod
+    def _present(text: str) -> str:
+        """Kubernetes answers 200 with this sentence when a node has already deleted the log. It is not a line of the program."""
+        if text.startswith("unable to retrieve container logs for "): raise ClusterError("log_deleted", 409)
+        return text
 
     def logs_since(self, ns: str, name: str, container: str, since):
         """Raw log text from a point in time, oldest first. The caller must scrub before storing or returning it."""

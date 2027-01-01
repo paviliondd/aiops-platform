@@ -43,6 +43,10 @@ def save_slo(body: slo.Slo, user: User = Depends(require_role("operator")), regi
     if not cfg.allows(body.namespace): raise HTTPException(403, detail={"code": "namespace_forbidden"})
     old = documents.get("slo", body.id)
     if old is not None and not visible(old["spec"], visible_scopes(registry, user)): raise HTTPException(409, detail={"code": "slo_exists"})
+    # A typing mistake would be measured as a complete outage and open an incident for something that does not exist.
+    seen = next((s for s in snapshots(documents, {body.cluster_id: (body.namespace,)}) if s["namespace"] == body.namespace), None)
+    if old is None and seen is not None and body.workload not in {x["name"] for x in (seen["services"] if body.kind == "Service" else [w for w in seen["workloads"] if w["kind"] == body.kind])}:
+        raise HTTPException(422, detail={"code": "workload_not_in_namespace"})
     # A query that Prometheus rejects would otherwise show up later as "unknown" with no explanation.
     status = checked(lambda: slo.evaluate(body, cfg, telemetry))
     same = old is not None and (old["spec"]["source"], old["spec"]["query"], old["spec"]["target"]) == (body.source, body.query, body.target)

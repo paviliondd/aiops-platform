@@ -1,6 +1,7 @@
 """Who gets an account and what a person limited to a team can reach, checked at the routes."""
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from app.config import settings
 from app.deps import get_audit_service, get_documents
 from app.local_auth import LocalAuth, LocalAuthError, MemoryUserStore, PostgresUserStore
 from app.routes_clusters import get_incident_store, get_registry
+from app.routes_ops import waiting_accounts
 
 from .conftest import TEST_DB_URL
 from .fakes import documents, problem, registry_for  # noqa: F401
@@ -173,3 +175,51 @@ def test_ending_sessions_and_last_sign_in(world):
     free = member(world, "free", "viewer", None)
     assert world.auth_service.store.get("free")["last_login_at"]
     assert post(world, "/api/auth/users/free", {}).status_code == 200 and world.get("/api/me", headers=free).status_code == 401
+
+
+def test_problems_of_nodes_open_for_people_who_see_the_whole_cluster(world):
+    """Seen in real use: every incident of a node answered 403, also to an administrator."""
+    team(world); lan, free = member(world), member(world, "free", "viewer", None)
+    row = problem(name="n1", namespace=CLUSTER_WIDE, signal="EarlyWarning"); row["workload"] = {"kind": "Node", "name": "n1"}; world.incidents.record(row)
+    for path in ("", "/timeline", "/similar"):
+        assert world.get(f"/api/incidents/{row['id']}{path}", headers=world.admin).status_code == 200, path
+        assert world.get(f"/api/incidents/{row['id']}{path}", headers=free).status_code == 200, path
+        assert world.get(f"/api/incidents/{row['id']}{path}", headers=lan).status_code == 403, path
+    take = {"action": "acknowledge"}  # every button of the page goes through the same check
+    assert post(world, f"/api/incidents/{row['id']}/lifecycle", take, lan).status_code == 403 and post(world, f"/api/incidents/{row['id']}/lifecycle", take).status_code == 200
+
+
+def test_a_new_account_gets_a_place(world):
+    team(world); new = {"username": "moi", "password": GOOD, "role": "viewer"}
+    for path, body in (("/api/auth/users", new), ("/api/auth/invites", {"role": "viewer"})):
+        assert post(world, path, {**body, "teams": []}).json()["detail"]["code"] == "team_required"
+        assert post(world, path, {**body, "teams": ["shop"]}).status_code in (200, 201)
+
+
+def test_an_invitation_says_at_once_that_it_cannot_be_used(world, monkeypatch):
+    monkeypatch.setattr(routes_people, "visitors", routes_people.Limiter(3, 60)); team(world)
+    token = post(world, "/api/auth/invites", {"role": "viewer", "teams": ["shop"]}).json()["path"].split("#")[1]; check = lambda key=token: world.post("/api/auth/join/check", json={"token": key})
+    assert check().json() == {"state": "open"} and check("x" * 40).status_code == 404
+    post(world, "/api/auth/join", {"token": token, "username": "minh", "password": GOOD})
+    assert check().json()["detail"]["code"] == "invite_invalid" and check().status_code == 429
+
+
+def test_only_people_who_exist_can_be_on_duty(world):
+    member(world, "minh", "operator", None); member(world, "gone", "operator", None); post(world, "/api/auth/users/gone", {"disabled": True})
+    week = {"id": "main", "name": "Main", "members": ["minh", "admin"], "start_date": "2026-11-02"}; save = lambda **change: post(world, "/api/oncall/schedules", {**week, **change})
+    assert save().status_code == 200
+    for name in ("khongco", "gone"):
+        refused = save(members=["minh", name]).json()["detail"]; assert refused == {"code": "person_not_found", "reasons": [name]}
+    swap = {"start": "2030-01-01T00:00:00Z", "end": "2030-01-02T00:00:00Z"}
+    assert [post(world, "/api/oncall/schedules/main/overrides", {"username": n, **swap}).status_code for n in ("khongco", "minh")] == [422, 200]
+    step = lambda name: post(world, "/api/oncall/policy", {"enabled": True, "steps": [{"after_minutes": 0, "kind": "user", "target": name}]}).status_code
+    assert step("khongco") == 422 and step("minh") == 200
+    assert world.get("/api/oncall", headers=world.admin).json()["accounts"] == ["admin", "minh"]
+    assert world.get("/api/oncall", headers=member(world, "xem", "viewer", None)).json()["accounts"] is None
+
+
+def test_the_overview_shows_an_administrator_who_waits_for_an_account(world):
+    post(world, "/api/auth/registration", {"enabled": True}); world.post("/api/auth/register", json={"username": "tuan", "password": GOOD})
+    ask = lambda role: waiting_accounts(SimpleNamespace(app=main.app), SimpleNamespace(role=role))
+    assert ask("admin") == 1 and ask("approver") is None
+    post(world, "/api/auth/users/tuan/reject"); assert ask("admin") == 0

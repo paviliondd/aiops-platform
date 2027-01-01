@@ -17,6 +17,8 @@ from .inventory import KIND as INVENTORY
 FOLLOWS = {None, "dns", "connection", "tls", "crash-generic", "probe", "log-spike", "new-error", "code-error", "slo-burn", "alert", "job-failed", "exit-0"}
 SAYS_HOST = {"dns", "connection", "tls"}
 NODE_FOLLOWS = FOLLOWS | {"evicted", "disk-full"}
+# A node that is filling up still runs its pods. Until it stops, only these follow from it.
+NODE_LOW = {"node-disk-full": {"evicted", "disk-full"}, "node-exhausted": {"evicted"}}
 MARGIN = timedelta(minutes=10)
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]*")
 
@@ -70,7 +72,7 @@ def parents(rows, places: Map) -> dict:
     for row in rows:
         rule, cluster = _finding(row).get("rule"), row["cluster_id"]
         node = places.nodes.get((cluster, row["namespace"], row.get("pod")))
-        if rule in NODE_FOLLOWS and (cluster, node) in down and opened(down[cluster, node]) <= opened(row) + MARGIN:
+        if (cluster, node) in down and rule in NODE_LOW.get(_finding(down[cluster, node]).get("rule"), NODE_FOLLOWS) and opened(down[cluster, node]) <= opened(row) + MARGIN:
             found[row["id"]] = {"id": down[cluster, node]["id"], "how": "node", "via": node}
             continue
         if rule not in FOLLOWS: continue

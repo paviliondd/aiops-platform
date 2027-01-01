@@ -304,3 +304,15 @@ Phát hành trong 0.11.0.
 - ARN của user đặt nhầm vào ô role có lời báo riêng. Khóa bị từ chối và role bị từ chối cũng tách thành hai lời báo; trước đó cả hai đều hiện là "role thiếu quyền".
 - Cụm ba node đã lên 0.11.1, dữ liệu, bí mật và cổng giữ nguyên. Bản sao lưu ở `/root/aiops-before-0.11.1` trên máy chủ.
 - Lúc phát hành, ghcr.io trả 404 khoảng một lần trong mười cho cả bản cũ lẫn bản mới, nên lần cài đầu và bài `try` của Release dừng ở bước hỏi image. Chạy lại là được. `published()` trong `install.sh` và bước `plan` của `release.yml` chỉ hỏi một lần, nên cho hỏi lại vài lần.
+
+- **2027-01-01 16:00 +07** — Dùng thử 0.11.1 như một người mới trên k3s dựng riêng: cài từ kho công khai, mở khoảng 38 trang bằng trình duyệt thật (máy tính và điện thoại, VI và EN), bốn vai trò, chẩn đoán, phê duyệt, thực thi, quay lại, sao lưu, khôi phục. Các lỗi đã sửa, mỗi lỗi có test:
+  - `--dry-run` bị bỏ qua ở `uninstall`, `password --reset` và các lệnh khác. Giờ `uninstall --dry-run` chỉ liệt kê; lệnh không chạy thử được thì từ chối.
+  - Sự cố cấp node trả 403 cho mọi người, kể cả quản trị viên (`incident()` trong `routes_clusters.py`).
+  - Mật khẩu tạm: `/api/me` không nói `must_change` nên giao diện không hiện form đổi mật khẩu.
+  - Lưu kết nối Prometheus trong 10 phút kiểm định làm mất kiểm định và bước tự hoàn tác. Xem `binding_hash`.
+  - Ổ đĩa node sắp đầy bị coi là gốc của lỗi kết nối, và giữ lại thông báo của lỗi đó. Xem `NODE_LOW` trong `correlate.py`.
+  - Pod khởi động lại liên tục đổi qua lại giữa "vẫn lỗi" và "không còn thấy lỗi". Xem `settling` trong `incident_history.py`.
+  - Lịch trực nhận tên không có thật; SLO nhận workload không có thật; tài khoản và lời mời không có nhóm nào; lời mời đã dùng vẫn hiện form; log của container chưa chạy báo "Kubernetes không phản hồi"; cảnh báo từ hệ thống khác mất tiêu đề; CPU và RAM mở ở namespace trống; nhiều câu chữ thô hoặc còn tiếng Anh.
+  - Trình cài và bước `plan` của `release.yml` hỏi ghcr.io tới bốn lần, vì nơi này thỉnh thoảng trả 404 sai.
+  - Gỡ rồi cài lại giữ cổng cũ. Bỏ trang mẫu `/workspace` còn sót.
+  - Chưa thử: kênh gửi tin thật, AI thật, AWS thật, Argo CD, PR GitOps, production hai người duyệt.

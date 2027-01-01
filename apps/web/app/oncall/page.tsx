@@ -14,11 +14,27 @@ type Step = { after_minutes: number; kind: "schedule" | "user" | "platform"; tar
 type Policy = { enabled: boolean; severities: string[]; steps: Step[]; assign: boolean };
 type Details = { telegram_chat_id: string; email: string; phone: string };
 type Contact = { username: string; kinds: string[]; details: Details | null };
-type Data = { schedules: Shown[]; policy: Policy; contacts: Contact[]; delivery: { enabled: boolean; telegram: boolean; email: boolean; phone: boolean; platforms: string[] } };
+type Data = { accounts: string[] | null; schedules: Shown[]; policy: Policy; contacts: Contact[]; delivery: { enabled: boolean; telegram: boolean; email: boolean; phone: boolean; platforms: string[] } };
 
 const day = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-function ScheduleForm({ start, onDone }: { start: Schedule | null; onDone: (saved: boolean) => void }) {
+/** One person: picked from the accounts when AIOps keeps them, typed when another system does. */
+function Person({ accounts, value, onChange }: { accounts: string[] | null; value: string; onChange: (name: string) => void }) {
+  if (!accounts) return <input required maxLength={64} value={value} placeholder={t("Username")} onChange={e => onChange(e.target.value)} />;
+  return <select required value={value} onChange={e => onChange(e.target.value)}><option value="">—</option>{value && !accounts.includes(value) && <option value={value}>{value}</option>}{accounts.map(a => <option key={a}>{a}</option>)}</select>;
+}
+
+/** The people of a schedule in turn order. */
+function Turns({ accounts, people, onChange }: { accounts: string[]; people: string[]; onChange: (people: string[]) => void }) {
+  const left = accounts.filter(a => !people.includes(a));
+  return <><fieldset className="choices"><legend>{t("Who takes turns, in this order")}</legend>
+    {people.map((name, i) => <div className="ui-line" key={name}><div><b>{i + 1}. {name}</b>{!accounts.includes(name) && <p className="ui-warn">{t("This account does not exist or is turned off.")}</p>}</div>
+      <div className="ui-actions">{i > 0 && <button type="button" className="ui-link" aria-label={t("Move {name} up", { name })} onClick={() => onChange([...people.slice(0, i - 1), name, people[i - 1], ...people.slice(i + 1)])}>{t("Move up")}</button>}
+        <button type="button" className="ui-link" aria-label={t("Remove {name}", { name })} onClick={() => onChange(people.filter(p => p !== name))}>{t("Remove")}</button></div></div>)}</fieldset>
+    {left.length > 0 && <label>{t("Add a person")}<select value="" onChange={e => { if (e.target.value) onChange([...people, e.target.value]); }}><option value="">—</option>{left.map(a => <option key={a}>{a}</option>)}</select></label>}</>;
+}
+
+function ScheduleForm({ accounts, start, onDone }: { accounts: string[] | null; start: Schedule | null; onDone: (saved: boolean) => void }) {
   const { busy, error, run } = useRun();
   const [v, setV] = useState(start ? { ...start, people: start.members.join("\n") } : { id: "", name: "", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", people: "", shift_days: 7, handover: "09:00", start_date: new Date().toISOString().slice(0, 10), overrides: [] as Override[], members: [] as string[] });
   const id = start?.id ?? (v.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "") || "schedule");
@@ -26,18 +42,19 @@ function ScheduleForm({ start, onDone }: { start: Schedule | null; onDone: (save
     if (await run("save", () => postJson("/api/oncall/schedules", { id, name: rest.name, timezone: rest.timezone, shift_days: rest.shift_days, handover: rest.handover, start_date: rest.start_date, overrides: rest.overrides, members: people.split(/[\s,]+/).filter(Boolean) }))) onDone(true); }}>
     <h2>{start ? t("Change schedule") : t("New schedule")}</h2>
     <label>{t("Name")}<input required maxLength={80} value={v.name} onChange={e => setV({ ...v, name: e.target.value })} /></label>
-    <label>{t("Usernames in turn order, one per line")}<textarea required rows={4} value={v.people} onChange={e => setV({ ...v, people: e.target.value })} /></label>
+    {accounts ? <Turns accounts={accounts} people={v.people.split(/[\s,]+/).filter(Boolean)} onChange={people => setV({ ...v, people: people.join("\n") })} />
+      : <label>{t("Usernames in turn order, one per line")}<textarea required rows={4} value={v.people} onChange={e => setV({ ...v, people: e.target.value })} /></label>}
     <div className="ui-pair"><label>{t("Shift length")}<select value={v.shift_days} onChange={e => setV({ ...v, shift_days: Number(e.target.value) })}><option value={1}>{t("1 day")}</option><option value={7}>{t("1 week")}</option><option value={14}>{t("2 weeks")}</option></select></label>
       <label>{t("Hand-over time")}<input type="time" required value={v.handover} onChange={e => setV({ ...v, handover: e.target.value })} /></label>
       <label>{t("First shift starts")}<input type="date" required value={v.start_date} onChange={e => setV({ ...v, start_date: e.target.value })} /></label>
       <label>{t("Time zone")}<input required list="zones" value={v.timezone} onChange={e => setV({ ...v, timezone: e.target.value })} /><datalist id="zones">{["Asia/Ho_Chi_Minh", "Asia/Singapore", "Asia/Tokyo", "Europe/London", "Europe/Berlin", "America/New_York", "UTC"].map(z => <option key={z} value={z} />)}</datalist></label></div>
-    <ErrorNote text={error} /><div className="ui-actions"><button className="ops-button" disabled={!!busy}>{t("Save")}</button><button type="button" className="ui-button" onClick={() => onDone(false)}>{t("Cancel")}</button></div></form>;
+    <ErrorNote text={error} /><div className="ui-actions"><button className="ops-button" disabled={!!busy || !v.people.trim()}>{t("Save")}</button><button type="button" className="ui-button" onClick={() => onDone(false)}>{t("Cancel")}</button></div></form>;
 }
 
-function Swap({ schedule, onSaved }: { schedule: Shown; onSaved: () => void }) {
+function Swap({ accounts, schedule, onSaved }: { accounts: string[] | null; schedule: Shown; onSaved: () => void }) {
   const { busy, error, run } = useRun(), [who, setWho] = useState(""), [from, setFrom] = useState(""), [to, setTo] = useState("");
   return <details><summary>{t("Someone covers a shift")}</summary><form className="ui-form ui-form-wide" onSubmit={async e => { e.preventDefault(); if (await run("save", () => postJson(`/api/oncall/schedules/${schedule.id}/overrides`, { username: who.trim(), start: new Date(from).toISOString(), end: new Date(to).toISOString() }))) { setWho(""); onSaved(); } }}>
-    <div className="ui-pair"><label>{t("Username")}<input required maxLength={64} value={who} onChange={e => setWho(e.target.value)} /></label><label>{t("From")}<input type="datetime-local" required value={from} onChange={e => setFrom(e.target.value)} /></label><label>{t("To")}<input type="datetime-local" required value={to} onChange={e => setTo(e.target.value)} /></label></div>
+    <div className="ui-pair"><label>{t("Username")}<Person accounts={accounts} value={who} onChange={setWho} /></label><label>{t("From")}<input type="datetime-local" required value={from} onChange={e => setFrom(e.target.value)} /></label><label>{t("To")}<input type="datetime-local" required value={to} onChange={e => setTo(e.target.value)} /></label></div>
     <ErrorNote text={error} /><button className="ui-button" disabled={!!busy}>{t("Save")}</button></form></details>;
 }
 
@@ -52,7 +69,7 @@ function PolicyForm({ data, onSaved }: { data: Data; onSaved: () => void }) {
       <label>{t("Notify")}<select value={s.kind} onChange={e => { const kind = e.target.value as Step["kind"]; step(i, { kind, target: first(kind) }); }}><option value="schedule">{t("whoever is on call")}</option><option value="user">{t("one person")}</option><option value="platform">{t("another on-call tool")}</option></select></label>
       <label>{t("Who")}{s.kind === "schedule" ? <select required value={s.target} onChange={e => step(i, { target: e.target.value })}><option value="">—</option>{data.schedules.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
         : s.kind === "platform" ? <select value={s.target} onChange={e => step(i, { target: e.target.value })}>{["pagerduty", "incidentio", "servicenow"].map(p => <option key={p} value={p}>{t(`channel:${p}`)}{data.delivery.platforms.includes(p) ? "" : ` (${t("not configured")})`}</option>)}</select>
-        : <input required maxLength={64} value={s.target} placeholder={t("Username")} onChange={e => step(i, { target: e.target.value })} />}</label>
+        : <Person accounts={data.accounts} value={s.target} onChange={target => step(i, { target })} />}</label>
       <button type="button" className="ui-link" onClick={() => setV({ ...v, steps: v.steps.filter((_, n) => n !== i) })}>{t("Remove")}</button></div>)}
     <button type="button" className="ui-button" disabled={v.steps.length >= 10} onClick={() => setV({ ...v, steps: [...v.steps, { after_minutes: v.steps.length ? v.steps[v.steps.length - 1].after_minutes + 10 : 0, kind: data.schedules.length ? "schedule" : "user", target: data.schedules[0]?.id ?? "" }] })}>{t("Add a step")}</button>
     <label className="ui-check"><input type="checkbox" checked={v.assign} onChange={e => setV({ ...v, assign: e.target.checked })} />{t("Assign the incident to the first person paged")}</label>
@@ -81,13 +98,13 @@ function OnCall({ me }: { me: Me }) {
     <ErrorNote text={error || failed} />
     {!data.delivery.enabled && <p className="ops-callout">{t("No channel is on, so nobody can be paged.")} <a href="/connections">{t("Connect one")}</a></p>}
     {unreachable.length > 0 && <p className="ops-callout">{t("No contact details for: {names}. They cannot be paged.", { names: unreachable.join(", ") })}</p>}
-    {edit && <ScheduleForm key={edit === "new" ? "new" : edit.id} start={edit === "new" ? null : edit} onDone={saved => { setEdit(null); if (saved) void reload(); }} />}
+    {edit && <ScheduleForm accounts={data.accounts} key={edit === "new" ? "new" : edit.id} start={edit === "new" ? null : edit} onDone={saved => { setEdit(null); if (saved) void reload(); }} />}
     {data.schedules.map(s => <section className="ops-panel" key={s.id}><h2>{s.name}</h2>
       <p><strong>{s.now.username}</strong> {t("until {time}", { time: day(s.now.end) })}{s.now.override && <small>, {t("covering for {name}", { name: s.now.replaces ?? "" })}</small>}</p>
       <ol className="ui-shifts">{s.upcoming.map((u, i) => <li key={u.start} aria-current={i === 0 ? "true" : undefined}><b>{u.username}</b><small>{day(u.start)}</small></li>)}</ol>
       {s.overrides.filter(o => Date.parse(o.end) > Date.now()).map(o => <div className="ui-line" key={o.id}><small>{t("{name} covers from {from} to {to}", { name: o.username, from: when(o.start), to: when(o.end) })}</small>{atLeast(me.role, "operator") && <button className="ui-link" disabled={!!busy} onClick={() => run("remove", async () => { await postJson(`/api/oncall/schedules/${s.id}/overrides/${o.id}/delete`, {}); await reload(); })}>{t("Remove")}</button>}</div>)}
       <p className="ops-subtle">{t("Hand-over at {time}, {zone}", { time: s.handover, zone: s.timezone })}</p>
-      {atLeast(me.role, "operator") && <Swap schedule={s} onSaved={reload} />}
+      {atLeast(me.role, "operator") && <Swap accounts={data.accounts} schedule={s} onSaved={reload} />}
       {admin && <div className="ui-actions"><button className="ui-button" onClick={() => setEdit(s)}>{t("Change")}</button><button className="ui-button" disabled={!!busy} onClick={() => { if (window.confirm(t("Delete the schedule {name}?", { name: s.name }))) void run("delete", async () => { await postJson(`/api/oncall/schedules/${s.id}/delete`, {}); await reload(); }); }}>{t("Delete")}</button></div>}</section>)}
     {!data.schedules.length && !edit && <section className="ops-panel"><Empty title={t("No schedule yet.")}>{admin ? t("Create one, then choose who is paged first.") : t("An administrator can create one.")}</Empty></section>}
     <section className="ops-panel"><h2>{t("Escalation")}</h2>{admin ? <PolicyForm key={JSON.stringify([data.policy, data.schedules.map(s => s.id)])} data={data} onSaved={reload} />

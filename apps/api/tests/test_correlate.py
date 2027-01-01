@@ -71,6 +71,15 @@ def test_pods_of_a_broken_node_follow_from_the_node():
     assert correlate.roots([node, a, own], [place(nodes={"orders": "n1", "web": "n2"})]) == {a["id"]: {"origin": node["id"], "how": "node", "via": "n1"}}
 
 
+@pytest.mark.parametrize("check, follows", [("node_disk", ["disk"]), ("node_down", ["disk", "refused"])])
+def test_a_node_that_only_runs_low_is_not_why_a_program_cannot_connect(check, follows):
+    """Seen in real use: a refused connection was explained by a disk that was 85% full, and its message was held back."""
+    node = new_incident(fingerprint="node", cluster_id="c", namespace="(cluster)", pod="n1", workload=("Node", "n1"), found=["EarlyWarning"], evidence={"alert": {"name": check, "summary": "x"}}, at=NOW.isoformat())
+    rows = {"disk": failed("orders", "write /data/x: no space left on device", 1), "refused": failed("web", "ERROR could not connect to elsewhere:5432: connection refused", 1)}
+    found = correlate.roots([node, *rows.values()], [place(nodes={"orders": "n1", "web": "n1"})])
+    assert sorted(name for name, row in rows.items() if row["id"] in found) == follows
+
+
 def test_settings_reveal_names_but_never_values():
     template = {"spec": {"containers": [{"name": "a", "args": ["--upstream=http://cache.shop.svc.cluster.local:6379"], "env": [
         {"name": "DATABASE_URL", "value": "postgres://app:hunter2secret@orders-db:5432/x"}, {"name": "CACHE_HOST", "value": "cache"},

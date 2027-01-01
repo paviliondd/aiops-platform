@@ -193,3 +193,12 @@ def test_expired_credential_never_reaches_network(tmp_path):
     r=KubeReader(cfg,httpx.MockTransport(lambda req:calls.append(req)))
     with pytest.raises(ClusterError):r.pods('shop')
     assert not calls
+
+
+@pytest.mark.parametrize('status,body,code',[(400,'container "web" in pod "web-1" is waiting to start','container_not_started'),(200,'unable to read the order','' ),
+                                             (200,'unable to retrieve container logs for containerd://abc','log_deleted'),(500,'','kubernetes_unavailable')])
+def test_a_missing_log_says_why(tmp_path,status,body,code):
+    r=KubeReader(config(tmp_path),httpx.MockTransport(lambda req:httpx.Response(status,text=body)))
+    if not code:assert r.logs('shop','web-1','web')==body;return
+    with pytest.raises(ClusterError) as error:r.logs('shop','web-1','web')
+    assert error.value.code==code

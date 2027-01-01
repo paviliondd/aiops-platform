@@ -5,7 +5,7 @@ cluster resources or approve actions through this module.
 """
 import copy
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -88,6 +88,17 @@ def observe(document,state,at):
     if changed:
         event(doc,'observation_changed',at,previous=previous['state'],state=state)
     return doc,changed
+
+
+STEADY=timedelta(minutes=5)  # Kubernetes waits at most this long before it starts a crashing container again
+
+
+def settling(pod,now):
+    """Ready, but a container was started again after it ended less than STEADY ago: perhaps only between two crashes."""
+    for c in pod.get('status',{}).get('containerStatuses') or []:
+        started=_time(((c.get('state') or {}).get('running') or {}).get('startedAt'))
+        if (c.get('restartCount') or 0)>0 and (c.get('lastState') or {}).get('terminated') and started and now-started<STEADY:return True
+    return False
 
 
 def pod_observation(pod,reasons):

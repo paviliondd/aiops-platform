@@ -15,7 +15,7 @@ from aiops_actions import content_hash
 from aiops_scrubber import scrub_text
 from psycopg.types.json import Jsonb
 from . import db
-from .clusters import EXTERNAL, ClusterError
+from .clusters import EXTERNAL, ClusterError, binding_hash, same_cluster
 
 
 def now():return datetime.now(timezone.utc)
@@ -90,7 +90,7 @@ class RunbookService:
         service=self.execution;a=service.approvals.get(source_id);binding=a.doc().get('binding') or {}
         if a.status!='executed' or content_hash(a.doc())!=a.action_hash or binding.get('route') not in (None,'hotfix') or not binding.get('incident_id'):raise ClusterError('runbook_source_not_eligible',409)
         cfg=service.registry.get(binding['cluster_id'],user)
-        if require_healthy and binding['registry_hash']!=content_hash(cfg.model_dump(mode='json')):raise ClusterError('runbook_configuration_changed',409)
+        if require_healthy and not same_cluster(cfg, binding['registry_hash']):raise ClusterError('runbook_configuration_changed',409)
         row=service.store.get(source_id)
         if not row or (require_healthy and (row.get('state')!='succeeded' or row.get('recovery',{}).get('verdict')!='healthy' or row.get('rollback'))):raise ClusterError('runbook_source_not_healthy',409)
         incident=self.incidents.get(binding['incident_id'])
@@ -118,7 +118,7 @@ class RunbookService:
                   'enabled':operation not in ('disable','delete'),'deleted':operation=='delete','success_count':1,'failure_count':0}
         if operation=='delete':document['actions']=[]
         binding={'route':'runbook_save','cluster_id':cfg.id,'source_execution':source_id,'source_hash':source.action_hash,
-                 'source_result_hash':content_hash(row),'registry_hash':content_hash(cfg.model_dump(mode='json')),
+                 'source_result_hash':content_hash(row),'registry_hash':binding_hash(cfg),
                  'operation':operation,'expected_revision':(old or {}).get('revision'),'document':document,'vector':vector}
         return self.execution.approvals.create(requested_by=user.username,role=user.role,environment=cfg.environment,actions=source.doc()['actions'],binding=binding)
     def execute(self,approval_id,digest,user):
@@ -126,7 +126,7 @@ class RunbookService:
         service=self.execution;a=service.approvals.get(approval_id);b=a.doc().get('binding') or {}
         if b.get('route')!='runbook_save' or a.action_hash!=digest:raise ClusterError('bound_runbook_approval_required',409)
         source,cfg,context,vector,row=self.source(b['source_execution'],user,b['operation'] not in ('disable','delete'))
-        if source.action_hash!=b['source_hash'] or content_hash(row)!=b['source_result_hash'] or context!=b['document']['context'] or content_hash(cfg.model_dump(mode='json'))!=b['registry_hash']:raise ClusterError('runbook_source_changed',409)
+        if source.action_hash!=b['source_hash'] or content_hash(row)!=b['source_result_hash'] or context!=b['document']['context'] or not same_cluster(cfg, b['registry_hash']):raise ClusterError('runbook_source_changed',409)
         if datetime.fromisoformat(b['document']['expires_at'])<=now():raise ClusterError('runbook_expired',409)
         old=self.store.get(b['document']['id'])
         if (old or {}).get('revision')!=b['expected_revision']:raise ClusterError('runbook_revision_conflict',409)

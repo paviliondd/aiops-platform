@@ -38,7 +38,7 @@ Bật ở cuối trang: mỗi ngày hoặc mỗi thứ Hai, vào giờ bạn ch�
 
 ## Lịch trực
 
-1. Mở **Xử lý → Trực**, bấm **Lịch trực mới**. Nhập tên đăng nhập theo thứ tự trực, độ dài ca và giờ đổi ca.
+1. Mở **Xử lý → Trực**, bấm **Lịch trực mới**. Chọn người trực theo thứ tự từ danh sách tài khoản (khi đăng nhập qua hệ thống khác thì nhập tên đăng nhập), độ dài ca và giờ đổi ca.
 2. Mỗi người tự nhập Telegram, email hoặc số điện thoại ở mục **Cách liên hệ với tôi**, rồi bấm **Gửi thử cho tôi**. Chỉ người đó và quản trị viên xem được.
 3. Ở mục **Thứ tự gọi**, thêm từng bước. Ví dụ:
 

@@ -6,7 +6,7 @@ from .auth import User, require_role
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from . import lifecycle
-from .clusters import EXTERNAL, ClusterError, KubeReader, Registry, safe_manifest, seen_by, visible_scopes
+from .clusters import CLUSTER_WIDE, EXTERNAL, ClusterError, KubeReader, Registry, safe_manifest, seen_by, visible_scopes
 from .config import settings
 from .deps import get_audit_service, get_documents, get_llm_gateway, get_telemetry
 from .incidents import IncidentService, PostgresIncidentStore
@@ -103,6 +103,9 @@ def incident(incident_id: str, user: User = Depends(require_role("viewer")), reg
     if not row: raise HTTPException(404,detail={"code":"incident_not_found"})
     if row["cluster_id"] == EXTERNAL:
         if row["namespace"] not in visible_scopes(registry, user).get(EXTERNAL, ()): raise HTTPException(404, detail={"code": "incident_not_found"})
+    elif row["namespace"] == CLUSTER_WIDE:
+        # Problems of nodes belong to no namespace. Whoever may see the whole cluster may see them.
+        if CLUSTER_WIDE not in visible_scopes(registry, user).get(row["cluster_id"], ()): raise HTTPException(403, detail={"code": "namespace_forbidden"})
     else:
         reader=reader_for(row["cluster_id"],user,registry)
         checked(lambda:reader.namespace(row["namespace"]))

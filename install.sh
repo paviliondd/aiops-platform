@@ -382,8 +382,15 @@ load_image() { # put a local image into the cluster's nodes
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
 published() { # published REPOSITORY TAG: can anyone pull this image from ghcr.io
-  local token; token=$(curl -fsS "https://ghcr.io/token?scope=repository:$1:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
-  curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$1/manifests/$2" 2>/dev/null
+  local token code try
+  # ghcr.io now and then answers 404 for an image that exists, so one "no" is not believed. No answer at all is.
+  for try in 1 2 3 4; do
+    token=$(curl -fsS -m 20 "https://ghcr.io/token?scope=repository:$1:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p') || token=""
+    code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$1/manifests/$2" 2>/dev/null) || code=000
+    case "$code" in 200) return 0 ;; ""|000) return 1 ;; esac
+    [ "$try" = 4 ] || sleep 2
+  done
+  return 1
 }
 
 loadable() { # can a locally built image be put into this cluster?
@@ -487,6 +494,12 @@ internet_ip() { # a cloud server only knows its private address, so someone outs
 }
 node_ips() { k get nodes -o jsonpath="{range .items[*]}{range .status.addresses[?(@.type==\"$1\")]}{.address}{\"\\n\"}{end}{end}" 2>/dev/null || true; }
 reach() { curl -kfsS -m 4 -o /dev/null "https://$1/healthz" 2>/dev/null; }
+last_node_port() { # the port of an installation that was removed, if nothing took it since; the address people saved keeps working
+  local used p; p=$(kn get secret aiops-panel -o jsonpath='{.metadata.annotations.aiops\.io/node-port}' 2>/dev/null || true)
+  case "$p" in 3[0-2][0-9][0-9][0-9]) ;; *) return 0 ;; esac
+  used=" $(k get svc -A -o jsonpath='{.items[*].spec.ports[*].nodePort}' 2>/dev/null) "
+  case "$used" in *" $p "*) ;; *) echo "$p" ;; esac
+}
 free_node_port() { local used p; used=" $(k get svc -A -o jsonpath='{.items[*].spec.ports[*].nodePort}' 2>/dev/null) "; while :; do p=$((30000 + RANDOM % 2768)); case "$used" in *" $p "*) ;; *) echo "$p"; return ;; esac; done; }
 
 choose_access() { # how people will reach the interface: decided once, kept by upgrades
@@ -504,6 +517,7 @@ choose_access() { # how people will reach the interface: decided once, kept by u
     *) PANEL=NodePort ;; esac
   fi
   [ "$PANEL" = none ] && return
+  [ "$PANEL" != NodePort ] || [ -n "$NODE_PORT" ] || NODE_PORT=$(last_node_port)
   [ "$PANEL" != NodePort ] || [ -n "$NODE_PORT" ] || NODE_PORT=$(free_node_port)
   local ip; LAN=$(machine_ip); WAN=""
   if [ -n "$LAN" ] && ! private_ip "$LAN"; then WAN=$LAN; elif [ "$PANEL" = NodePort ]; then WAN=$(internet_ip); fi
@@ -935,7 +949,7 @@ cmd_fixes() {
     off) printf '{"executor":{"enabled":false}}' > "$TMP/values.json" ;;
     *) die "Dùng: ./install.sh fixes on hoặc off" "Use: ./install.sh fixes on or off" ;;
   esac
-  apply_chart "$TMP/values.json"; ok "Thực thi thay đổi: $SWITCH" "Running changes: $SWITCH"
+  apply_chart "$TMP/values.json"; [ "$DRY" = 1 ] || ok "Thực thi thay đổi: $SWITCH" "Running changes: $SWITCH"
 }
 
 cmd_terraform() {
@@ -948,7 +962,7 @@ cmd_terraform() {
         printf '{"provisioner":{"enabled":false}}' > "$TMP/values.json" ;;
     *) die "Dùng: ./install.sh terraform on hoặc off" "Use: ./install.sh terraform on or off" ;;
   esac
-  apply_chart "$TMP/values.json"; ok "Tạo tài nguyên bằng Terraform: $SWITCH" "Creating resources with Terraform: $SWITCH"
+  apply_chart "$TMP/values.json"; [ "$DRY" = 1 ] || ok "Tạo tài nguyên bằng Terraform: $SWITCH" "Creating resources with Terraform: $SWITCH"
 }
 
 cmd_backup() {
@@ -1017,13 +1031,23 @@ cmd_doctor() {
 }
 
 cmd_uninstall() {
-  installed; find_helm
+  installed; find_helm; local port
+  if [ "$DRY" = 1 ]; then
+    say "Sẽ gỡ các thành phần sau khỏi namespace $NS:" "These parts would be removed from namespace $NS:"; kn get deploy,statefulset,cronjob,svc -l app.kubernetes.io/part-of=aiops -o name
+    if [ "$DELETE_DATA" = 1 ]; then say "Và xóa hẳn dữ liệu, bản sao lưu, mật khẩu:" "And these would be deleted for good, with all data, backups and passwords:"; kn get pvc -l app.kubernetes.io/part-of=aiops -o name; kn get secret aiops-secrets aiops-integrations aiops-panel --ignore-not-found -o name
+    else say "Dữ liệu và mật khẩu được giữ lại." "Data and passwords would stay."; fi
+    ok "Đây là chạy thử, chưa thay đổi gì." "This was a dry run; nothing was changed."; return
+  fi
   if [ "$DELETE_DATA" = 1 ]; then warn "Sẽ xóa hẳn AIOps cùng toàn bộ sự cố, log, nhật ký kiểm toán, bản sao lưu và mật khẩu trong namespace $NS." "This permanently deletes AIOps with every incident, log, audit record, backup and password in namespace $NS."
     if [ "$YES" = 0 ]; then local typed; ask typed "Gõ tên namespace để xác nhận" "Type the namespace name to confirm" ""; [ "$typed" = "$NS" ] || die "Đã hủy." "Cancelled."; fi
   else confirm "Gỡ AIOps khỏi namespace $NS (giữ dữ liệu và mật khẩu)?" "Remove AIOps from namespace $NS (data and passwords stay)?" || exit 0; fi
+  port=$(kn get svc aiops-panel -o jsonpath='{.spec.ports[0].nodePort}' 2>/dev/null || true)
+  if [ -n "$port" ]; then kn annotate secret aiops-panel "aiops.io/node-port=$port" --overwrite >/dev/null 2>&1 || true; fi
+  local was=""; if kn get deploy aiops-executor >/dev/null 2>&1; then was="fixes on"; fi; if kn get deploy aiops-provisioner >/dev/null 2>&1; then was="${was:+$was, }terraform on"; fi
   h uninstall "$RELEASE" --wait >/dev/null; if [ -f "$BRIDGE" ]; then remove_bridge; fi
   if [ "$DELETE_DATA" = 1 ]; then kn delete pvc -l app.kubernetes.io/part-of=aiops --ignore-not-found >/dev/null; kn delete secret aiops-secrets aiops-integrations aiops-panel --ignore-not-found >/dev/null; ok "Đã xóa. Namespace $NS vẫn còn, bạn có thể tự xóa." "Deleted. Namespace $NS itself is still there; remove it yourself if you like."
-  else ok "Đã gỡ. Chạy install để dùng lại với dữ liệu cũ." "Removed. Run install to use it again with the same data."; fi
+  else ok "Đã gỡ. Chạy install để dùng lại với dữ liệu, mật khẩu và địa chỉ cũ." "Removed. Run install to use it again with the same data, password and address."
+    [ -z "$was" ] || say "  Quyền thay đổi không tự bật lại. Sau khi cài, nếu cần hãy chạy lại: $was" "  Rights to change things do not come back by themselves. After installing, run again if you need them: $was"; fi
 }
 
 menu() {
@@ -1075,6 +1099,11 @@ if [ -n "$NODE_PORT" ] && { [ "$NODE_PORT" -lt 30000 ] || [ "$NODE_PORT" -gt 327
 case "$PANEL_ADDRESS" in *[!A-Za-z0-9.-]*) die "--panel-address chỉ gồm IP hoặc tên miền, không có http:// hay cổng." "--panel-address takes only an IP address or a name, without http:// or a port." ;; esac
 
 if [ "$COMMAND" = help ]; then usage; exit 0; fi
+# A trial run that changes something is worse than none, so only commands that can really do one accept it.
+if [ "$DRY" = 1 ]; then case "${COMMAND:-menu} $RESET" in
+  install*|upgrade*|expose*|fixes*|terraform*|uninstall*|detect*|status*|info*|doctor*|"password 0") ;;
+  *) die "Lệnh này không chạy thử được với --dry-run. Chưa thay đổi gì." "This command has no --dry-run. Nothing was changed." ;;
+esac; fi
 have curl || die "Cần lệnh curl. Trên Debian, Ubuntu: apt install curl" "The curl command is needed. On Debian, Ubuntu: apt install curl"
 find_kubectl
 case "${COMMAND:-menu}" in

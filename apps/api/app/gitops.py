@@ -16,7 +16,7 @@ from aiops_actions import parse_action,content_hash
 from aiops_scrubber import scrub_text
 from ruamel.yaml import YAML
 from ruamel.yaml.tokens import AliasToken, AnchorToken, DirectiveToken, ScalarToken, TagToken
-from .clusters import ClusterError,KubeReader
+from .clusters import ClusterError,KubeReader,binding_hash,same_cluster
 from .execution import target_identity
 from .incident_history import conclusion
 from .ownership import check_incident_target
@@ -276,7 +276,7 @@ class GitOpsService:
         c_after = _helm_containers(proposed) if helm_vals else containers(proposed)
         r_before = document.get('replicaCount') if helm_vals else document['spec'].get('replicas')
         r_after = proposed.get('replicaCount') if helm_vals else proposed['spec'].get('replicas')
-        binding={'route':'gitops_pr','cluster_id':cfg.id,'registry_hash':content_hash(cfg.model_dump(mode='json')),'target':target_identity(current),
+        binding={'route':'gitops_pr','cluster_id':cfg.id,'registry_hash':binding_hash(cfg),'target':target_identity(current),
                  'incident_id':incident['id'],'gitops_target_id':target_id,'target_config_hash':content_hash(target), 'repository':self.github.repository,'public_url':self.public_url,
                  'source':source,'proposed_hash':content_hash(proposed),'preview':{'validation':('YAML' if is_yaml else 'JSON')+' syntax and typed patch only; no Kubernetes dry-run',
                  'before_hash':content_hash(document),'after_hash':content_hash(proposed),'containers_before':c_before,'containers_after':c_after,
@@ -294,7 +294,7 @@ class GitOpsService:
         self.approvals._require_open(a,datetime.now(timezone.utc),expect='approved')
         target=self.targets.get(binding['gitops_target_id'])
         if binding.get('public_url')!=self.public_url:raise ClusterError('gitops_configuration_changed',409)
-        if not target or content_hash(target)!=binding['target_config_hash'] or self.github.repository!=binding['repository'] or content_hash(cfg.model_dump(mode='json'))!=binding['registry_hash']:raise ClusterError('gitops_configuration_changed',409)
+        if not target or content_hash(target)!=binding['target_config_hash'] or self.github.repository!=binding['repository'] or not same_cluster(cfg, binding['registry_hash']):raise ClusterError('gitops_configuration_changed',409)
         reader=self.reader_factory(cfg);reader.namespace(target['namespace']);current=reader.workload(target['namespace'],target['kind'],target['name'])
         if target_identity(current)!=binding['target']:raise ClusterError('target_changed',409)
         source,document=self.github.read(target)

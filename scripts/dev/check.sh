@@ -43,7 +43,7 @@ node() { docker run --rm -v "$WEB:/w" -v "$ROOT/apps/web:/src:ro" -w /w -e NEXT_
 prepare_web() {
   local want; want=$(sha256sum < apps/web/package-lock.json)
   [ "$(cat "$WEB/.lock" 2>/dev/null)" = "$want" ] || { node 'cp /src/package.json /src/package-lock.json . && npm ci --silent' && echo "$want" >"$WEB/.lock"; } || return 1
-  node 'rm -rf app lib tests; cp -r /src/app /src/lib /src/tests /src/panel.cjs /src/tsconfig.json /src/next.config.mjs /src/next-env.d.ts .'
+  node 'rm -rf app lib tests .next/types; cp -r /src/app /src/lib /src/tests /src/panel.cjs /src/tsconfig.json /src/next.config.mjs /src/next-env.d.ts .'
 }
 run_api() { docker run --rm -v "$ROOT:/src:ro" "$IMAGE" sh -c "$copy && python -m pyflakes apps/api/app/*.py | grep -v 'imported but unused' && exit 1; exit 0" && parts api 4 "not postgres"; }
 run_pg() {

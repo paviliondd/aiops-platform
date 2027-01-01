@@ -49,6 +49,7 @@ def test_external_alert_is_grouped_scrubbed_and_closed(client, incident_store):
     row = incident_store.get(first["created"][0])
     assert (row["cluster_id"], row["namespace"], row["workload"], row["severity"]) == (EXTERNAL, "webhook", {"kind": "Service", "name": "nightly-backup"}, "critical")
     assert "hunter2" not in json.dumps(row)
+    assert row["diagnosis"]["findings"][0]["title"] == {"vi": "Backup failed", "en": "Backup failed"}  # the sender's own words
     assert post(client, "webhook", {**GENERIC, "status": "resolved"}).json()["resolved"] == first["created"]
     assert incident_store.get(row["id"])["observation"]["state"] == "not_observed"
 

@@ -67,10 +67,12 @@ def test_new_user_must_change_password_first(local):
     assert client.post("/api/auth/users", headers=admin, json=body).status_code == 409
     first = login(client, "alice", "temporary-pass-1").json()
     alice = bearer(first["access_token"])
+    assert client.get("/api/me", headers=alice).json()["must_change"]  # the interface asks here and then shows the form
     assert first["must_change"] and client.get("/api/clusters", headers=alice).json()["detail"]["code"] == "password_change_required"
     changed = client.post("/api/auth/password", headers=alice, json={"current_password": "temporary-pass-1", "new_password": "a much better one"}).json()
     assert client.get("/api/me", headers=alice).status_code == 401  # the old session ended
     assert client.get("/api/me", headers=bearer(changed["access_token"])).json()["role"] == "operator"
+    assert not client.get("/api/me", headers=bearer(changed["access_token"])).json()["must_change"]
     assert client.get("/api/auth/users", headers=bearer(changed["access_token"])).status_code == 403
 
 

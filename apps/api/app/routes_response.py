@@ -7,12 +7,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from aiops_scrubber import scrub_text
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import digest, oncall
-from .auth import ROLE_RANK, User, require_role
+from .auth import ROLE_RANK, User, get_local_auth, require_role
 from .clusters import covers, visible_scopes
+from .config import settings
 from .deps import get_audit_service, get_documents
 from .noise import FatigueSettings
 from .notifications import CHAT_CHANNELS, REQUIRED, TEMPLATE_FIELDS, get_notifier, message, render
@@ -24,6 +25,19 @@ router = APIRouter(prefix="/api", tags=["response"])
 def now(): return datetime.now(timezone.utc)
 
 
+def get_accounts(request: Request) -> list[str] | None:
+    """Who can sign in. None when the accounts live in another system and their names are not known here."""
+    if settings.auth_mode != "local": return None
+    auth = request.app.dependency_overrides.get(get_local_auth, get_local_auth)()
+    return sorted(u["username"] for u in auth.store.list() if u["status"] == "active" and not u["disabled"])
+
+
+def must_exist(names, accounts):
+    """A name with a typing mistake would be on duty without anybody hearing about it."""
+    unknown = sorted({n for n in names if accounts is not None and n not in accounts})
+    if unknown: raise HTTPException(422, detail={"code": "person_not_found", "reasons": unknown[:10]})
+
+
 def contact_view(username, contact, user):
     """Phone numbers and addresses are visible to their owner and administrators only."""
     kinds = [k for k, field in (("telegram", "telegram_chat_id"), ("email", "email"), ("phone", "phone")) if contact.get(field)]
@@ -31,19 +45,21 @@ def contact_view(username, contact, user):
 
 
 @router.get("/oncall")
-def read_oncall(user: User = Depends(require_role("viewer")), documents=Depends(get_documents), notifier=Depends(get_notifier)):
+def read_oncall(user: User = Depends(require_role("viewer")), accounts=Depends(get_accounts), documents=Depends(get_documents), notifier=Depends(get_notifier)):
     at, result = now(), []
     for s in sorted(oncall.load_schedules(documents).values(), key=lambda s: s.name):
         result.append({**s.model_dump(mode="json"), "now": oncall.on_duty(s, at), "upcoming": oncall.upcoming(s, at)})
     contacts = {key: doc for key, doc in documents.list("contact")}
     people = sorted({*contacts, user.username, *(m for s in result for m in s["members"])})
     return {"schedules": result, "policy": oncall.load_policy(documents).model_dump(), "contacts": [contact_view(p, contacts.get(p, {}), user) for p in people],
+            "accounts": accounts if ROLE_RANK[user.role] >= ROLE_RANK["operator"] else None,
             "delivery": {"enabled": bool(notifier.enabled and notifier.outbox_enabled), **{k: notifier.configured(v) for k, v in (("telegram", "telegram"), ("email", "email"), ("phone", "twilio"))},
                          "platforms": [k for k in oncall.ONCALL_PLATFORMS if notifier.configured(k)]}}
 
 
 @router.post("/oncall/schedules")
-def save_schedule(body: oncall.Schedule, user: User = Depends(require_role("admin")), documents=Depends(get_documents), audit=Depends(get_audit_service)):
+def save_schedule(body: oncall.Schedule, user: User = Depends(require_role("admin")), accounts=Depends(get_accounts), documents=Depends(get_documents), audit=Depends(get_audit_service)):
+    must_exist(body.members, accounts)
     documents.put("schedule", body.id, body.model_dump(mode="json"))
     audit.record(user.username, "oncall.schedule_saved", body.id, {"members": body.members, "shift_days": body.shift_days})
     return body
@@ -65,8 +81,9 @@ class Swap(BaseModel):
 
 
 @router.post("/oncall/schedules/{schedule_id}/overrides")
-def add_override(schedule_id: str, body: Swap, user: User = Depends(require_role("operator")), documents=Depends(get_documents), audit=Depends(get_audit_service)):
+def add_override(schedule_id: str, body: Swap, user: User = Depends(require_role("operator")), accounts=Depends(get_accounts), documents=Depends(get_documents), audit=Depends(get_audit_service)):
     """Anyone on the team may swap a shift; the audit log shows who did."""
+    must_exist([body.username], accounts)
     try: item = oncall.Override(id=str(uuid.uuid4()), **body.model_dump())
     except ValueError: raise HTTPException(422, detail={"code": "invalid_period"}) from None
     if documents.get("schedule", schedule_id) is None: raise HTTPException(404, detail={"code": "schedule_not_found"})
@@ -89,7 +106,8 @@ def delete_override(schedule_id: str, override_id: str, user: User = Depends(req
 
 
 @router.post("/oncall/policy")
-def save_policy(body: oncall.Policy, user: User = Depends(require_role("admin")), documents=Depends(get_documents), audit=Depends(get_audit_service)):
+def save_policy(body: oncall.Policy, user: User = Depends(require_role("admin")), accounts=Depends(get_accounts), documents=Depends(get_documents), audit=Depends(get_audit_service)):
+    must_exist([s.target for s in body.steps if s.kind == "user"], accounts)
     known = oncall.load_schedules(documents)
     if any(s.kind == "schedule" and s.target not in known for s in body.steps): raise HTTPException(422, detail={"code": "schedule_not_found"})
     body.steps.sort(key=lambda s: s.after_minutes)

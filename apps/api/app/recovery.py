@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from aiops_actions import content_hash, parse_action
 
 from .approvals import EXECUTED, _policy_input
-from .clusters import ClusterError, gitops_owner
+from .clusters import ClusterError, gitops_owner, same_cluster
 from .incident_history import _time, event
 from .revisions import resolve_revision
 from .watchdog import prometheus_values
@@ -106,7 +106,7 @@ def tell_incident(service, binding, kind, now, **details):
 
 def _cluster(service, binding):
     cfg = service.registry.get(binding["cluster_id"])
-    if content_hash(cfg.model_dump(mode="json")) != binding["registry_hash"]: raise ClusterError("watchdog_configuration_changed", 409)
+    if not same_cluster(cfg, binding['registry_hash']): raise ClusterError("watchdog_configuration_changed", 409)
     return cfg
 
 
