@@ -221,7 +221,11 @@ def test_a_failed_job_is_an_incident_until_a_retry_replaces_it(tmp_path):
     r.podlist = [job_pod("a", "2026-12-01T07:00:00Z", "Failed")]
     row = service.collect(r, "shop", "test")[0]
     assert (row["signals"], row["severity"], row["workload"], row["diagnosis"]["findings"][0]["rule"]) == (["JobFailed"], "warning", {"kind": "Job", "name": "export"}, "code-error")
-    r.podlist.append(job_pod("b", "2026-12-01T07:05:00Z", "Succeeded"))
+    state = lambda: (service.collect(r, "shop", "test"), store.get(row["id"])["observation"]["state"])[1]
+    for phase, ended in (("Pending", None), ("Running", None), ("Failed", just_now)):  # the next run has started; it has not succeeded
+        r.podlist[1:] = [job_pod("b", "2026-12-01T07:05:00Z", phase, **({"ended": ended} if ended else {}))]
+        assert state() == "observed", phase
+    r.podlist[1:] = [job_pod("b", "2026-12-01T07:05:00Z", "Succeeded")]
     service.collect(r, "shop", "test")
     assert store.get(row["id"])["observation"]["state"] == "not_observed"
 

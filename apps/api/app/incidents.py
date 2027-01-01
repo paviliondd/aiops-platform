@@ -430,6 +430,11 @@ def job_failed(pod, now) -> bool:
     return not ends or now - datetime.fromisoformat(max(ends)) >= JOB_WAIT
 
 
+def unproven_job(pod) -> bool:
+    """A run of a Job that has not succeeded yet says nothing about a run that failed before it."""
+    return workload_of(pod)[0] in ("Job", "CronJob") and pod.get("status", {}).get("phase") != "Succeeded"
+
+
 def without_retried(pods) -> list[dict]:
     """Failed pods of a Job stay around after a retry. Only the newest run of a Job says how it is doing."""
     newest = {}
@@ -557,7 +562,7 @@ class IncidentService:
                 if job_failed(pod, utcnow()): reasons = sorted({*reasons, "JobFailed"})
                 state = pod_observation(pod, reasons)
             observations[meta["uid"]] = state
-            observations[fingerprint] = worst_state(observations.get(fingerprint), "settling" if state == "not_observed" and settling(pod, utcnow()) else state)
+            observations[fingerprint] = worst_state(observations.get(fingerprint), "settling" if settling(pod, utcnow()) and state == "not_observed" or unproven_job(pod) and state != "observed" else state)
             if reasons and state != "not_observed":
                 troubled.setdefault(fingerprint, []).append((pod, events, reasons))
         order = {f: self.callers(reader.cfg.id, ns, "/".join(workload_of(pods[0][0]))) for f, pods in troubled.items()} if self.callers and len(troubled) > 1 else {}

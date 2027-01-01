@@ -311,7 +311,7 @@ Phát hành trong 0.11.0.
   - Mật khẩu tạm: `/api/me` không nói `must_change` nên giao diện không hiện form đổi mật khẩu.
   - Lưu kết nối Prometheus trong 10 phút kiểm định làm mất kiểm định và bước tự hoàn tác. Xem `binding_hash`.
   - Ổ đĩa node sắp đầy bị coi là gốc của lỗi kết nối, và giữ lại thông báo của lỗi đó. Xem `NODE_LOW` trong `correlate.py`.
-  - Pod khởi động lại liên tục đổi qua lại giữa "vẫn lỗi" và "không còn thấy lỗi". Xem `settling` trong `incident_history.py`.
+  - Pod khởi động lại liên tục đổi qua lại giữa "vẫn lỗi" và "không còn thấy lỗi". Xem `settling` trong `incident_history.py`. CronJob hỏng mỗi lần chạy cũng vậy: chỉ một lượt chạy thành công mới tính là hết lỗi (`unproven_job` trong `incidents.py`).
   - Lịch trực nhận tên không có thật; SLO nhận workload không có thật; tài khoản và lời mời không có nhóm nào; lời mời đã dùng vẫn hiện form; log của container chưa chạy báo "Kubernetes không phản hồi"; cảnh báo từ hệ thống khác mất tiêu đề; CPU và RAM mở ở namespace trống; nhiều câu chữ thô hoặc còn tiếng Anh.
   - Trình cài và bước `plan` của `release.yml` hỏi ghcr.io tới bốn lần, vì nơi này thỉnh thoảng trả 404 sai.
   - Gỡ rồi cài lại giữ cổng cũ. Bỏ trang mẫu `/workspace` còn sót.
