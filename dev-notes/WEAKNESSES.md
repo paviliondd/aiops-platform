@@ -45,6 +45,7 @@ Từ 02/01/2027, mỗi lần kiểm tra trên GitHub mở trình duyệt thật:
 Trang bị coi là hỏng khi có lỗi JavaScript, yêu cầu trả về 4xx hay 5xx, tràn ngang, hoặc mã chưa dịch. Đã thử bằng cách cố ý làm hỏng từng thứ, gồm cả hai lỗi từng lọt qua lần dùng thử.
 
 - **Chưa có:** đề nghị và chạy một thay đổi thật từ sự cố, trang chi tiết nằm ngoài menu, giao diện tối.
+- **Bộ thử đã chỉ ra, chưa sửa:** xóa một namespace thì mọi sự cố cũ của nó biến khỏi danh sách và báo cáo, kể cả với quản trị viên, vì danh sách chỉ lấy các namespace đang có (`visible_scopes`). Dữ liệu vẫn nằm trong database. Người không bị giới hạn nên vẫn xem được; người bị giới hạn thì giữ như hiện nay.
 
 ### 3. Bản sao lưu vẫn cần người chép ra ngoài
 
