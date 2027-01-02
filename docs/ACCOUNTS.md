@@ -17,7 +17,7 @@ Nhóm là tên gọi cho một số namespace, ví dụ nhóm **Cửa hàng** g�
 - Chọn **Mọi nơi** thì không bị giới hạn.
 - Vai trò Quản trị không bao giờ bị giới hạn.
 
-Người bị giới hạn không xem được những phần gộp dữ liệu của mọi namespace: **Nhật ký audit**, trang **AWS**, chi phí AI và việc tạo tài nguyên AWS. Người duyệt trong nhóm chỉ duyệt được yêu cầu thuộc namespace của nhóm mình.
+Người bị giới hạn không xem được những phần gộp dữ liệu của mọi namespace: **Nhật ký audit**, trang **AWS**, chi phí AI và việc tạo tài nguyên AWS. Menu không hiện các trang này với họ. Người duyệt trong nhóm chỉ duyệt được yêu cầu thuộc namespace của nhóm mình.
 
 Ví dụ một công ty nhỏ:
 

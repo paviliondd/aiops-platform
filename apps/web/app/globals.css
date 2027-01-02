@@ -215,6 +215,9 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 }
 .finops-upload { display: grid; gap: 12px; margin: 20px 0; }
 .finops-upload input { max-width: 100%; }
+.ops-app .cost-columns { max-width: 860px; }
+.cost-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.cost-columns caption { text-align: left; color: var(--muted); padding-bottom: 8px; }
 .finops-money { font-size: 23px!important; overflow-wrap: anywhere; }
 .finops-waterfall-row { display: grid; grid-template-columns: minmax(120px,1fr) minmax(100px,2fr) minmax(100px,1fr); gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .finops-waterfall-row>span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
@@ -841,6 +844,7 @@ p.log-text { max-height: none; margin: 0 0 8px; }
 .audit-table td { vertical-align: top; }
 .audit-table details summary { font-size: 13px; color: var(--muted); padding: 2px 0; }
 .audit-target { overflow-wrap: anywhere; max-width: 320px; }
+.audit-code { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .ops-app .ops-filters .ui-link { align-self: center; }
 .ops-app .ui-row > .coverage-ok, .ops-app .ui-row > .coverage-missing { display: block; }
 .ops-app .ui-row > .coverage-ok + small, .ops-app .ui-row > .coverage-missing + small { display: block; margin-top: 2px; }

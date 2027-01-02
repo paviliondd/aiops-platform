@@ -63,6 +63,8 @@ Container chạy bằng tài khoản thường, hệ thống tệp chỉ đọc,
 
 Đăng nhập, phê duyệt, thay đổi, đổi thiết lập, gọi AI và xem dữ liệu đều được ghi. Database chặn sửa và xóa bảng này. Mỗi dòng chứa mã băm của dòng trước, nên một dòng bị sửa sẽ lộ ra khi bấm **Kiểm tra có bị sửa không**.
 
+Trang hiện tên việc, tên người và tên yêu cầu hay sự cố cho dễ đọc. Mã gốc nằm trong **Chi tiết** của mỗi dòng, và bản xuất giữ nguyên dữ liệu gốc.
+
 ## Image và phụ thuộc
 
 - Image nền được ghim theo mã băm. Image giao diện không có trình quản lý gói.

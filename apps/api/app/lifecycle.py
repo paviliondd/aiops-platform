@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from aiops_actions import content_hash
 
 from .clusters import ClusterError
-from .incident_history import _time, event, history_view
+from .incident_history import _time, event, history_view, observe
 from .knowledge import diagnose
 
 STATUSES = ("open", "acknowledged", "resolved")
@@ -21,6 +21,7 @@ SEVERITY_RANK = {"warning": 1, "critical": 2}
 RESOLVE_GRACE = timedelta(minutes=10)
 ANALYSIS_LEASE = timedelta(minutes=10)
 COLLECTOR = "collector"
+MAX_ALERTS = 100  # per incident
 
 
 def reported(evidence) -> bool:
@@ -49,23 +50,82 @@ def cause_of(doc) -> str | None:
     return findings[0]["rule"] if findings else None
 
 
+def alerts_of(doc) -> list[dict]:
+    """Alerts that other systems sent about this incident: [{key, name, firing}]. Older incidents only kept the last one as evidence."""
+    if doc.get("alerts"): return doc["alerts"]
+    evidence = doc.get("evidence") or {}
+    name = (evidence.get("alert") or {}).get("name")
+    pushed = str((evidence.get("pod") or {}).get("source") or "").endswith("_webhook")
+    return [{"key": "", "name": name, "firing": True}] if name and pushed else []
+
+
+def still_firing(doc, now: str) -> list[dict]:
+    """A sender repeats an alert while it lasts, so one that stayed silent for its whole hold is over."""
+    return [a for a in alerts_of(doc) if a["firing"]] if (doc.get("held_until") or "") > now else []
+
+
+def note_alerts(known: list, new: list) -> list:
+    merged = {(a["name"], a["key"]): a for a in known}
+    merged.update({(a["name"], a["key"]): a for a in new})
+    return sorted(merged.values(), key=lambda a: a["firing"])[-MAX_ALERTS:]
+
+
+def alert_over(doc: dict, name: str, key: str) -> bool:
+    """Mark an alert as no longer firing. True when none is left, so the incident need not be held open for alerts."""
+    alerts = copy.deepcopy(alerts_of(doc))
+    # Some senders add or drop details when they report the end. The name is then enough.
+    over = [a for a in alerts if (a["name"], a["key"]) == (name, key)] or [a for a in alerts if a["name"] == name]
+    for a in over: a["firing"] = False
+    if alerts: doc["alerts"] = alerts
+    return not any(a["firing"] for a in alerts)
+
+
+def another_problem(doc: dict, detected: dict) -> bool:
+    """True when this detection has nothing in common with what the finished incident was about."""
+    if set(doc["signals"]).isdisjoint(detected["signals"]): return True
+    known, new = {a["name"] for a in alerts_of(doc)}, {a["name"] for a in detected.get("alerts") or []}
+    return set(detected["signals"]) <= {"PrometheusAlert"} and bool(known and new) and known.isdisjoint(new)
+
+
+def came_after(doc: dict, detected: dict, now: str) -> bool:
+    """An alert that was not firing when someone closed the incident. A scan looks again after the grace period, but a sender may not repeat itself for hours."""
+    new = {a["name"] for a in detected.get("alerts") or []}
+    return bool(new and alerts_of(doc)) and new.isdisjoint(a["name"] for a in still_firing(doc, now))
+
+
+def supersede(doc: dict, successor: str, now: str) -> dict:
+    """Hand the workload over to a new incident. The finished one keeps its history and is not watched any more."""
+    doc = history_view(doc)
+    if doc["observation"]["state"] == "observed": doc = observe(doc, "unknown", now)[0]
+    doc.update(fingerprint=f"{doc['fingerprint']}#{doc['id']}", superseded_by=successor)
+    return doc
+
+
 def merge_detection(existing: dict, detected: dict) -> tuple[dict, str]:
     """Fold a new detection into the incident for the same workload.
 
-    Returns (document, change) where change is seen, signals_changed, reopened, pod_replaced or cause_changed.
+    Returns (document, change) where change is seen, signals_changed, reopened, pod_replaced, cause_changed or superseded.
+    Superseded: the incident is finished and this is another problem, so the caller stores the detection as an incident of its own.
     """
     doc = history_view(existing)
     now = detected["last_seen"]
+    if doc["status"] == "resolved":
+        resolved_at, seen_at = _time(doc.get("resolved_at")), _time(now)
+        grace = timedelta(0) if doc.get("resolved_by") == COLLECTOR else RESOLVE_GRACE
+        in_grace = bool(resolved_at and seen_at and seen_at <= resolved_at + grace) and not came_after(doc, detected, now)
+        if not in_grace and another_problem(doc, detected): return doc, "superseded"
+    if detected.get("alerts"):
+        known = still_firing(doc, now) if doc["status"] == "resolved" and not in_grace else alerts_of(doc)
+        fresh = {a["name"] for a in detected["alerts"]} - {a["name"] for a in alerts_of(doc)}
+        doc["alerts"] = note_alerts(known, detected["alerts"])
+        if fresh and alerts_of(existing): event(doc, "alert_added", now, name=sorted(fresh)[0])
     doc["last_seen"] = max(doc["last_seen"], now)
     doc["occurrences"] = doc.get("occurrences", 1) + 1
     if detected.get("held_until"):
         doc["held_until"] = max(detected["held_until"], doc.get("held_until") or "")
     change = "seen"
     if doc["status"] == "resolved":
-        resolved_at, seen_at = _time(doc.get("resolved_at")), _time(now)
-        grace = timedelta(0) if doc.get("resolved_by") == COLLECTOR else RESOLVE_GRACE
-        if resolved_at and seen_at and seen_at <= resolved_at + grace:
-            return doc, "seen"
+        if in_grace: return doc, "seen"
         change = "reopened"
         doc.update(status="open", assignee=doc.get("assignee"), acknowledged_at=None, acknowledged_by=None,
                    resolved_at=None, resolved_by=None, resolution=None, escalated_at=None, opened_at=now,
@@ -140,6 +200,8 @@ def resolve(doc: dict, actor: str, resolution: str, now: datetime) -> dict:
 def reopen(doc: dict, actor: str, now: datetime) -> dict:
     if doc["status"] != "resolved":
         raise ClusterError("incident_not_resolved", 409)
+    if doc.get("superseded_by"):
+        raise ClusterError("incident_superseded", 409)
     at = now.isoformat()
     doc.update(status="open", acknowledged_at=None, acknowledged_by=None, resolved_at=None, resolved_by=None,
                resolution=None, escalated_at=None, opened_at=at, reopened_count=doc.get("reopened_count", 0) + 1)

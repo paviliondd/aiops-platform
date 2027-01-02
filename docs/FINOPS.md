@@ -11,7 +11,20 @@ Phần này khác với trang [AWS](AWS.md), nơi theo dõi tình trạng EC2, R
 
 ## Tệp CSV
 
-1. Chuẩn bị tệp UTF-8, tối đa 2 MB và 10.000 dòng, mỗi dòng một bản ghi:
+1. Lấy tệp xuất chi phí từ nhà cung cấp cloud, hoặc tự làm một bảng. Tối đa 20 MB và 200.000 dòng, mã hóa UTF-8.
+2. Mở **Chi phí** và chọn tệp.
+3. Nếu trang hỏi **Cột nào là gì?**, chọn cột tương ứng, xem các dòng mẫu rồi bấm **Đọc tệp**.
+4. Chọn kỳ hiện tại, kỳ so sánh và một loại tiền.
+
+### Tệp được nhận ra ngay
+
+AIOps nhận cột qua tên, nên các tệp sau không cần chọn gì:
+
+- AWS Cost and Usage Report và AWS Data Exports
+- Tệp xuất chi phí của Azure Cost Management
+- Bảng xuất chi phí của Google Cloud lưu thành CSV
+- Tệp theo chuẩn [FOCUS](https://focus.finops.org/)
+- Bảng tự làm theo mẫu này:
 
 ```csv
 date,account,region,service,team,amount,currency
@@ -19,8 +32,21 @@ date,account,region,service,team,amount,currency
 2026-10-01,demo-account,us-east-1,Amazon EC2,platform,24.00,USD
 ```
 
-2. Ngày dạng `YYYY-MM-DD`, dấu chấm thập phân, tối đa sáu chữ số sau dấu chấm. Khoản hoàn tiền dùng số âm.
-3. Mở **Chi phí**, chọn tệp, chọn kỳ hiện tại, kỳ so sánh và một đơn vị tiền tệ.
+Tệp bảng chéo tải từ màn hình AWS Cost Explorer (mỗi dịch vụ một cột) không dùng được. Hãy dùng Data Exports hoặc [AWS Billing View](#aws-billing-view).
+
+### Cách đọc từng cột
+
+| Cột | Bắt buộc | Cách đọc |
+|---|---|---|
+| Ngày | Có | `2026-10-01`, `2026-10`, `20261001`, có hoặc không kèm giờ. Với `03/04/2026`, AIOps dựa vào các dòng khác để biết ngày hay tháng đứng trước; không đủ căn cứ thì hỏi bạn |
+| Dịch vụ | Có | Tên bất kỳ |
+| Số tiền | Có | `1,234.56` hoặc `1.234,56`. Khoản tín dụng và hoàn tiền là số âm. Làm tròn tới sáu chữ số thập phân |
+| Tiền tệ | Có | Một cột trong tệp, hoặc một loại tiền bạn gõ cho cả tệp |
+| Tài khoản, vùng, nhóm | Không | Ô trống hiện là `—` |
+
+Dấu phân cách cột là dấu phẩy, chấm phẩy hoặc tab. Dòng không có ngày, thường là dòng tổng, bị bỏ qua và trang ghi rõ số dòng đó. Một dòng sai ở chỗ khác làm cả tệp dừng lại kèm số thứ tự dòng, để tổng không bị thiếu mà bạn không biết.
+
+Muốn đọc lại theo cột khác, chẳng hạn lấy cột chi phí sau giảm giá, bấm **Đổi cột**.
 
 Tệp được xử lý ngay trong trình duyệt, không gửi lên máy chủ. Khi bạn bấm nhờ AI giải thích, chỉ các số đã cộng gộp được gửi đi. Câu trả lời phải khớp với phép tính (tổng kỳ này trừ kỳ trước bằng mức thay đổi) mới được hiện.
 

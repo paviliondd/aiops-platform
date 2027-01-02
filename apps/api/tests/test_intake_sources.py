@@ -81,6 +81,53 @@ def test_silent_external_incident_closes_after_its_hold(client, incident_store):
     assert incident_store.get(key)["status"] == "resolved"
 
 
+def close(client, key): assert client.post(f"/api/incidents/{key}/lifecycle", json={"action": "resolve", "text": "done"}, headers=auth("operator")).status_code == 200
+
+
+def test_another_alert_after_the_end_opens_an_incident_of_its_own(client, incident_store):
+    old = post(client, "webhook", GENERIC).json()["created"][0]; close(client, old)
+    assert post(client, "webhook", GENERIC).json() == {"created": [], "deduplicated": [old], "resolved": [], "ignored": 0}  # the same alert, still firing
+    assert incident_store.get(old)["status"] == "resolved"
+    new = post(client, "webhook", {**GENERIC, "title": "Disk full"}).json()["created"][0]
+    row, done = incident_store.get(new), incident_store.get(old)
+    assert new != old and row["previous_incident"] == old and row["status"] == "open" and row["evidence"]["alert"]["name"] == "Disk full" and [e["kind"] for e in row["timeline"]] == ["detected"]
+    assert done["status"] == "resolved" and done["superseded_by"] == new and done["evidence"]["alert"]["name"] == "Backup failed" and done["fingerprint"] != row["fingerprint"]
+    # The end of the old alert says nothing about the new one, and the finished incident cannot take the workload back.
+    assert post(client, "webhook", {**GENERIC, "status": "resolved"}).json()["resolved"] == []
+    assert incident_store.get(new)["observation"]["state"] == "observed"
+    answer = client.post(f"/api/incidents/{old}/lifecycle", json={"action": "reopen"}, headers=auth("operator"))
+    assert answer.status_code == 409 and answer.json()["detail"]["code"] == "incident_superseded"
+    assert client.get("/api/incidents", headers=auth()).json()["total"] == 2
+
+
+def test_the_same_alert_firing_again_reopens_its_incident(client, incident_store):
+    key = post(client, "webhook", GENERIC).json()["created"][0]; close(client, key)
+    post(client, "webhook", {**GENERIC, "status": "resolved"})
+    assert post(client, "webhook", GENERIC).json()["deduplicated"] == [key]
+    row = incident_store.get(key)
+    assert row["status"] == "open" and row["reopened_count"] == 1 and row["previous_incident"] is None
+
+
+def test_an_incident_lasts_until_its_last_alert_is_over(client, incident_store):
+    key = post(client, "webhook", GENERIC).json()["created"][0]
+    second = {**GENERIC, "title": "Disk full"}
+    assert post(client, "webhook", second).json()["deduplicated"] == [key] and post(client, "webhook", second).json()["deduplicated"] == [key]
+    row = incident_store.get(key)
+    assert [a["name"] for a in row["alerts"]] == ["Backup failed", "Disk full"] and [e.get("name") for e in row["timeline"]] == [None, "Disk full"]
+    assert post(client, "webhook", {**GENERIC, "status": "resolved"}).json()["resolved"] == [] and incident_store.get(key)["observation"]["state"] == "observed"
+    # Another severity and fewer details at the end still name the same alert.
+    assert post(client, "webhook", {"title": "Disk full", "service": "nightly-backup", "severity": "ok", "status": "resolved"}).json()["resolved"] == [key]
+    assert incident_store.get(key)["observation"]["state"] == "not_observed" and incident_store.get(key)["held_until"] is None
+
+
+def test_incidents_of_older_versions_know_the_alert_they_came_from(client, incident_store):
+    key = post(client, "webhook", GENERIC).json()["created"][0]
+    incident_store.mutate(key, lambda d: {k: v for k, v in d.items() if k not in ("alerts", "previous_incident", "superseded_by")})
+    close(client, key)
+    new = post(client, "webhook", {**GENERIC, "title": "Disk full"}).json()["created"]
+    assert new and incident_store.get(new[0])["previous_incident"] == key
+
+
 def test_grafana(client, incident_store):
     body = {"receiver": "x", "status": "firing", "orgId": 1, "alerts": [{"status": "firing", "labels": {"alertname": "HighLatency", "service": "checkout", "severity": "high"}, "annotations": {"summary": "p99 3s"}, "fingerprint": "f"}]}
     row = incident_store.get(post(client, "grafana", body).json()["created"][0])

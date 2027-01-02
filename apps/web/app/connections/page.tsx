@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { apiFetch, errorText, postJson } from "../../lib/auth";
-import { fromAws, known, invalidText } from "../../lib/connections";
+import { fromAws, known, invalidText, testText, type Tested } from "../../lib/connections";
 import { t } from "../../lib/i18n";
 import AwsGuide, { secret, type AwsFilled } from "../AwsGuide";
 import Copy from "../Copy";
@@ -12,7 +12,7 @@ import { Ago, Empty, ErrorNote, useLoad, useRun } from "../shared";
 
 type Field = { name: string; secret: boolean; required: boolean; type: string; options: string[]; default: string; example: string };
 type Kind = { id: string; group: string; many: boolean; testable: boolean; guide: "" | "read" | "deploy"; fields: Field[] };
-type Item = { key: string; kind: string; group: string; name: string; enabled: boolean; readable: boolean; values: Record<string, string>; secrets: string[]; updated_by: string; updated_at: string; test: { at: string; code: string } | null };
+type Item = { key: string; kind: string; group: string; name: string; enabled: boolean; readable: boolean; values: Record<string, string>; secrets: string[]; updated_by: string; updated_at: string; test: Tested | null };
 type Data = { items: Item[]; declared: { kind: string; name: string; group: string }[]; kinds: Kind[]; clusters: { id: string; display_name: string }[]; ready: boolean };
 const GROUPS = ["notify", "metrics", "logs", "traces", "ai", "cloud", "receive"];
 
@@ -71,7 +71,7 @@ function Row({ item, kind, onEdit, onChange }: { item: Item; kind?: Kind; onEdit
   const facts = Object.entries(item.values).filter(([k]) => ["url", "base_url", "model", "account_id", "regions", "region", "recipient", "chat_id", "smtp_host"].includes(k)).map(([, v]) => v);
   return <li className="conn"><span className="conn-mark"><Icon name={item.group} /></span>
     <div><strong>{t(`kind:${item.kind}`)}</strong>{kind?.many && <span className="conn-name">{item.name}</span>}<p className="ops-subtle">{facts.join(", ") || t("Credentials only")}</p>
-      {!item.readable && <p className="ui-warn">{t("error:connection_unreadable")}</p>}{item.enabled && item.test && item.test.code !== "available" && <p className="ui-warn">{t(`error:${item.test.code}`)}</p>}<ErrorNote text={error} /></div>
+      {!item.readable && <p className="ui-warn">{t("error:connection_unreadable")}</p>}{item.enabled && item.test && item.test.code !== "available" && <p className="ui-warn">{testText(item.test)}</p>}<ErrorNote text={error} /></div>
     <div className="conn-state"><span className={`dot dot-${tone}`}>{word}</span>{item.test && <small><Ago at={item.test.at} /></small>}</div>
     <div className="ui-actions">{asking ? <><span>{t("Remove it?")}</span><button className="ui-button danger" disabled={!!busy} onClick={() => act("delete")}>{t("Remove")}</button><button className="ui-button" onClick={() => setAsking(false)}>{t("Keep")}</button></>
       : <>{kind?.testable && <button className="ui-button" disabled={!!busy} onClick={() => act("test")}>{busy === "test" ? t("Testing…") : t("Test")}</button>}<button className="ui-button" onClick={onEdit}>{t("Edit")}</button>

@@ -10,7 +10,13 @@ Bằng dòng lệnh:
 ./install.sh webhook
 ```
 
-Lệnh tạo mã truy cập nếu chưa có, rồi in địa chỉ và mã. Mỗi cảnh báo thành một sự cố và tự đóng khi nguồn báo đã hết.
+Lệnh tạo mã truy cập nếu chưa có, rồi in địa chỉ và mã. Cảnh báo tự đóng khi nguồn báo đã hết.
+
+Cách ghép cảnh báo vào sự cố:
+
+- Nhiều cảnh báo về cùng một dịch vụ trong lúc sự cố còn mở nằm chung một sự cố. Sự cố chỉ hết lỗi khi **mọi** cảnh báo của nó đã hết.
+- Sự cố đã xử lý xong mà đúng cảnh báo đó quay lại thì được mở lại.
+- Sự cố đã xử lý xong mà cảnh báo **khác** tới thì thành sự cố mới. Hai sự cố có liên kết tới nhau.
 
 Cảnh báo có đủ `namespace` và workload đang được theo dõi sẽ gộp vào sự cố của workload đó. Cảnh báo khác nằm trong nhóm **Hệ thống khác**. Chỉ người xem được mọi cụm mới thấy nhóm này.
 

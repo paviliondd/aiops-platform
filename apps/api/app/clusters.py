@@ -416,11 +416,15 @@ def seen_by(registry, user) -> list:
     return [narrowed(c, user) for c in registry.clusters.values() if c.visible_to(user)]
 
 
+def sees_everywhere(registry, user) -> bool:
+    """Nothing ties AWS or another external service to a cluster, so only people who may see every cluster see these."""
+    return user.role == "admin" or getattr(user, "scopes", None) is None and all(c.visible_to(user) for c in registry.clusters.values())
+
+
 def visible_scopes(registry, user) -> dict[str, set[str]]:
     """Cluster id to namespaces the user may see now."""
     scopes = {c.id: {*namespaces_of(c), *([CLUSTER_WIDE] if c._only is None else [])} for c in seen_by(registry, user)}
-    # Nothing ties an external service to a cluster, so only people who may see every cluster see these.
-    if user.role == "admin" or getattr(user, "scopes", None) is None and len(scopes) == len(registry.clusters): scopes[EXTERNAL] = external_sources()
+    if sees_everywhere(registry, user): scopes[EXTERNAL] = external_sources()
     return scopes
 
 

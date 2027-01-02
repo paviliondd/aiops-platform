@@ -316,3 +316,11 @@ Phát hành trong 0.11.0.
   - Trình cài và bước `plan` của `release.yml` hỏi ghcr.io tới bốn lần, vì nơi này thỉnh thoảng trả 404 sai.
   - Gỡ rồi cài lại giữ cổng cũ. Bỏ trang mẫu `/workspace` còn sót.
   - Chưa thử: kênh gửi tin thật, AI thật, AWS thật, Argo CD, PR GitOps, production hai người duyệt.
+
+- **2027-01-02 11:00 +07** — Lấp năm khoảng trống còn lại của lần dùng thử. Chưa phát hành, chưa đụng cụm.
+  - Cảnh báo khác về dịch vụ có sự cố đã xử lý xong thành sự cố mới, hai bên có liên kết. Sự cố có nhiều cảnh báo chỉ hết lỗi khi mọi cảnh báo đã hết.
+  - Nhật ký audit hiện tên việc, tên người, tên yêu cầu và sự cố; mã gốc nằm trong Chi tiết; bản xuất không đổi.
+  - Thử kết nối hỏng thì nói rõ: tên không có, Service không có (kèm gợi ý), Service ở cụm khác, sai cổng (kèm cổng đúng), cổng đóng, cổng im lặng, hay trả lời sai kiểu.
+  - Trang Chi phí đọc tệp của AWS, Azure, Google Cloud, FOCUS và tệp bất kỳ nhờ bước chọn cột. Giới hạn nâng lên 20 MB và 200.000 dòng.
+  - Menu ẩn AWS và Nhật ký audit với người bị giới hạn theo nhóm.
+  - Đã bấm thử bằng trình duyệt thật trên `scripts/dev/preview.sh` với ba tài khoản, máy tính và điện thoại. Tệp chi phí thử là tệp tự viết theo tên cột trong tài liệu của nhà cung cấp, chưa thử tệp xuất thật.
