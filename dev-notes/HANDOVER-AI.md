@@ -10,10 +10,10 @@ Cập nhật: 01/01/2027.
 
 | | Trạng thái ngày 01/01/2027 |
 |---|---|
-| Bản phát hành mới nhất | 0.11.1 |
-| Đã gộp, chưa phát hành | Các lỗi tìm được khi dùng thử toàn bộ như người mới và năm khoảng trống lấp sau đó (mục 01/01 và 02/01/2027 trong `PROGRESS-LOG.md`). Nên phát hành 0.11.2 vì `--dry-run` của bản 0.11.1 gỡ cài đặt và đổi mật khẩu thật |
+| Bản phát hành mới nhất | 0.12.0 |
+| Đã gộp, chưa phát hành | Bộ thử trình duyệt trên GitHub. Chỉ là test, không cần phát hành |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
-| Cụm kubeadm ba node của chủ dự án | Chạy 0.11.1. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
+| Cụm kubeadm ba node của chủ dự án | Chạy 0.12.0. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
 | Trang giới thiệu công khai | Chủ dự án tự quản lý ở nơi khác, không nằm trong kho này. Tài liệu mới cần được đăng lại ở đó |
 | AI | Đã cấu hình nhưng nhà cung cấp báo hết số dư, nên chưa phân tích được |
 
@@ -170,7 +170,7 @@ Biết nhưng cố ý để lại: ảnh chụp danh sách workload vẫn đư�
 
 1. Tạo nhánh từ `main`. Đọc `.claude/skills/add-feature/SKILL.md`.
 2. Viết test cho cả chiều đúng và chiều sai.
-3. `scripts/dev/check.sh` khi đang làm, `scripts/dev/check.sh api pg web build docs chart` trước khi đưa vào `main`.
+3. `scripts/dev/check.sh` khi đang làm, `scripts/dev/check.sh api pg web build docs chart` trước khi đưa vào `main`. Đổi giao diện thì thêm `scripts/dev/preview.sh up --built && scripts/dev/preview.sh test && scripts/dev/preview.sh down`: mở mọi trang và làm năm việc chính bằng trình duyệt thật.
 4. Sửa giao diện thì chụp màn hình cả hai ngôn ngữ, cả điện thoại.
 5. Cập nhật trang liên quan trong `docs/`. Ghi một mục vào cuối `dev-notes/PROGRESS-LOG.md`. Sửa bảng Hiện trạng ở đầu trang này, và phần quyết định hoặc việc tồn đọng nếu có đổi.
 6. Phát hành và triển khai chỉ khi chủ dự án đồng ý.

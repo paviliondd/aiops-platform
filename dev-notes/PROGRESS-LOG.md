@@ -324,3 +324,6 @@ Phát hành trong 0.11.0.
   - Trang Chi phí đọc tệp của AWS, Azure, Google Cloud, FOCUS và tệp bất kỳ nhờ bước chọn cột. Giới hạn nâng lên 20 MB và 200.000 dòng.
   - Menu ẩn AWS và Nhật ký audit với người bị giới hạn theo nhóm.
   - Đã bấm thử bằng trình duyệt thật trên `scripts/dev/preview.sh` với ba tài khoản, máy tính và điện thoại. Tệp chi phí thử là tệp tự viết theo tên cột trong tài liệu của nhà cung cấp, chưa thử tệp xuất thật.
+
+- **2027-01-02 20:20 +07** — Phát hành 0.12.0 và nâng cụm ba node từ 0.11.1. Bản sao lưu và Secret trước khi nâng nằm ở `/root/aiops-before-0.12.0` trên node điều khiển. Sau khi nâng: mọi Pod sẵn sàng, không khởi động lại, chuỗi audit hợp lệ, số dòng trong database không đổi ngoài các bảng số đo được dọn theo lịch. Chưa mở giao diện trên cụm bằng tài khoản thật.
+- **2027-01-02 20:30 +07** — Bộ thử trình duyệt: `scripts/dev/preview.sh test` (dữ liệu mẫu) và `scripts/dev/check_pages.sh` (bản cài thật trên kind), chạy trong `ci.yml`.

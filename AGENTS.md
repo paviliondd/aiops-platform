@@ -22,6 +22,7 @@ Nền tảng AIOps cho Kubernetes: phát hiện sự cố, phân tích nguyên n
 scripts/dev/check.sh            # chỉ phần liên quan tới thay đổi
 scripts/dev/check.sh all        # tất cả, trước khi đưa vào main
 scripts/dev/check.sh api -- -k lesson
+scripts/dev/preview.sh up && scripts/dev/preview.sh test   # khi đổi giao diện: trình duyệt thật, xong thì preview.sh down
 ```
 Các phần `api pg web build docs chart` chạy song song trong container và chỉ in lỗi. Log đầy đủ ở `.local/check`; tìm trong đó bằng `grep`, đừng in cả file. Máy này không có pytest hay Node, đừng cài thêm.
 

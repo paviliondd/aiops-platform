@@ -11,7 +11,7 @@ Không thấy lỗi nào làm mất dữ liệu hay cho người lạ vào hệ 
 | # | Việc | Loại | Ích lợi | Công sức |
 |---|---|---|---|---|
 | 1 | Đo xếp hạng, so sánh, AI trên cụm thật | Chất lượng | Rất cao | M |
-| 2 | Kiểm thử giao diện bằng trình duyệt trong CI | Chất lượng | Vừa | M |
+| 2 | Kiểm thử trình duyệt: thêm việc chạy thay đổi thật | Chất lượng | Vừa | S |
 | 3 | Tự đẩy bản sao lưu ra ngoài cụm | Độ tin cậy | Vừa | M |
 | 4 | Đăng nhập hai lớp | Bảo mật | Vừa | M |
 | 5 | Chạy được khi mất một node | Độ tin cậy | Vừa | L |
@@ -35,13 +35,17 @@ Không thấy lỗi nào làm mất dữ liệu hay cho người lạ vào hệ 
 
 Điểm yếu đã biết của phần so sánh: bản chỉ tốn CPU gấp 1,6 được phát hiện khoảng một nửa số lần; phát hành vào thứ Bảy còn ít hơn, vì tải thấp che mất chênh lệch.
 
-### 2. Không có kiểm thử giao diện bằng trình duyệt
+### 2. Kiểm thử giao diện bằng trình duyệt (đã có, còn hẹp)
 
-Lần dùng thử ngày 01/01/2027 cho thấy giá phải trả: mọi sự cố cấp node trả 403, và người dùng mật khẩu tạm không bao giờ thấy form đổi mật khẩu. Cả hai đều lọt qua hơn 1.000 test. Nên có một kịch bản trình duyệt chạy trong CI trên k3s: cài, đăng nhập lần đầu, mở từng trang, mở sự cố đầu tiên, gửi và duyệt một thay đổi.
+Từ 02/01/2027, mỗi lần kiểm tra trên GitHub mở trình duyệt thật:
 
-- **Bằng chứng:** 61 test web chỉ kiểm hàm và chữ dịch. GitHub chỉ kiểm trang trả về 200. Màn hình được xem bằng mắt qua `scripts/dev/preview.sh`.
-- **Hậu quả:** nút hỏng hoặc mã chưa dịch hiện thô vẫn qua được CI.
-- **Cách sửa:** dùng lại máy chủ dữ liệu mẫu của bản xem trước, chạy Playwright: đăng nhập, mở từng trang ở hai ngôn ngữ và cỡ điện thoại, báo lỗi nếu có lỗi console, tràn ngang, hoặc chữ dạng `check:`, `why:`, `tool:`.
+- Việc `browser`: mọi trang trong menu quản trị, hai ngôn ngữ, máy tính và điện thoại, rồi năm việc chính (đổi mật khẩu tạm và duyệt thay đổi, đóng sự cố và nhận cảnh báo khác, thử kết nối sai, đọc tệp chi phí, xem nhật ký). Dùng dữ liệu mẫu.
+- Việc `install-on-a-cluster`: mở mọi trang của bản vừa cài thật trên kind.
+
+Trang bị coi là hỏng khi có lỗi JavaScript, yêu cầu trả về 4xx hay 5xx, tràn ngang, hoặc mã chưa dịch. Đã thử bằng cách cố ý làm hỏng từng thứ, gồm cả hai lỗi từng lọt qua lần dùng thử.
+
+- **Chưa có:** đề nghị và chạy một thay đổi thật từ sự cố, trang chi tiết nằm ngoài menu, giao diện tối.
+- **Bộ thử đã chỉ ra, chưa sửa:** xóa một namespace thì mọi sự cố cũ của nó biến khỏi danh sách và báo cáo, kể cả với quản trị viên, vì danh sách chỉ lấy các namespace đang có (`visible_scopes`). Dữ liệu vẫn nằm trong database. Người không bị giới hạn nên vẫn xem được; người bị giới hạn thì giữ như hiện nay.
 
 ### 3. Bản sao lưu vẫn cần người chép ra ngoài
 
