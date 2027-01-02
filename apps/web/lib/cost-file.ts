@@ -26,14 +26,14 @@ const NAMES: Record<FieldName, string[]> = {
 const plain = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function records(raw: string, delimiter: string, limit = Infinity): string[][] {
-  const out: string[][] = [];
+  const out: string[][] = [], plainRun = new RegExp(`[${delimiter}"\\r\\n]`, "g");
   let row: string[] = [], value = "", quoted = false, closed = false;
   const end = () => { row.push(value); value = ""; closed = false; };
   const line = () => { end(); if (row.some(v => v.trim())) out.push(row); row = []; };
   for (let i = 0; i < raw.length && out.length < limit; i++) {
     const c = raw[i];
     if (quoted) {
-      if (c !== '"') value += c;
+      if (c !== '"') { const end = raw.indexOf('"', i), stop = end < 0 ? raw.length : end; value += raw.slice(i, stop); i = stop - 1; }
       else if (raw[i + 1] === '"') { value += '"'; i++; }
       else { quoted = false; closed = true; }
     } else if (c === delimiter) end();
@@ -41,7 +41,11 @@ function records(raw: string, delimiter: string, limit = Infinity): string[][] {
     else if (c === "\r") continue;
     else if (c === '"' && !closed && !value.trim()) { value = ""; quoted = true; }
     else if (closed) { if (c.trim()) throw new Error("Unexpected character after a closing quote."); }
-    else value += c;
+    else { // the whole run of ordinary characters at once: a large file has millions of them
+      plainRun.lastIndex = i + 1;
+      const stop = plainRun.exec(raw)?.index ?? raw.length;
+      value += raw.slice(i, stop); i = stop - 1;
+    }
   }
   if (quoted) throw new Error("A quotation mark is never closed.");
   if (out.length < limit && (value || row.length)) line();
@@ -125,13 +129,14 @@ export function convert(table: Table, mapping: Mapping, options: Options, limit 
   for (const field of REQUIRED) if (mapping[field] < 0) throw new Error("Choose the columns for the date, the service and the amount.");
   if (mapping.currency < 0 && !/^[A-Z]{3}$/.test(options.currency)) throw new Error("Choose the currency column, or type the currency, for example USD.");
   const found = dateOrder(table, mapping.date), order = found === "iso" ? "" : found || options.order, comma = decimalComma(table, mapping.amount);
-  const rows: CostRow[] = [];
+  const rows: CostRow[] = [], dates = new Map<string, string | null>();  // a month has few different dates
   let skipped = 0, rounded = 0;
   for (const [index, values] of table.rows.slice(0, limit).entries()) {
     const at = (field: FieldName) => mapping[field] < 0 ? "" : (values[mapping[field]] ?? "").trim(), fail = (why: string) => new Error(`Record ${index + 1}: ${why}`);
     if (values.length > table.header.length) throw fail("more values than columns.");
     if (!at("date")) { skipped++; continue; }
-    const date = readDate(at("date"), order);
+    const written = at("date"), date = dates.has(written) ? dates.get(written) : readDate(written, order);
+    if (!dates.has(written)) dates.set(written, date ?? null);
     if (!date) throw fail("invalid date.");
     const amount = readAmount(at("amount"), comma);
     if (!amount) throw fail("invalid amount.");
