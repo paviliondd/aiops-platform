@@ -2,6 +2,24 @@
 
 This file follows [Semantic Versioning](https://semver.org/). New entries are written by release-please from commit messages.
 
+## [0.12.0](https://github.com/paviliondd/aiops-platform/compare/v0.11.1...v0.12.0) (2027-01-02)
+
+
+### Features
+
+* read any cost export, name audit entries and explain failed connections ([bec60cb](https://github.com/paviliondd/aiops-platform/commit/bec60cb8d4cf367d0a027570e5ef12d80756fa15))
+
+
+### Fixes
+
+* keep the incident of a failing CronJob open until a run succeeds ([fc67ede](https://github.com/paviliondd/aiops-platform/commit/fc67eded75964f81f5c6420a7f3b077f91131ad2))
+* repair what a first-time user trial of every function found ([127ea8c](https://github.com/paviliondd/aiops-platform/commit/127ea8c594534c1e02c319aaa617ec1894d7ec4e))
+
+
+### Performance
+
+* read large cost files faster ([eb7143d](https://github.com/paviliondd/aiops-platform/commit/eb7143da227636873a55a215d865db34db079328))
+
 ## [0.11.1](https://github.com/paviliondd/aiops-platform/compare/v0.11.0...v0.11.1) (2026-12-31)
 
 

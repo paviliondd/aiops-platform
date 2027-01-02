@@ -14,7 +14,7 @@ spec:
     repoURL: https://github.com/paviliondd/aiops-platform.git
     path: deploy/helm/aiops
     # Always a released tag. A branch would install code that nobody released.
-    targetRevision: v0.11.1 # x-release-please-version
+    targetRevision: v0.12.0 # x-release-please-version
     helm:
       releaseName: aiops
       valuesObject:
