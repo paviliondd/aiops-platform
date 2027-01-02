@@ -23,6 +23,13 @@ Hai sự cố chỉ được nối khi có bằng chứng về quan hệ:
 
 Tắt việc gom tin nhắn ở **Cài đặt → Cảnh báo lặp**.
 
+Khi workload hỏng lại sau lúc sự cố đã xử lý xong:
+
+| Lần này | AIOps làm gì |
+|---|---|
+| Đúng lỗi cũ | Mở lại sự cố cũ và tăng số lần tái phát |
+| Lỗi khác | Tạo sự cố mới, có liên kết tới sự cố trước. Sự cố trước giữ nguyên kết luận và không mở lại được |
+
 ## 2. Phân tích: năm hướng kiểm tra, rồi mới tới AI
 
 Mỗi sự cố được soi từ năm hướng: số đo, log, trạng thái pod, thay đổi gần đây và service phụ thuộc. Mỗi hướng trả lời một trong ba: *chỉ ra nguyên nhân*, *bình thường*, *không có dữ liệu*. Phần này đọc dữ liệu đã lưu, không cần AI và không tốn phí. Thay đổi ngay trước sự cố được [xếp theo mức liên quan](SERVICES-AND-LEARNING.md#dong-thoi-gian-thay-oi), và nếu có Tempo hoặc Jaeger thì trang sự cố chỉ ra [request hỏng ở service nào](TRACES.md).

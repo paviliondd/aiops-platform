@@ -11,11 +11,11 @@ import { StoryTrack } from "../Track";
 import IncidentChange from "./IncidentChange";
 import { SeenBefore, UsageAround } from "./Seen";
 
-type Entry = { id: string; at: string; kind: string; actor?: string; assignee?: string | null; previous?: string; state?: string };
+type Entry = { id: string; at: string; kind: string; actor?: string; assignee?: string | null; previous?: string; state?: string; name?: string };
 type Note = { at: string; actor: string; text: string };
 export type Incident = {
   id: string; cluster_id: string; namespace: string; pod: string; workload: { kind: string; name: string }; severity: string; status: string; signals: string[];
-  first_seen: string; opened_at?: string; last_seen: string; occurrences: number; reopened_count: number; assignee: string | null; acknowledged_by: string | null; resolved_by: string | null; resolution: string | null;
+  first_seen: string; opened_at?: string; last_seen: string; occurrences: number; reopened_count: number; assignee: string | null; previous_incident?: string | null; superseded_by?: string | null; acknowledged_by: string | null; resolved_by: string | null; resolution: string | null;
   escalated_at: string | null; analysis_status: string; analysis_error?: string | null; evidence_hash: string; evidence: unknown; plan: Plan | null; diagnosis: Diagnosis | null;
   observation: { state: string; checked_at: string | null }; timeline: Entry[]; timeline_omitted: number; notes: Note[];
   durations: { time_to_acknowledge_seconds: number | null; time_to_resolve_seconds: number | null };
@@ -26,7 +26,7 @@ const TABS = ["Diagnosis", "Evidence", "Timeline & notes", "AI history"];
 
 function entryText(e: Entry): string {
   if (e.kind === "observation_changed") return `${t(`observation:${e.previous ?? "unknown"}`)} → ${t(`observation:${e.state ?? "unknown"}`)}`;
-  return `${t(`event:${e.kind}`)}${e.kind === "assigned" ? `: ${e.assignee ?? t("nobody")}` : ""}${e.actor ? `, ${e.actor}` : ""}`;
+  return `${t(`event:${e.kind}`)}${e.kind === "assigned" ? `: ${e.assignee ?? t("nobody")}` : e.kind === "alert_added" ? `: ${e.name ?? ""}` : ""}${e.actor ? `, ${e.actor}` : ""}`;
 }
 
 function EvidenceView({ evidence }: { evidence: unknown }) {
@@ -113,7 +113,7 @@ export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: stri
       {row.status === "open" && <button className="ops-button" disabled={!!busy} onClick={() => change("acknowledge")}>{t("I'll take it")}</button>}
       {!resolved && row.status !== "open" && row.assignee !== me.username && <button className="ui-button" disabled={!!busy} onClick={() => change("assign", { assignee: me.username })}>{t("Assign to me")}</button>}
       {!resolved && <button className="ui-button" disabled={!!busy} aria-expanded={resolving} onClick={() => setResolving(!resolving)}>{t("Mark resolved")}</button>}
-      {resolved && <button className="ui-button" disabled={!!busy} onClick={() => change("reopen")}>{t("Reopen")}</button>}
+      {resolved && !row.superseded_by && <button className="ui-button" disabled={!!busy} onClick={() => change("reopen")}>{t("Reopen")}</button>}
       <button className="ui-button" disabled={analyzing || !!busy} onClick={analyze}>{analyzing ? t("AI is analyzing…") : row.plan ? t("Analyze again") : t("Analyze with AI")}</button>
       <button className="ui-button" disabled={!!busy} onClick={exportReport}>{t("Export report")}</button>
     </div>}
@@ -121,6 +121,8 @@ export default function Detail({ id, me, onChanged, onBack, onOpen }: { id: stri
       <label>{t("What fixed it?")}<textarea required maxLength={2000} rows={3} value={text} onChange={e => setText(e.target.value)} /><small>{t("The next person who meets this incident will read it.")}</small></label>
       <button className="ops-button" disabled={!!busy || !text.trim()}>{t("Resolve incident")}</button></form>}
     <ErrorNote text={error} />
+    {row.superseded_by && <p className="ops-callout">{t("This workload has had another problem since.")} <button type="button" className="ui-button" onClick={() => onOpen(row.superseded_by!)}>{t("Open the newer incident")}</button></p>}
+    {row.previous_incident && <p className="ops-subtle">{t("This workload had another problem before, now closed.")} <button type="button" className="ui-button" onClick={() => onOpen(row.previous_incident!)}>{t("Open the earlier incident")}</button></p>}
     {resolved && row.resolution && <p className="ops-callout"><b>{t("Resolution")}:</b> {row.resolution}, {row.resolved_by}</p>}
     {resolved && !row.resolution && <p className="ops-callout">{t("Closed automatically after the workload stayed healthy.")}</p>}
     <div className="ops-tabs ops-detail-tabs" role="group" aria-label={t("Incident views")}>{TABS.map(name =>

@@ -14,7 +14,8 @@ from aiops_scrubber import scrub_text
 STATES=('observed','not_observed','unknown')
 LIFECYCLE_DEFAULTS={'status':'open','assignee':None,'acknowledged_at':None,'acknowledged_by':None,'resolved_at':None,
                     'resolved_by':None,'resolution':None,'escalated_at':None,'reopened_count':0,'notes':[],
-                    'analysis_attempts':0,'analysis_started_at':None,'diagnosis':None,'workload':None}
+                    'analysis_attempts':0,'analysis_started_at':None,'diagnosis':None,'workload':None,
+                    'alerts':[],'previous_incident':None,'superseded_by':None}
 
 
 class IncidentQuery(BaseModel):

@@ -11,7 +11,7 @@ Cập nhật: 01/01/2027.
 | | Trạng thái ngày 01/01/2027 |
 |---|---|
 | Bản phát hành mới nhất | 0.11.1 |
-| Đã gộp, chưa phát hành | Các lỗi tìm được khi dùng thử toàn bộ như người mới (mục 01/01/2027 trong `PROGRESS-LOG.md`). Nên phát hành 0.11.2 vì `--dry-run` của bản 0.11.1 gỡ cài đặt và đổi mật khẩu thật |
+| Đã gộp, chưa phát hành | Các lỗi tìm được khi dùng thử toàn bộ như người mới và năm khoảng trống lấp sau đó (mục 01/01 và 02/01/2027 trong `PROGRESS-LOG.md`). Nên phát hành 0.11.2 vì `--dry-run` của bản 0.11.1 gỡ cài đặt và đổi mật khẩu thật |
 | Kiểm tra | `api pg web build docs chart` đạt tại máy. Trên GitHub có thêm cài thử trên máy trống, nâng cấp từ bản cũ và gói Community |
 | Cụm kubeadm ba node của chủ dự án | Chạy 0.11.1. Chưa có Argo CD, chưa bật phần Terraform. Hỏi trước khi đụng vào |
 | Trang giới thiệu công khai | Chủ dự án tự quản lý ở nơi khác, không nằm trong kho này. Tài liệu mới cần được đăng lại ở đó |
@@ -97,6 +97,18 @@ Bài học: sao lưu hằng đêm từng hỏng trên cụm có áp dụng Netwo
 
 Ba phần đầu tự chạy sau khi nâng cấp. AWS và trace tắt cho tới khi được khai báo: [AWS](../docs/AWS.md), [trace](../docs/TRACES.md).
 
+## Đợt lấp năm khoảng trống sau khi dùng thử
+
+| Phần | Mã | Test | Trang |
+|---|---|---|---|
+| Cảnh báo khác sau khi xử lý xong thành sự cố mới | `apps/api/app/lifecycle.py` (`supersede`, `note_alerts`), `apps/api/app/incidents.py` (`record` của cả hai kho) | `apps/api/tests/test_intake_sources.py`, `apps/api/tests/test_lifecycle.py` | Sự cố |
+| Nhật ký audit đọc được | `apps/api/app/audit_names.py`, `apps/web/lib/audit.ts` | `apps/api/tests/test_audit_names.py`, `apps/web/tests/audit.test.cjs` | Nhật ký audit |
+| Vì sao kết nối không tới được | `apps/api/app/reach.py` | `apps/api/tests/test_reach.py` | Kết nối |
+| Đọc tệp chi phí bất kỳ, tự chọn cột | `apps/web/lib/cost-file.ts`, `apps/web/app/finops/Columns.tsx` | `apps/web/tests/finops.test.cjs` | Chi phí |
+| Menu ẩn trang người bị giới hạn không mở được | `apps/web/app/Nav.tsx`, `everywhere` trong `/api/me` | `apps/api/tests/test_people.py` | |
+
+Thêm một loại việc mới vào audit thì thêm luôn `audit:<mã>` trong `vi.ts` và `en.ts`, nếu không `test_error_texts.py` sẽ báo lỗi.
+
 ## Quyết định đã chốt, và lý do
 
 Đừng đảo lại nếu chưa đọc lý do.
@@ -110,6 +122,9 @@ Ba phần đầu tự chạy sau khi nâng cấp. AWS và trace tắt cho tới 
 7. **Mỗi phần AWS hỏng riêng.** Kết quả cũ của phần đó được giữ tối đa một ngày với `stale_since`, để sự cố không tự đóng chỉ vì AWS không trả lời.
 8. **Người chỉ xem được một phần cụm không thấy AWS, trace nguồn, log ngoài** trong trang độ phủ. Quyền này đi qua `EXTERNAL` trong `visible_scopes`.
 9. **Dữ liệu gửi cho AI ít hơn dữ liệu hiện cho người.** Các hàm `for_model` chỉ giữ tên, loại và thời điểm.
+10. **Một fingerprint chỉ thuộc về một sự cố đang dùng.** Khi sự cố mới thay sự cố đã xử lý, fingerprint của sự cố cũ được thêm `#id`, nên ràng buộc duy nhất trong database vẫn đúng và không cần migration. Sự cố cũ không mở lại được, vì sẽ có hai sự cố cho một workload.
+11. **Khoảng chờ 10 phút sau khi người dùng đóng sự cố chỉ dành cho lượt quét.** Cảnh báo từ hệ thống khác mà lúc đóng chưa kêu thì tính ngay là vấn đề mới, vì nơi gửi không gửi lại lần nữa.
+12. **Một dòng sai làm dừng cả tệp chi phí.** Bỏ qua lặng lẽ thì tổng bị thiếu mà người xem không biết. Chỉ dòng không có ngày được bỏ, và trang ghi số dòng đó.
 
 ## Thêm thứ mới thì sửa ở đâu
 

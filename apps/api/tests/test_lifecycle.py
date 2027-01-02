@@ -199,6 +199,37 @@ def test_recent_resolution_gets_a_grace_period():
     assert lifecycle.merge_detection(doc, {**seen, "last_seen": (base + timedelta(minutes=11)).isoformat()})[1] == "reopened"
 
 
+def test_another_fault_of_a_finished_workload_is_an_incident_of_its_own(incident_store, tmp_path):
+    sent = Notifier([{"type": "telegram"}], True, {"TELEGRAM_BOT_TOKEN": "123:x", "TELEGRAM_CHAT_ID": "1"}, post=lambda *a: None, outbox_enabled=True, revision="r1")
+    svc = service(incident_store, sent)
+    old = svc.collect(reader_with(tmp_path, pod("web-1", "u1")), "shop", "op")[0]
+    incident_store.mutate(old["id"], lambda d: lifecycle.resolve(d, "alice", "done", datetime.now(timezone.utc) - timedelta(hours=1)))
+    again = {**copy.deepcopy(old), "id": "other", "signals": ["FailedScheduling"], "severity": "warning", "last_seen": datetime.now(timezone.utc).isoformat()}
+    row, change = svc.save(again, "op")
+    assert change == "created" and row["id"] == "other" and row["previous_incident"] == old["id"]
+    done = incident_store.get(old["id"])
+    # The finished incident is not watched any more: it must not follow the new one, and its closing time stays.
+    assert done["status"] == "resolved" and done["superseded_by"] == "other" and done["observation"]["state"] == "unknown" and done["last_seen"] == old["last_seen"]
+    assert incident_store.find(old["fingerprint"])["id"] == "other" and sum(incident_store.outbox.counts().values()) == 2
+    incident_store.observe_scope("local", "shop", {old["fingerprint"]: "not_observed"}, datetime.now(timezone.utc).isoformat())
+    assert incident_store.get(old["id"])["observation"]["state"] == "unknown" and incident_store.get("other")["observation"]["state"] == "not_observed"
+    # A signal both have in common is the same problem coming back.
+    incident_store.mutate("other", lambda d: lifecycle.resolve(d, "alice", "done", datetime.now(timezone.utc) - timedelta(hours=1)))
+    back, change = svc.save({**again, "id": "third", "signals": ["FailedScheduling", "OOMKilled"], "last_seen": datetime.now(timezone.utc).isoformat()}, "op")
+    assert change == "reopened" and back["id"] == "other"
+
+
+def test_a_scan_right_after_the_end_waits_for_the_fix_to_roll_out():
+    base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    doc = history_view({"id": "a", "fingerprint": "f", "signals": ["OOMKilled"], "severity": "critical", "evidence_hash": "h", "analysis_status": "complete", "first_seen": base.isoformat(), "last_seen": base.isoformat()})
+    lifecycle.resolve(doc, "alice", "raised limit", base)
+    other = {"signals": ["ImagePullBackOff"], "severity": "warning", "last_seen": (base + timedelta(minutes=5)).isoformat()}
+    assert lifecycle.merge_detection(doc, other)[1] == "seen"
+    # An alert that is late about the same crash does not count as news either.
+    assert lifecycle.merge_detection(doc, {**other, "signals": ["PrometheusAlert"], "alerts": [{"key": "k", "name": "KubePodCrashLooping", "firing": True}]})[1] == "seen"
+    assert lifecycle.merge_detection(doc, {**other, "last_seen": (base + timedelta(minutes=11)).isoformat()})[1] == "superseded"
+
+
 @pytest.fixture
 def api(incident_store, tmp_path):
     cfg = config(tmp_path)

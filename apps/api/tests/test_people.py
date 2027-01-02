@@ -223,3 +223,10 @@ def test_the_overview_shows_an_administrator_who_waits_for_an_account(world):
     ask = lambda role: waiting_accounts(SimpleNamespace(app=main.app), SimpleNamespace(role=role))
     assert ask("admin") == 1 and ask("approver") is None
     post(world, "/api/auth/users/tuan/reject"); assert ask("admin") == 0
+
+
+def test_the_menu_knows_who_may_see_what_belongs_to_no_cluster(world):
+    team(world)
+    def everywhere(headers): return world.get("/api/me", headers=headers).json()["everywhere"]
+    assert everywhere(world.admin) is True and everywhere(member(world, "free", teams=None)) is True
+    lan = member(world); assert everywhere(lan) is False and world.get("/api/aws", headers=lan).json()["detail"]["code"] == "aws_needs_every_cluster"

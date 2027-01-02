@@ -24,7 +24,7 @@ from .outbox import MemoryOutbox,PostgresOutbox,drain
 from .changes import recent_changes
 from .config import settings
 from .knowledge import diagnose
-from .lifecycle import COLLECTOR, can_claim, merge_detection, resolve, should_auto_resolve, should_escalate
+from .lifecycle import COLLECTOR, can_claim, merge_detection, resolve, should_auto_resolve, should_escalate, supersede
 from .llm import REFUSALS, LLMError
 from .workloads import workload_key, workload_of
 
@@ -52,11 +52,18 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def repeated(row, merged):
+    """What a sighting that says nothing new may still change: the counters, and an alert that had not been heard before."""
+    keys = COUNTERS + (("timeline", "timeline_omitted") if len(merged["timeline"]) != len(row.get("timeline") or merged["timeline"]) else ())
+    return {k: merged[k] for k in keys if merged.get(k)}
+
+
 def _outcome(row, change):
     return copy.deepcopy(row), change
 
 
 REFRESH = timedelta(seconds=60)
+COUNTERS = ("last_seen", "occurrences", "held_until", "alerts")  # what a repeated sighting may change
 # Same rule as watched(). It must stay word for word equal to the index incidents_watched_idx in db.py, or the index is not used.
 WATCHED = "(COALESCE(document->>'status','open')<>'resolved' OR document->'observation'->>'state'='observed')"
 
@@ -68,15 +75,21 @@ class MemoryIncidentStore:
         self.outbox=MemoryOutbox(self.lock)
 
     def record(self, doc, notifications=None, reopen_notifications=None):
-        """Insert, or merge into the incident with the same fingerprint. Returns (row, change)."""
+        """Insert, or merge into the incident with the same fingerprint. Returns (row, change).
+
+        A finished incident makes room when the workload now has another problem; the new one points back to it."""
         if any(n['incident_id']!=doc['id'] for n in notifications or []):raise ValueError('notification_incident_mismatch')
         with self.lock:
             for key, row in self.rows.items():
                 if row["fingerprint"] == doc["fingerprint"]:
                     merged, change = merge_detection(row, doc)
+                    if change == "superseded":
+                        self.rows[key] = supersede(merged, doc["id"], doc["last_seen"])
+                        doc = {**doc, "previous_incident": key}
+                        break
                     if change == "seen":
                         # Keep legacy documents untouched apart from the counters.
-                        row.update({k: merged[k] for k in ("last_seen", "occurrences", "held_until") if k in merged})
+                        row.update(repeated(row, merged))
                         return _outcome(row, change)
                     self.rows[key] = merged
                     self._snapshot(merged, doc["last_seen"])
@@ -197,16 +210,22 @@ class PostgresIncidentStore:
     def record(self, doc, notifications=None, reopen_notifications=None):
         if any(n['incident_id']!=doc['id'] for n in notifications or []):raise ValueError('notification_incident_mismatch')
         with self.conn() as c:
-            inserted = c.execute("INSERT INTO incidents (id, fingerprint, document) VALUES (%s,%s,%s::jsonb) ON CONFLICT (fingerprint) DO NOTHING RETURNING id",
-                                 (doc["id"], doc["fingerprint"], json.dumps(doc))).fetchone()
-            if inserted:
-                self.outbox.insert(notifications or [],conn=c)
-                self._snapshot(c, doc, doc.get("last_seen"))
-                return copy.deepcopy(doc), "created"
-            row = c.execute("SELECT id, document FROM incidents WHERE fingerprint=%s FOR UPDATE", (doc["fingerprint"],)).fetchone()
-            merged, change = merge_detection(row["document"], doc)
+            while True:
+                inserted = c.execute("INSERT INTO incidents (id, fingerprint, document) VALUES (%s,%s,%s::jsonb) ON CONFLICT (fingerprint) DO NOTHING RETURNING id",
+                                     (doc["id"], doc["fingerprint"], json.dumps(doc))).fetchone()
+                if inserted:
+                    self.outbox.insert(notifications or [],conn=c)
+                    self._snapshot(c, doc, doc.get("last_seen"))
+                    return copy.deepcopy(doc), "created"
+                row = c.execute("SELECT id, document FROM incidents WHERE fingerprint=%s FOR UPDATE", (doc["fingerprint"],)).fetchone()
+                if row is None: continue  # another process replaced it while this one waited for the lock
+                merged, change = merge_detection(row["document"], doc)
+                if change != "superseded": break
+                old = supersede(merged, doc["id"], doc["last_seen"])
+                c.execute("UPDATE incidents SET fingerprint=%s, document=%s::jsonb WHERE id=%s", (old["fingerprint"], json.dumps(old), row["id"]))
+                doc = {**doc, "previous_incident": row["id"]}
             if change == "seen":
-                merged = {**row["document"], **{k: merged[k] for k in ("last_seen", "occurrences", "held_until") if k in merged}}
+                merged = {**row["document"], **repeated(row["document"], merged)}
             else:
                 self._snapshot(c, merged, doc["last_seen"])
                 if change == "reopened" and reopen_notifications:

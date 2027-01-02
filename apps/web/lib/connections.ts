@@ -13,3 +13,11 @@ export function invalidText(label: string, example: string, value: string): stri
   const needs = example.startsWith("https://") && /^http:/i.test(value.trim()) ? t("It must start with https://.") : example ? t("It has to look like this: {example}", { example }) : "";
   return `${t("“{field}” is not valid.", { field: label })} ${needs}`.trim();
 }
+
+export type Tested = { at: string; code: string; facts?: Record<string, string | number | string[] | number[]> };
+
+/** Why the last test failed. What the API found out about the address is filled in, with Services that do exist when the name was wrong. */
+export function testText({ code, facts = {} }: Tested): string {
+  const text = t(`error:${code}`, Object.fromEntries(Object.entries(facts).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : v])));
+  return Array.isArray(facts.near) && facts.near.length ? `${text} ${t("Services AIOps can see: {names}.", { names: facts.near.join(", ") })}` : text;
+}

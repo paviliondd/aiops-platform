@@ -2,13 +2,15 @@ from fastapi import APIRouter, Depends
 
 from .audit import AuditService
 from .auth import User, current_user, require_role
+from .clusters import sees_everywhere
 from .deps import get_audit_service
+from .routes_clusters import get_registry
 
 router = APIRouter(prefix="/api")
 
 
 @router.get("/me")
-def me(user: User = Depends(current_user)) -> dict:
+def me(user: User = Depends(current_user), registry=Depends(get_registry)) -> dict:
     """Thong tin nguoi dang nhap (bat ky ai da dang nhap)."""
     return {
         "username": user.username,
@@ -17,6 +19,7 @@ def me(user: User = Depends(current_user)) -> dict:
         "role": user.role,
         "scopes": user.scopes,
         "must_change": user.must_change,
+        "everywhere": sees_everywhere(registry, user),
     }
 
 

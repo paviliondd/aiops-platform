@@ -1,4 +1,4 @@
-/** Local CSV analysis only. Amounts are integer millionths, never binary float sums. */
+/** Cost analysis of rows read by cost-file.ts. Amounts are integer millionths, never binary float sums. */
 export type CostRow={date:string;account:string;region:string;service:string;team:string;currency:string;units:number};
 export type Scope={month:string;compare:string;currency:string;account:string;region:string;team:string};
 export type AwsPeriod={month:string;total:string|null;estimated:boolean;services:{service:string;amount:string}[]};
@@ -14,19 +14,6 @@ export function parseUnits(amount:string):number{
 export function formatUnits(units:number):string{
  const sign=units<0?'-':'';const abs=Math.abs(safe(units));const whole=Math.floor(abs/SCALE);const frac=String(abs%SCALE).padStart(6,'0').replace(/0+$/,'');
  return frac?`${sign}${whole}.${frac}`:`${sign}${whole}`;
-}
-function fields(line:string):string[]{const out:string[]=[];let value='',quoted=false,closed=false;
- for(let i=0;i<line.length;i++){const c=line[i];if(quoted){if(c==='"'){if(line[i+1]==='"'){value+='"';i++;}else{quoted=false;closed=true;}}else value+=c;}else if(c===','){out.push(value);value='';closed=false;}else if(c==='"'){if(value||closed)throw new Error('Invalid CSV quoting.');quoted=true;}else{if(closed)throw new Error('Unexpected character after a closing quote.');value+=c;}}
- if(quoted)throw new Error('Unclosed CSV quote. Each record must be on one line.');out.push(value);return out;
-}
-export function parseCosts(raw:string):CostRow[]{if(raw.length>2_000_000)throw new Error('CSV must be no larger than 2 MB.');const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim());if(lines.length<2||lines.length>10001)throw new Error('CSV must have 1–10,000 records.');
- const header=fields(lines[0]);if(header.join(',')!=='date,account,region,service,team,amount,currency')throw new Error('Expected header: date,account,region,service,team,amount,currency.');
- return lines.slice(1).map((line,index)=>{const values=fields(line);if(values.length!==7||values.some(v=>v.length>200||/[\x00-\x1f\x7f]/.test(v)))throw new Error(`Record ${index+1}: invalid column count or characters.`);
-  const [date,account,region,service,team,amount,currency]=values.map(v=>v.trim());if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)throw new Error(`Record ${index+1}: invalid date.`);
-  if(!account||!region||!service||!team||! /^[A-Z]{3}$/.test(currency)||! /^-?\d{1,10}(\.\d{1,6})?$/.test(amount))throw new Error(`Record ${index+1}: invalid metadata, currency, or amount.`);
-  const sign=amount.startsWith('-')?-1:1;const [whole,fraction='']=amount.replace(/^-/,'').split('.');const units=safe(sign*(Number(whole)*SCALE+Number(fraction.padEnd(6,'0'))));
-  return {date,account,region,service,team,currency,units};
- });
 }
 export function analyzeCosts(rows:CostRow[],scope:Scope){if(scope.month===scope.compare)throw new Error('Select two different months.');
  const selected=rows.filter(r=>r.currency===scope.currency&&(!scope.account||r.account===scope.account)&&(!scope.region||r.region===scope.region)&&(!scope.team||r.team===scope.team));

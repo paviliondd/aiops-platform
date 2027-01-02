@@ -25,6 +25,7 @@ from .clusters import ALERT_SOURCES, EXTERNAL, NAME, ClusterError, KubeReader
 from .deps import get_audit_service, get_log_store
 from .incident_history import observe
 from .incidents import ALERT, POD_SIGNALS, IncidentService, new_incident
+from .lifecycle import alert_over
 from .logscan import MAX_LINE, add_line, severity
 from .logsources import service_name
 from .notifications import get_notifier
@@ -116,14 +117,16 @@ def receive(alerts, source, registry, store, audit, notifier, external=False) ->
             pod = service_name(scrub_text(alert.labels.get("service", "") or alert.labels.get("job", "") or name))
             namespace, workload = source, ("Service", pod)
         fingerprint = content_hash(workload_key(cluster_id, namespace, *workload))
+        # The severity may change between the start and the end of the same alert.
+        key = content_hash({k: v for k, v in alert.labels.items() if k != "severity"})[:16]
         if alert.status == "resolved":
             known = store.find(fingerprint)
             if known and known.get("held_until"):
                 def release(doc):
+                    if not alert_over(doc, name, key): return doc  # another alert about the same workload is still firing
                     doc["held_until"] = None
                     return observe(doc, "not_observed", now)[0]
-                store.mutate(known["id"], release)
-                resolved.append(known["id"])
+                if not store.mutate(known["id"], release).get("held_until"): resolved.append(known["id"])
             continue
         signal = reason if reason in POD_SIGNALS and cluster_id != EXTERNAL else ALERT
         summary = scrub_text(alert.annotations.get("summary") or alert.annotations.get("description", ""))[:500]
@@ -143,6 +146,7 @@ def receive(alerts, source, registry, store, audit, notifier, external=False) ->
         doc = new_incident(fingerprint=fingerprint, cluster_id=cluster_id, namespace=namespace, pod=pod, workload=workload, found=[signal],
                            evidence=evidence, at=now, severity="critical" if critical else None)
         doc["held_until"] = (moment + ALERT_HOLD).isoformat()
+        doc["alerts"] = [{"key": key, "name": name or reason[:200], "firing": True}]
         row, change = service.save(doc, source)
         (created if change == "created" else deduplicated).append(row["id"])
     if created or resolved or ignored:

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from . import aws_setup, aws_watch, logsources, prom, traces
+from . import aws_setup, aws_watch, logsources, prom, reach, traces
 from .clusters import LABEL, ClusterError
 from .config import settings
 from .llm import EFFORTS, parse_providers
@@ -393,12 +393,30 @@ def probe(kind, name, values, secrets, *, transport=None, connect=None, notifier
     except aws_watch.AwsError as error: return error.code
 
 
-def test(documents, key, **fakes) -> dict:
+UNANSWERED = ("connection_unreachable", "prometheus_unavailable", "trace_unreachable", "connection_not_delivered")
+
+
+def destination(values) -> tuple[str, int] | None:
+    """Host and port of an address the administrator typed. Hosted services have none here: theirs is fixed or secret."""
+    if values.get("smtp_host"): return values["smtp_host"], int(values.get("smtp_port") or 465)
+    try: url = urlsplit(values.get("url") or values.get("base_url") or ""); port = url.port
+    except ValueError: return None
+    return (url.hostname, port or (443 if url.scheme == "https" else 80)) if url.hostname else None
+
+
+def why(documents, code, values, explain=reach.explain) -> dict:
+    """The result of a failed test, with what can be found out about the address."""
+    place = destination(values) if code in UNANSWERED else None
+    found = explain(*place, documents) if place else None
+    return {"code": found[0], "facts": found[1]} if found else {"code": code}
+
+
+def test(documents, key, explain=reach.explain, **fakes) -> dict:
     document = documents.get(KIND, key)
     if document is None or document["kind"] not in KINDS: raise ConnectionProblem("connection_not_found", 404)
     try: code = probe(KINDS[document["kind"]], document["name"], document["values"], opened(key, document), **fakes)
     except BoxError as error: code = error.code
-    result = {"at": datetime.now(timezone.utc).isoformat(), "code": code}
+    result = {"at": datetime.now(timezone.utc).isoformat(), **why(documents, code, document["values"], explain)}
 
     def note(current):
         if current is None: raise ConnectionProblem("connection_not_found", 404)  # removed while the test was running
