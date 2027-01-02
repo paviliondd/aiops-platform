@@ -9,8 +9,11 @@ const { open } = require("./browser"), [, , lang, size] = process.argv;
   const pages = await me.links();
   for (const path of pages) { await me.go(path); await me.inspect(); }
   await me.go("/incidents");
-  if (await me.page.evaluate(() => { const row = document.querySelector("main button.ui-row"); row?.click(); return !!row; })) { await me.page.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => undefined); me.mark("/incidents, one opened"); await me.inspect(); }
-  else me.bad("no incident to open");
+  await me.click(lang === "vi" ? "Tất cả" : "All", "main button");  // the sample incident may have closed by itself
+  if (await me.until("an incident in the list", () => document.querySelector("main button.ui-row"))) {
+    await me.page.click("main button.ui-row"); await me.page.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => undefined);
+    me.mark("/incidents, one opened"); await me.inspect();
+  }
   const found = await me.close();
   console.log(found.length ? found.map(p => `FAIL  ${p}`).join("\n") : `ok    ${pages.length} pages, ${lang} ${size}`);
   process.exit(found.length ? 1 : 0);
