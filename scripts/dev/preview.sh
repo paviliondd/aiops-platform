@@ -3,6 +3,7 @@
 #   scripts/dev/preview.sh up                          build the web app and start it
 #   scripts/dev/preview.sh shot vi phone /usage        LANG (vi|en) SIZE (desk|phone) PATH...   INCIDENT in a path becomes the sample incident's id
 #   scripts/dev/preview.sh live                        after "up": serve the source files directly, so an edit shows at once
+#   scripts/dev/preview.sh test                        after "up": open every page and do the main tasks in a real browser. Uses up the sample data, so run "up" again after it
 #   scripts/dev/preview.sh down
 set -euo pipefail
 cd "$(dirname "$0")/../.."; ROOT=$PWD; OUT=$ROOT/.local/preview; N=aiops-preview; mkdir -p "$OUT"
@@ -33,6 +34,14 @@ case ${1:-} in
     id=$(docker logs $N-api 2>&1 | awk '/^incident/{id=$2} END{print id}')
     docker run --rm --network container:$N-api -e "THEME=${THEME:-light}" -e "TALL=${TALL:-}" -e "PW=$(cat "$OUT/.password")Aa1" -v "$ROOT/scripts/dev/preview/shot.js:/s/shot.js:ro" -v "$OUT:/out" $N-shot timeout 100 node shot.js "${@//INCIDENT/$id}"
     echo "pictures are in .local/preview";;
+  test)
+    docker image inspect $N-shot >/dev/null 2>&1 || docker build -q -t $N-shot scripts/dev/preview >/dev/null
+    browse() { docker run --rm --network container:$N-api -e "PW=$(cat "$OUT/.password")Aa1" -v "$ROOT/scripts/dev/preview:/p:ro" -e NODE_PATH=/s/node_modules $N-shot timeout 240 node "/p/$1" "${@:2}"; }
+    bad=0; pids=()  # the pages only read, so they go at once; the tasks change things and come after
+    for look in "vi desk" "en desk" "vi phone" "en phone"; do read -r l s <<<"$look"; browse pages.js "$l" "$s" & pids+=($!); done
+    for p in "${pids[@]}"; do wait "$p" || bad=1; done
+    browse tasks.js || bad=1
+    exit $bad;;
   down) down;;
-  *) sed -n '2,7p' "$0"; exit 2;;
+  *) sed -n '2,8p' "$0"; exit 2;;
 esac

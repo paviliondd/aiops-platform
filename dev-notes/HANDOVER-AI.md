@@ -170,7 +170,7 @@ Biết nhưng cố ý để lại: ảnh chụp danh sách workload vẫn đư�
 
 1. Tạo nhánh từ `main`. Đọc `.claude/skills/add-feature/SKILL.md`.
 2. Viết test cho cả chiều đúng và chiều sai.
-3. `scripts/dev/check.sh` khi đang làm, `scripts/dev/check.sh api pg web build docs chart` trước khi đưa vào `main`.
+3. `scripts/dev/check.sh` khi đang làm, `scripts/dev/check.sh api pg web build docs chart` trước khi đưa vào `main`. Đổi giao diện thì thêm `scripts/dev/preview.sh up --built && scripts/dev/preview.sh test && scripts/dev/preview.sh down`: mở mọi trang và làm năm việc chính bằng trình duyệt thật.
 4. Sửa giao diện thì chụp màn hình cả hai ngôn ngữ, cả điện thoại.
 5. Cập nhật trang liên quan trong `docs/`. Ghi một mục vào cuối `dev-notes/PROGRESS-LOG.md`. Sửa bảng Hiện trạng ở đầu trang này, và phần quyết định hoặc việc tồn đọng nếu có đổi.
 6. Phát hành và triển khai chỉ khi chủ dự án đồng ý.

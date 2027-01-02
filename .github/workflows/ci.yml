@@ -55,6 +55,19 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  browser:
+    # A real browser on sample data: every page in both languages and on a phone, then the main tasks.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/dev/preview.sh up
+      - run: scripts/dev/preview.sh test
+      - if: failure()
+        run: docker logs --tail 60 aiops-preview-api
+
   policies-and-chart:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -112,6 +125,8 @@ jobs:
       - run: ./install.sh status --lang en
       - name: A broken workload is found, explained and seen to recover
         run: scripts/demo-incident.sh --yes --lang en
+      - name: Every page opens in a browser, and so does that incident
+        run: scripts/dev/check_pages.sh install.log
       - name: Upgrade keeps the data and the password
         run: |
           before=$(./install.sh password --lang en)
