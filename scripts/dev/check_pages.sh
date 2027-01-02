@@ -12,9 +12,10 @@ done
 [ -s "$TMP/env" ] || { echo "FAIL  no printed address answers"; exit 1; }
 echo "PW=$(grep -m1 -E '^ *(Password|Mật khẩu): ' "$TMP/text" | sed 's/^[^:]*: //')" >> "$TMP/env"
 docker image inspect aiops-preview-shot >/dev/null 2>&1 || docker build -q -t aiops-preview-shot scripts/dev/preview >/dev/null
-bad=0
+bad=0; pids=()
 for look in "vi desk" "en phone"; do
   read -r l s <<< "$look"
-  docker run --rm --network host --env-file "$TMP/env" -v "$PWD/scripts/dev/preview:/p:ro" -e NODE_PATH=/s/node_modules aiops-preview-shot timeout 300 node /p/pages.js "$l" "$s" || bad=1
+  docker run --rm --network host --env-file "$TMP/env" -v "$PWD/scripts/dev/preview:/p:ro" -e NODE_PATH=/s/node_modules aiops-preview-shot timeout 300 node /p/pages.js "$l" "$s" & pids+=($!)
 done
+for p in "${pids[@]}"; do wait "$p" || bad=1; done
 exit $bad

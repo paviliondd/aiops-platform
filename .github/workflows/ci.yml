@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/dev/preview.sh up
-      - run: scripts/dev/preview.sh test
+      - run: set -o pipefail; scripts/dev/preview.sh test | sed 's/^FAIL  /::error::/'
       - if: failure()
         run: docker logs --tail 60 aiops-preview-api
 
@@ -126,7 +126,10 @@ jobs:
       - name: A broken workload is found, explained and seen to recover
         run: scripts/demo-incident.sh --yes --lang en
       - name: Every page opens in a browser, and so does that incident
-        run: scripts/dev/check_pages.sh install.log
+        run: |
+          # The sample's namespace leaves the cluster first, then the lists that AIOps keeps for a minute. A page that is open at that moment rightly gets a 404.
+          kubectl wait --for=delete namespace/aiops-demo --timeout=120s; sleep 65
+          set -o pipefail; scripts/dev/check_pages.sh install.log | sed 's/^FAIL  /::error::/'
       - name: Upgrade keeps the data and the password
         run: |
           before=$(./install.sh password --lang en)
